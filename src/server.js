@@ -3357,6 +3357,8 @@ function manejarErrorRestaurante(res, e) {
     EFECTIVO_INSUFICIENTE: 400, TICKET_NO_DISPONIBLE: 409,
     // División por consumo (083).
     ITEM_TIENE_COBRO: 409, DESCUENTO_CONGELADO: 409, REMANENTE_DIVIDIDO: 409, CONSUMO_YA_PAGADO: 409,
+    // Quitar un platillo que dejaría la cuenta con más cobrado que consumo.
+    CUENTA_YA_COBRADA: 409,
     MONTO_NO_COINCIDE: 409, PARTES_YA_FIJADAS: 409, PARTES_AGOTADAS: 409, NADA_QUE_COBRAR: 409,
     SELECCION_VACIA: 400, FRACCION_INVALIDA: 400, COBRO_INVALIDO: 400, COBRO_NO_ENCONTRADO: 404,
     // Precuentas de la cuenta dividida (una por persona).

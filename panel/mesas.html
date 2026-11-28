@@ -1151,6 +1151,7 @@ function pintarCuenta() {
            <div style="display:flex;justify-content:space-between;color:var(--accent)" id="cu-descuento"><span>Descuento ${d.tipo === 'porcentaje' ? `${d.valor}%` : ''}${d.motivo ? ` · ${esc(d.motivo)}` : ''}</span><span>-${money(d.monto)}</span></div>` : ''}
     <div class="gran"><span>Total</span><span>${money(c.total)}</span></div>
     ${c.pagado > 0 ? `<div class="gran" style="font-size:15px"><span>Saldo</span><span>${money(c.saldo)}</span></div>` : ''}
+    ${avisoSobrecobroHTML(c)}
     ${avisoCandadoHTML(c)}`;
 
   const hayPendientes = pendientes.length > 0;
@@ -1996,13 +1997,43 @@ function renderCobros() {
       <span class="det">${money(c.total)} · ${c.pagos.map(p => textoPagoMesa(p) || `${p.metodo} ${money(p.monto)}${p.cambio != null ? ` (cambio ${money(p.cambio)})` : ''}`).join(' + ')}${c.propina > 0 ? ` · propina ${money(c.propina)}` : ''}
         <small>${c.tipo === 'consumo' ? c.porciones.map(p => `${p.fraccion} ${esc(p.producto)}`).join(', ') : esc(c.pagos[0]?.cubre || (c.tipo === 'parte' ? 'parte igual' : 'abono'))}${c.registradoPor ? ` · ${esc(c.registradoPor)}` : ''}</small>
       </span>
-      ${ROL === 'admin' && c.cobroId ? `<button onclick="abrirReverso('${c.cobroId}', ${Number(c.total)})">Revertir</button>` : ''}
+      ${ROL === 'admin' && c.cobroId ? `<button onclick="abrirReverso('${c.cobroId}', ${Number(c.total)}, '${esc(c.tipo || '')}')">Revertir</button>` : ''}
     </div>`).join('')}</div>`;
 }
+// Más cobrado que consumo: se cancelaron platillos que ya estaban pagados
+// (antes de CUENTA_YA_COBRADA el servidor lo permitía). Esa cuenta no se
+// cierra (saldo negativo) ni se libera (tiene cobros) hasta revertir el cobro;
+// el «Revertir» de siempre vive en Dividir cuenta, y aquí se ofrece directo
+// para que la mesa no quede sin salida.
+function avisoSobrecobroHTML(c) {
+  if (!(Number(c.pagado) > Number(c.total) + 0.005)) return '';
+  const cobros = new Map();
+  for (const p of c.pagos || []) {
+    if (!p.cobro_id) continue;
+    const k = cobros.get(p.cobro_id) || { monto: 0, tipo: p.tipo_cobro };
+    k.monto += Number(p.monto) || 0;
+    cobros.set(p.cobro_id, k);
+  }
+  const sinConsumo = !c.items.some(i => i.estado !== 'cancelado');
+  const para = sinConsumo ? 'liberar la mesa' : 'cerrar la cuenta';
+  let falta;
+  if (ROL !== 'admin') falta = 'un administrador tiene que revertir el cobro.';
+  else if (cobros.size) falta = 'revierte el cobro:';
+  else falta = 'hay que revertir el cobro, pero es anterior a la división de cuentas y no se revierte desde esta pantalla.';
+  const botones = ROL === 'admin'
+    ? [...cobros].map(([id, k]) => `<button type="button" onclick="abrirReverso('${esc(id)}', ${Number(k.monto.toFixed(2))}, '${esc(k.tipo || '')}')">Revertir cobro de ${money(k.monto)}</button>`).join('')
+    : '';
+  return `<div class="candado-cuenta vencida" id="cu-sobrecobro">Hay ${money(c.pagado)} cobrados y el consumo es de ${money(c.total)}. Para ${para}, ${falta}${botones ? `<div class="acciones" style="margin-top:8px">${botones}</div>` : ''}</div>`;
+}
+
 let REVERSO = null;
-function abrirReverso(cobroId, total) {
+function abrirReverso(cobroId, total, tipo = 'consumo') {
   REVERSO = cobroId;
-  $('rv-detalle').textContent = `Cobro de ${money(total)}. Sus productos volverán a estar pendientes; queda registrado quién lo revirtió y por qué.`;
+  // Solo un cobro por consumo tiene productos que vuelvan a quedar pendientes;
+  // un abono o una parte igual solo dejan de contar como pagados.
+  $('rv-detalle').textContent = tipo === 'consumo'
+    ? `Cobro de ${money(total)}. Sus productos volverán a estar pendientes; queda registrado quién lo revirtió y por qué.`
+    : `Cobro de ${money(total)}. Deja de contar como pagado en la cuenta; queda registrado quién lo revirtió y por qué.`;
   $('rv-motivo').value = '';
   $('dlg-reverso').showModal();
 }

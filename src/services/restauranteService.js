@@ -363,6 +363,34 @@ export async function enviarComanda(cuentaId, negocioId, usuarioId) {
   }
 }
 
+// Bajar el consumo de una cuenta (cancelar, quitar o reducir la cantidad de
+// un platillo) nunca la deja con más dinero cobrado que consumo. Un cobro por
+// consumo ya ata sus platillos (ITEM_TIENE_COBRO); un abono o una parte igual
+// no, y sin esta revisión se cancelaba lo que ya estaba pagado: la cuenta
+// quedaba con saldo negativo, sin poder cerrarse (saldo pendiente) ni
+// liberarse (tiene cobros). Si el dinero recibido ya no cabe en lo que queda,
+// primero se revierte el cobro, igual que con un descuento
+// (DESCUENTO_INCOMPATIBLE). Va antes de exigir la clave de un supervisor
+// (candado 140): no se pide autorizar algo que de todos modos se rechaza.
+// Corre con la cuenta bloqueada (FOR UPDATE), así que ningún pago entra a la
+// mitad. Un renglón con porción cobrada no pasa por aquí: su rechazo propio
+// (ITEM_TIENE_COBRO) es más preciso y lo da quien llama.
+async function exigirConsumoQueCubraLoCobrado(client, cuentaId, itemId, importeQuitado) {
+  const { rows: atado } = await client.query(
+    `SELECT 1 FROM restaurante_cuenta_porciones WHERE item_id = $1 AND revertido_at IS NULL LIMIT 1`, [itemId]);
+  if (atado.length) return;
+  const { rows: [t] } = await client.query(`SELECT ${SQL_TOTALES} FROM restaurante_cuentas c WHERE c.id = $1`, [cuentaId]);
+  const pagado = aCentavos(t.pagado);
+  if (!(pagado > 0)) return;
+  const queda = aCentavos(t.total) - aCentavos(importeQuitado);
+  if (queda < pagado) {
+    throw errorCodigo(
+      `La cuenta ya tiene $${aPesos(pagado).toFixed(2)} cobrados y quedaría en $${aPesos(Math.max(queda, 0)).toFixed(2)}: `
+        + 'un administrador revierte el cobro (Dividir cuenta › Cobros registrados) antes de quitar el platillo',
+      'CUENTA_YA_COBRADA');
+  }
+}
+
 /**
  * Cancela un renglón (o parte de él) que ya está en la cuenta.
  *
@@ -374,7 +402,8 @@ export async function enviarComanda(cuentaId, negocioId, usuarioId) {
  * cancelado con lo que se quitó, en la misma ronda.
  *
  * Un renglón con cualquier porción cobrada es inmutable (083): primero se
- * revierte el cobro.
+ * revierte el cobro. Y lo que queda en la cuenta tiene que alcanzar para lo
+ * ya cobrado (exigirConsumoQueCubraLoCobrado).
  */
 export async function cancelarItem(itemId, cuentaId, negocioId, usuarioId, motivo, opciones = {}) {
   const nid = validarNegocioId(negocioId);
@@ -406,6 +435,7 @@ export async function cancelarItem(itemId, cuentaId, negocioId, usuarioId, motiv
     if (!Number.isInteger(quitar) || quitar < 1 || quitar > item.cantidad) {
       throw errorCodigo(`La cantidad a quitar debe estar entre 1 y ${item.cantidad}`, 'CANTIDAD_INVALIDA');
     }
+    await exigirConsumoQueCubraLoCobrado(client, cuentaId, itemId, quitar * Number(item.precio_unitario));
     await exigirSupervisor(client, {
       negocioId: nid, cuentaId, accion: 'cancelar_platillo', supervisor, sesion, vinculo: itemId,
       detalle: { producto: item.producto, cantidad: quitar, importe: redondear(quitar * Number(item.precio_unitario)), motivo: texto },
@@ -545,6 +575,7 @@ export async function cambiarCantidadItem(itemId, cuentaId, negocioId, cantidad,
     let autoriza = null;
     const item = cta?.estado === 'abierta' ? await pendienteEditable(client, itemId, cuentaId) : null;
     if (item && n < item.cantidad) {
+      await exigirConsumoQueCubraLoCobrado(client, cuentaId, itemId, (item.cantidad - n) * Number(item.precio_unitario));
       autoriza = await exigirSupervisor(client, {
         negocioId: nid, cuentaId, accion: 'reducir_cantidad', supervisor, sesion, vinculo: itemId,
         detalle: { producto: item.producto, antes: item.cantidad, despues: n, importe: redondear((item.cantidad - n) * Number(item.precio_unitario)) },
@@ -588,6 +619,7 @@ export async function quitarItemPendiente(itemId, cuentaId, negocioId, usuarioId
     let autoriza = null;
     const item = cta?.estado === 'abierta' ? await pendienteEditable(client, itemId, cuentaId) : null;
     if (item) {
+      await exigirConsumoQueCubraLoCobrado(client, cuentaId, itemId, item.cantidad * Number(item.precio_unitario));
       autoriza = await exigirSupervisor(client, {
         negocioId: nid, cuentaId, accion: 'quitar_platillo', supervisor, sesion, vinculo: itemId,
         detalle: { producto: item.producto, cantidad: item.cantidad, importe: redondear(item.cantidad * Number(item.precio_unitario)) },

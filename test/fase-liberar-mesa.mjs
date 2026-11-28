@@ -136,7 +136,15 @@ await t('LIBERAR', '5. con dinero recibido no se libera: primero se revierte el 
   assert.strictEqual(pago.status, 200, JSON.stringify(pago.body));
   await api(`/api/restaurante/cuentas/${c}/comanda`, { method: 'POST' });
   const item = (await api(`/api/restaurante/cuentas/${c}`)).body.items[0];
-  await api(`/api/restaurante/cuentas/${c}/items/${item.id}/cancelar`, { method: 'POST', body: { motivo_codigo: 'error_captura' } });
+  // Cancelar el jugo dejaría $20 cobrados sobre $0 de consumo: desde el
+  // 28-nov eso se rechaza (fase-mesa-cancelar-tras-cobro).
+  const can = await api(`/api/restaurante/cuentas/${c}/items/${item.id}/cancelar`, { method: 'POST', body: { motivo_codigo: 'error_captura' } });
+  assert.strictEqual(can.status, 409, JSON.stringify(can.body));
+  assert.strictEqual(can.body.code, 'CUENTA_YA_COBRADA');
+  // Las cuentas que quedaron así antes del candado siguen sin liberarse con
+  // un cobro vigente: se fuerza ese estado en la base.
+  await pool.query(`UPDATE restaurante_cuenta_items SET estado = 'cancelado', cancelado_at = NOW(), motivo_cancelacion = 'antes del candado'
+                     WHERE id = $1`, [item.id]);
   const r = await api(`/api/restaurante/cuentas/${c}/liberar`, { method: 'POST', body: { motivo_codigo: 'todo_cancelado' } });
   assert.strictEqual(r.status, 409, JSON.stringify(r.body));
   assert.strictEqual(r.body.code, 'CUENTA_CON_PAGOS');
