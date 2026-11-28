@@ -14,6 +14,10 @@
 //     días), cada una con su título corto, su cifra grande y su gráfica
 //     (tarjetaDe, pura). El texto largo va detrás de «Ver números».
 //
+// Mejora 3 (28-nov-2026): con la bandera asistente_restaurante_encabezado_v2,
+// «Cómo va el día» cambia según la hora (antes de abrir, con ventas, después
+// del cierre, día que no abre): encabezado.js. Sin ella, como siempre.
+//
 // Solo LEE. Las ventas se leen en una transacción de solo lectura
 // (datos.leerVentasDeResumen). El umbral de pedido grande (90 días de ventas)
 // se guarda en memoria por sucursal y día: abrir la pestaña no relee tres
@@ -28,6 +32,7 @@ import { gastoDelMes } from './ia.js';
 import { fechaOperativaDe } from '../services/cortesCaja.js';
 import { accionDe, accionesEncendidas } from './acciones.js';
 import { TIPOS_DECISION, reglasV2Encendidas } from './recomendaciones.js';
+import { armarEncabezado, encabezadoV2Encendido, leerHistoria, leerHorario } from './encabezado.js';
 
 export const DIAS_REVISION = 7;     // la revisión más vieja que todavía se enseña
 export const MAXIMO_TARJETAS = 10;
@@ -238,6 +243,20 @@ export function ventaPorHora(ventas, { hoy, horaCorte, umbralGrande }) {
   return salida;
 }
 
+/** Las cifras de «Cómo va el día» con las ventas ya leídas. PURA. */
+export function armarComoVa({ negocio, ventas, hoy, horaCorte, umbralGrande }) {
+  const r = calcularResumen({ tipo: 'diario', negocio, ventas, hoy, horaCorte, umbralGrande, elegidos: [] });
+  const promedio = (x) => (x.tickets ? redondear(x.venta / x.tickets) : 0);
+  return {
+    hoy, dia: diaDeLaSemana(hoy), horaCorte, comparadoCon: diaDeLaSemana(sumarDias(hoy, -7)),
+    actual: { ...r.actual, promedio: promedio(r.actual) },
+    antes: { ...r.antes, promedio: promedio(r.antes) },
+    cambioPct: r.cambioPct,
+    umbralGrande,
+    porHora: ventaPorHora(ventas, { hoy, horaCorte, umbralGrande }),
+  };
+}
+
 /** «Cómo va el día» de UNA sucursal a esta hora. */
 export async function comoVaElDia(db, { negocio, ahora = new Date(), umbrales = {} }) {
   const U = { ...UMBRALES_ASISTENTE, ...umbrales };
@@ -251,16 +270,31 @@ export async function comoVaElDia(db, { negocio, ahora = new Date(), umbrales = 
   } finally {
     cliente.release();
   }
-  const r = calcularResumen({ tipo: 'diario', negocio, ventas, hoy, horaCorte, umbralGrande, elegidos: [] });
-  const promedio = (x) => (x.tickets ? redondear(x.venta / x.tickets) : 0);
-  return {
-    hoy, dia: diaDeLaSemana(hoy), horaCorte, comparadoCon: diaDeLaSemana(sumarDias(hoy, -7)),
-    actual: { ...r.actual, promedio: promedio(r.actual) },
-    antes: { ...r.antes, promedio: promedio(r.antes) },
-    cambioPct: r.cambioPct,
-    umbralGrande,
-    porHora: ventaPorHora(ventas, { hoy, horaCorte, umbralGrande }),
-  };
+  return armarComoVa({ negocio, ventas, hoy, horaCorte, umbralGrande });
+}
+
+/**
+ * Mejora 3: el encabezado a cualquier hora (encabezado.js). Con ventas en
+ * curso sale lo mismo que comoVaElDia, con `momento: 'en_curso'`. Lee además
+ * el horario de la sucursal y sus 28 días anteriores (en memoria 15 minutos).
+ */
+export async function encabezadoDelDia(db, { negocio, ahora = new Date(), umbrales = {} }) {
+  const U = { ...UMBRALES_ASISTENTE, ...umbrales };
+  const hoy = fechaOperativaDe(ahora, negocio.tz);
+  const horaCorte = horaHM(ahora, negocio.tz);
+  const cliente = await db.connect();
+  let ventas; let umbralGrande; let historia; let reglas;
+  try {
+    umbralGrande = await umbralDeHoy(cliente, { negocio, hoy, U });
+    ventas = await leerVentasDeResumen(cliente, { negocio, desde: sumarDias(hoy, -7), hasta: hoy });
+    historia = await leerHistoria(cliente, { negocio, hoy });
+    reglas = await leerHorario(cliente, negocio.id);
+  } finally {
+    cliente.release();
+  }
+  const base = armarComoVa({ negocio, ventas, hoy, horaCorte, umbralGrande });
+  const completo = armarComoVa({ negocio, ventas, hoy, horaCorte: '23:59', umbralGrande });
+  return armarEncabezado({ base, completo, historia, reglas, umbralGrande });
 }
 
 // ─── La pestaña completa ──────────────────────────────────────────────────
@@ -308,11 +342,26 @@ export async function leerPantalla(db, { negocioId, usuarioId, ahora = new Date(
   const ajustes = paraLaRevision(await leerConfiguracion(db, negocioId));
   const hoy = fechaOperativaDe(ahora, negocio.tz);
 
+  // Mejora 3: el encabezado a cualquier hora, solo con su bandera. Si la
+  // bandera no se pudo leer, o el encabezado nuevo falla, el de siempre.
+  let encabezadoV2 = false;
+  try { encabezadoV2 = await encabezadoV2Encendido(db, negocioId); } catch (e) {
+    console.error(`[Asistente] bandera del encabezado de ${negocioId}:`, e.message);
+  }
   let comoVa = null;
-  try {
-    comoVa = await comoVaElDia(db, { negocio, ahora, umbrales: ajustes.umbrales });
-  } catch (e) {
-    console.error(`[Asistente] Cómo va el día de ${negocioId}:`, e.message);
+  if (encabezadoV2) {
+    try {
+      comoVa = await encabezadoDelDia(db, { negocio, ahora, umbrales: ajustes.umbrales });
+    } catch (e) {
+      console.error(`[Asistente] encabezado nuevo de ${negocioId}:`, e.message);
+    }
+  }
+  if (!comoVa) {
+    try {
+      comoVa = await comoVaElDia(db, { negocio, ahora, umbrales: ajustes.umbrales });
+    } catch (e) {
+      console.error(`[Asistente] Cómo va el día de ${negocioId}:`, e.message);
+    }
   }
 
   const corrida = await revisionReciente(db, negocioId, hoy);

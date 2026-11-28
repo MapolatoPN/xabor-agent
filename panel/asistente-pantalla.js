@@ -10,6 +10,11 @@
 // cifra grande, una gráfica pequeña y «qué hacer». El texto largo, los
 // números y la tabla van detrás de «Ver números».
 //
+// Mejora 3 (28-nov-2026): con su bandera, «Cómo va el día» cambia con la
+// hora: antes de abrir enseña el cierre de ayer y lo que se espera hoy;
+// después del cierre, el resumen del día; un día que no abre, el cierre de
+// ayer. Con ventas en curso, igual que siempre (pintarDia).
+//
 // Los datos los arma el servidor (src/asistenteRestaurante/pantalla.js) y
 // solo para quien puede verlos: administrador de la sucursal, con el asistente
 // encendido, «Mostrar en Reportes» y en la lista de quién lo ve. Si no,
@@ -141,6 +146,9 @@
 .asp-mini > div { background:#F8F9FA; border-radius:12px; padding:10px 12px; display:flex; flex-direction:column; gap:2px; min-width:0; }
 .asp-mini span { font-size:0.75rem; color:#6B7280; } .asp-mini b { font-size:1.15rem; font-weight:700; font-variant-numeric:tabular-nums; }
 .asp-nota { font-size:0.75rem; color:#6B7280; }
+.asp-sub { font-size:0.75rem; font-weight:700; letter-spacing:0.06em; text-transform:uppercase; color:#1D4ED8; }
+.asp-espera { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; }
+.asp-espera-num { font-size:1.65rem; font-weight:800; letter-spacing:-0.02em; line-height:1; font-variant-numeric:tabular-nums; }
 .asp-horas { flex:1.3 1 300px; min-width:0; margin:0; display:flex; flex-direction:column; gap:8px; }
 .asp-horas-cab { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
 .asp-leyenda { display:flex; gap:12px; font-size:0.75rem; color:#374151; }
@@ -268,6 +276,9 @@
 
   // ─── «Cómo va el día» ───────────────────────────────────────────────────
   function pintarDia(c) {
+    // Mejora 3: antes de abrir, después del cierre o en un día que no abre.
+    // Con ventas en curso (o sin la bandera) se pinta como siempre.
+    if (c && c.version === 2 && (c.momento === 'antes' || c.momento === 'no_abre' || (c.momento === 'cerrado' && c.resumen))) return pintarMomento(c);
     const caja = el('section', 'asp-caja asp-dia');
     caja.setAttribute('aria-label', 'Cómo va el día');
     if (!c) {
@@ -313,22 +324,25 @@
     return caja;
   }
 
-  function pintarHoras(c) {
+  // `t` (Mejora 3): otros rótulos para la misma gráfica (el cierre de ayer).
+  function pintarHoras(c, t = {}) {
     const fig = el('figure', 'asp-horas');
     const cab = el('div', 'asp-horas-cab');
-    cab.appendChild(el('figcaption', 'asp-rotulo', 'Venta por hora'));
+    cab.appendChild(el('figcaption', 'asp-rotulo', t.titulo || 'Venta por hora'));
     const ley = el('div', 'asp-leyenda');
     const muestra = (color, txt) => { const s = el('span'); const i = el('i'); i.style.background = color; s.appendChild(i); s.appendChild(global.document.createTextNode(txt)); return s; };
-    ley.appendChild(muestra('var(--color-brand, #FF6B35)', 'Hoy'));
-    ley.appendChild(muestra('#CBD5E1', `${c.comparadoCon[0].toUpperCase()}${c.comparadoCon.slice(1)} pasado`));
+    ley.appendChild(muestra('var(--color-brand, #FF6B35)', t.hoy || 'Hoy'));
+    ley.appendChild(muestra('#CBD5E1', t.antes || `${c.comparadoCon[0].toUpperCase()}${c.comparadoCon.slice(1)} pasado`));
     cab.appendChild(ley);
     fig.appendChild(cab);
     const horas = Array.isArray(c.porHora) ? c.porHora : [];
-    if (!horas.length) { fig.appendChild(el('div', 'asp-vacio', 'Todavía no hay ventas hoy ni el mismo día de la semana pasada.')); return fig; }
+    if (!horas.length) { fig.appendChild(el('div', 'asp-vacio', t.vacio || 'Todavía no hay ventas hoy ni el mismo día de la semana pasada.')); return fig; }
     const max = Math.max(1, ...horas.map((h) => Math.max(Number(h.hoy) || 0, Number(h.antes) || 0)));
+    const nombreHoy = t.hoy ? t.hoy.toLowerCase() : 'hoy';
+    const nombreAntes = t.antes ? t.antes.toLowerCase() : `${c.comparadoCon} pasado`;
     const graf = el('div', 'asp-graf-horas');
     graf.setAttribute('role', 'img');
-    graf.setAttribute('aria-label', `Venta por hora de las ${horas[0].hora} a las ${horas[horas.length - 1].hora}: hoy contra el ${c.comparadoCon} pasado`);
+    graf.setAttribute('aria-label', `Venta por hora de las ${horas[0].hora} a las ${horas[horas.length - 1].hora}: ${nombreHoy} contra el ${nombreAntes}`);
     const g1 = el('div', 'asp-guia'); g1.style.top = '14px'; graf.appendChild(g1);
     const g2 = el('div', 'asp-guia'); g2.style.top = 'calc(14px + (100% - 14px) / 2)'; graf.appendChild(g2);
     const e1 = el('span', 'asp-eje', escala(max)); e1.style.top = '0'; graf.appendChild(e1);
@@ -338,7 +352,7 @@
     const cada = horas.length > 10 ? 2 : 1;
     horas.forEach((h, i) => {
       const par = el('div', 'asp-par');
-      par.title = `${h.hora}:00 · hoy ${h.hoy === null ? 'todavía no' : dinero(h.hoy)} · ${c.comparadoCon} pasado ${dinero(h.antes)}`;
+      par.title = `${h.hora}:00 · ${nombreHoy} ${h.hoy === null ? 'todavía no' : dinero(h.hoy)} · ${nombreAntes} ${dinero(h.antes)}`;
       const a = el('i'); a.style.background = '#CBD5E1'; a.style.height = `${Math.max(h.antes > 0 ? 2 : 0, (h.antes / max) * 100)}%`;
       const b = el('i'); b.style.background = 'var(--color-brand, #FF6B35)'; b.style.height = h.hoy === null ? '0' : `${Math.max(h.hoy > 0 ? 2 : 0, (h.hoy / max) * 100)}%`;
       par.appendChild(a); par.appendChild(b);
@@ -349,6 +363,175 @@
     fig.appendChild(graf);
     fig.appendChild(etiquetas);
     return fig;
+  }
+
+  // ─── Mejora 3: los otros momentos del día ───────────────────────────────
+  // Antes de abrir (o abierto sin ventas), después del cierre y un día que
+  // no abre. Las cifras las arma el servidor (encabezado.js); aquí solo se
+  // pintan, con textContent.
+  const txt = (s) => global.document.createTextNode(s);
+  const mayus = (s) => (s ? `${String(s)[0].toUpperCase()}${String(s).slice(1)}` : '');
+  const agregar = (padre, ...hijos) => { for (const h of hijos) if (h) padre.appendChild(h); return padre; };
+  const pctLegible = (p) => `${Math.abs(p).toLocaleString('es-MX')} %`;
+
+  function pildora(pct, contra) {
+    if (pct === null || pct === undefined) return null;
+    const tono = pct > 0 ? 'sube' : pct < 0 ? 'baja' : 'igual';
+    const p = el('span', `asp-pildora ${tono}`);
+    if (tono !== 'igual') p.appendChild(icono(tono, 14));
+    p.appendChild(txt(pctLegible(pct)));
+    p.setAttribute('aria-label', `${tono === 'sube' ? 'Sube' : tono === 'baja' ? 'Baja' : 'Igual'} ${pctLegible(pct)} contra ${contra}`);
+    return p;
+  }
+
+  function miniCifras(actual, antes) {
+    const mini = el('div', 'asp-mini');
+    const cuadro = (rotulo, ahora, antesTxt) => {
+      const d = el('div');
+      d.appendChild(el('span', null, rotulo)); d.appendChild(el('b', null, ahora)); d.appendChild(el('span', null, antesTxt));
+      return d;
+    };
+    mini.appendChild(cuadro('Tickets', entero(actual.tickets), `antes ${entero(antes.tickets)}`));
+    mini.appendChild(cuadro('Ticket promedio', actual.tickets ? dinero(actual.promedio) : '—', `antes ${antes.tickets ? dinero(antes.promedio) : '—'}`));
+    return mini;
+  }
+
+  function notaGrandes(x) {
+    if (!x || !x.grandes) return null;
+    return el('span', 'asp-nota',
+      `Aparte, ${x.grandes === 1 ? '1 pedido grande' : `${entero(x.grandes)} pedidos grandes`} por ${dinero(x.grandesVenta)}: no entra${x.grandes === 1 ? '' : 'n'} en la comparación.`);
+  }
+
+  // El cierre de ayer (o del último día con ventas) contra el mismo día de la semana anterior.
+  function bloqueAyer(izq, a) {
+    if (!a) { izq.appendChild(el('span', 'asp-antes', 'No hubo ventas en los últimos 7 días.')); return; }
+    izq.appendChild(el('span', 'asp-sub', a.esAyer ? `Ayer cerró · ${a.dia}` : `Último día con ventas · ${a.dia} ${fechaCorta(a.fecha)}`));
+    const venta = el('div', 'asp-venta');
+    venta.appendChild(el('span', 'asp-venta-num', dinero(a.actual.venta)));
+    agregar(venta, pildora(a.cambioPct, `el ${a.comparadoCon} anterior`));
+    izq.appendChild(venta);
+    const antes = el('span', 'asp-antes');
+    if (a.antes.tickets) { antes.appendChild(txt(`El ${a.comparadoCon} anterior: `)); antes.appendChild(el('b', null, dinero(a.antes.venta))); }
+    else antes.textContent = `El ${a.comparadoCon} anterior no hubo ventas para comparar.`;
+    izq.appendChild(antes);
+    izq.appendChild(miniCifras(a.actual, a.antes));
+    agregar(izq, notaGrandes(a.actual));
+  }
+
+  // Lo que se espera hoy: el promedio de los últimos días iguales, su rango y las horas pico.
+  function bloqueEsperado(c) {
+    const e = c.esperado;
+    const fig = el('figure', 'asp-horas');
+    const cab = el('div', 'asp-horas-cab');
+    cab.appendChild(el('figcaption', 'asp-rotulo', `Hoy se espera · ${c.dia}`));
+    fig.appendChild(cab);
+    if (!e) { fig.appendChild(el('div', 'asp-vacio', `Todavía no hay suficientes ${c.plural || 'días iguales'} con ventas para estimar.`)); return fig; }
+    const marca = 'var(--color-brand, #FF6B35)';
+    if (e.pico) {
+      const ley = el('div', 'asp-leyenda');
+      const muestra = (color, t) => { const s = el('span'); const i = el('i'); i.style.background = color; s.appendChild(i); s.appendChild(txt(t)); return s; };
+      ley.appendChild(muestra(marca, 'Horas pico'));
+      ley.appendChild(muestra('#CBD5E1', 'Resto del día'));
+      cab.appendChild(ley);
+    }
+    const fila = el('div', 'asp-espera');
+    fila.appendChild(el('span', 'asp-espera-num', dinero(e.venta)));
+    fila.appendChild(el('span', 'asp-antes',
+      `promedio de ${e.dias >= 4 ? 'los últimos 4' : `${entero(e.dias)} de los últimos 4`} ${e.plural} · de ${dinero(e.min)} a ${dinero(e.max)}`));
+    fig.appendChild(fila);
+    const datos = el('ul', 'asp-datos');
+    datos.appendChild(el('li', null, `≈ ${entero(e.tickets)} tickets`));
+    if (e.pico) datos.appendChild(el('li', null, `Más venta de ${e.pico.desde} a ${e.pico.hasta}`));
+    fig.appendChild(datos);
+    const horas = Array.isArray(e.porHora) ? e.porHora : [];
+    if (!horas.length) return fig;
+    const max = Math.max(1, ...horas.map((h) => Number(h.venta) || 0));
+    const graf = el('div', 'asp-graf-horas');
+    graf.style.height = '112px';
+    graf.setAttribute('role', 'img');
+    graf.setAttribute('aria-label', `Venta esperada por hora de las ${horas[0].hora} a las ${horas[horas.length - 1].hora}${e.pico ? `, más alta de ${e.pico.desde} a ${e.pico.hasta}` : ''}`);
+    const g1 = el('div', 'asp-guia'); g1.style.top = '14px'; graf.appendChild(g1);
+    const g2 = el('div', 'asp-guia'); g2.style.top = 'calc(14px + (100% - 14px) / 2)'; graf.appendChild(g2);
+    const e1 = el('span', 'asp-eje', escala(max)); e1.style.top = '0'; graf.appendChild(e1);
+    const e2 = el('span', 'asp-eje', escala(max / 2)); e2.style.top = 'calc((100% - 14px) / 2)'; graf.appendChild(e2);
+    const barras = el('div', 'asp-barras');
+    const etiquetas = el('div', 'asp-etiquetas-horas');
+    const cada = horas.length > 10 ? 2 : 1;
+    horas.forEach((h, i) => {
+      const par = el('div', 'asp-par');
+      par.title = `${h.hora}:00 · se esperan ${dinero(h.venta)}${h.pico ? ' · hora pico' : ''}`;
+      const b = el('i');
+      b.style.width = '60%'; b.style.maxWidth = '22px';
+      b.style.background = h.pico ? marca : '#CBD5E1';
+      b.style.height = `${Math.max(h.venta > 0 ? 2 : 0, (h.venta / max) * 100)}%`;
+      par.appendChild(b);
+      barras.appendChild(par);
+      etiquetas.appendChild(el('span', null, i % cada === 0 ? String(h.hora) : ''));
+    });
+    graf.appendChild(barras);
+    fig.appendChild(graf);
+    fig.appendChild(etiquetas);
+    return fig;
+  }
+
+  function pintarMomento(c) {
+    const caja = el('section', 'asp-caja asp-dia');
+    caja.dataset.momento = c.momento;
+    const izq = el('div', 'asp-dia-num');
+    const s = c.estado || {};
+    if (c.momento === 'antes') {
+      caja.setAttribute('aria-label', 'Antes de abrir');
+      const rotulo = s.tipo === 'antes_de_abrir' ? `Antes de abrir${s.abre ? ` · abre a las ${s.abre}` : ''}`
+        : s.tipo === 'abierto_sin_ventas' ? `${s.desde ? `Abierto desde las ${s.desde}` : 'Abierto'} · todavía sin ventas`
+          : 'Todavía no hay ventas hoy';
+      izq.appendChild(el('span', 'asp-rotulo', rotulo));
+      bloqueAyer(izq, c.ayer);
+      caja.appendChild(izq);
+      caja.appendChild(bloqueEsperado(c));
+      return caja;
+    }
+    if (c.momento === 'no_abre') {
+      caja.setAttribute('aria-label', 'Hoy no abre');
+      const p = s.proximo;
+      izq.appendChild(el('span', 'asp-rotulo', `Hoy no abre${p ? ` · ${p.esManana ? 'mañana' : `el ${p.dia}`} abre a las ${p.apertura}` : ''}`));
+      bloqueAyer(izq, c.ayer);
+      caja.appendChild(izq);
+      if (c.ayer) {
+        caja.appendChild(pintarHoras({ porHora: c.ayer.porHora, comparadoCon: c.ayer.comparadoCon }, {
+          titulo: c.ayer.esAyer ? 'Venta por hora de ayer' : `Venta por hora del ${c.ayer.dia}`,
+          hoy: c.ayer.esAyer ? 'Ayer' : mayus(c.ayer.dia),
+          antes: `${mayus(c.ayer.comparadoCon)} anterior`,
+          vacio: 'No hubo ventas ese día ni el de la semana anterior.',
+        }));
+      }
+      return caja;
+    }
+    // Después del cierre: el resumen del día completo.
+    const r = c.resumen;
+    caja.setAttribute('aria-label', 'Resumen del día');
+    izq.appendChild(el('span', 'asp-rotulo', `Resumen del día${s.cerro ? ` · cerró a las ${s.cerro}` : ''}`));
+    const venta = el('div', 'asp-venta');
+    venta.appendChild(el('span', 'asp-venta-num', dinero(r.actual.venta)));
+    agregar(venta, pildora(r.cambioPct, `el ${r.comparadoCon} pasado`));
+    izq.appendChild(venta);
+    if (!r.actual.tickets && !r.actual.grandes) izq.appendChild(el('span', 'asp-antes', 'Hoy no hubo ventas.'));
+    const antes = el('span', 'asp-antes');
+    if (r.antes.tickets) { antes.appendChild(txt(`El ${r.comparadoCon} pasado: `)); antes.appendChild(el('b', null, dinero(r.antes.venta))); }
+    else antes.textContent = `El ${r.comparadoCon} pasado no hubo ventas para comparar.`;
+    izq.appendChild(antes);
+    if (c.esperado) {
+      const esp = el('span', 'asp-antes');
+      esp.appendChild(txt('Lo esperado: '));
+      esp.appendChild(el('b', null, dinero(c.esperado.venta)));
+      const p = r.contraEsperadoPct;
+      if (p !== null && p !== undefined) esp.appendChild(txt(` · ${p === 0 ? 'igual' : `${pctLegible(p)} ${p > 0 ? 'arriba' : 'abajo'}`}`));
+      izq.appendChild(esp);
+    }
+    izq.appendChild(miniCifras(r.actual, r.antes));
+    agregar(izq, notaGrandes(r.actual));
+    caja.appendChild(izq);
+    caja.appendChild(pintarHoras({ porHora: r.porHora, comparadoCon: r.comparadoCon }));
+    return caja;
   }
 
   // ─── Las tarjetas ───────────────────────────────────────────────────────
