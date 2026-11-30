@@ -115,6 +115,10 @@ const revisarEl = (ctx, numero, valor, formato = 'dinero') => ({ numero, valor: 
 const idProducto = (k) => { const m = /^p:(\d{1,12})$/.exec(String(k)); return m ? Number(m[1]) : null; };
 const claveCategoria = (k) => (/^c:\d{1,12}$/.test(String(k)) ? String(k) : null);
 export const MAXIMO_CLIENTES_ACCION = 500;
+// Mejora 4 (29-nov-2026): cada revisión anota cuántas cosas pudo comparar, o
+// por qué no pudo, para la lista «qué revisé» (revisiones.js). Solo anota:
+// los hallazgos salen idénticos con o sin quien escuche (prueba A1 de m4).
+const anotar = (ctx, revision, nota) => { if (typeof ctx.anotar === 'function') ctx.anotar(revision, nota); };
 
 // ─── Los periodos ─────────────────────────────────────────────────────────
 // `ayer` es el último día completo. P = sus 28 días; A = los 28 anteriores.
@@ -160,18 +164,22 @@ function totalesPorLlave(tks, umbralCentavos, cual) {
 function cambiosDeMenu(ctx, cual) {
   const U = ctx.umbrales;
   const prod = ctx.productos;
-  if (!prod) return [];
+  const revision = cual === 'producto' ? 'productos' : 'categorias';
+  if (!prod) { anotar(ctx, revision, { falta: 'sin_detalle' }); return []; }
   const umbral = Math.round(ctx.umbralGrande * 100);
   const act = totalesPorLlave(prod.actual, umbral, cual);
   const ant = totalesPorLlave(prod.anterior, umbral, cual);
   const nombres = cual === 'producto' ? (prod.nombres?.productos || {}) : (prod.nombres?.categorias || {});
   const salida = [];
+  let comparados = 0, total = 0;
   for (const k of new Set([...act.keys(), ...ant.keys()])) {
     const a = act.get(k) || { venta: 0, tickets: 0, piezas: 0 };
     const b = ant.get(k) || { venta: 0, tickets: 0, piezas: 0 };
     const nom = nombre(nombres[k], cual === 'producto' ? 'Un producto' : 'Una categoría');
     if (DE_ENVIO.test(sinAcentos(nom))) continue;
+    total++;
     if (Math.max(a.tickets, b.tickets) < U.ticketsProducto || Math.min(a.tickets, b.tickets) < U.subgrupo) continue;
+    comparados++;
     const va = a.venta / 100, vb = b.venta / 100;
     const c = cambioPct(va, vb);
     const delta = va - vb;
@@ -202,6 +210,7 @@ function cambiosDeMenu(ctx, cual) {
         : (claveCategoria(k) ? { categoria: claveCategoria(k), desde: ctx.periodos.P.desde, hasta: ctx.periodos.P.hasta } : null),
     });
   }
+  anotar(ctx, revision, { comparados, total, minimo: U.ticketsProducto });
   return salida;
 }
 
@@ -224,19 +233,22 @@ function porGrupo(tks, umbralCentavos, llave) {
 function flojos(ctx, cual) {
   const U = ctx.umbrales;
   const prod = ctx.productos;
-  if (!prod) return [];
+  const revision = cual === 'dia' ? 'dias' : 'franjas';
+  if (!prod) { anotar(ctx, revision, { falta: 'sin_detalle' }); return []; }
   const umbral = Math.round(ctx.umbralGrande * 100);
   const llave = cual === 'dia' ? (t) => t.dia : (t) => t.franja;
   const P = porGrupo(prod.actual, umbral, llave);
   const A = porGrupo(prod.anterior, umbral, llave);
-  if (!P.dias || !A.dias) return [];
+  if (!P.dias || !A.dias) { anotar(ctx, revision, { falta: 'sin_historia' }); return []; }
   const general = cambioPct(P.venta / P.dias, A.venta / A.dias);
   const salida = [];
+  let comparados = 0;
   for (const [k, p] of P.g) {
     const a = A.g.get(k);
     if (!a || p.tickets < U.subgrupo || a.tickets < U.subgrupo) continue;
     const dp = p.fechas.size, da = a.fechas.size;
     if (!dp || !da) continue;
+    comparados++;
     const promP = p.venta / dp / 100, promA = a.venta / da / 100;
     const c = cambioPct(promP, promA);
     if (c === null || c > -U.caidaPct || (general !== null && c > general - U.puntosBajoGeneral)) continue;
@@ -268,6 +280,7 @@ function flojos(ctx, cual) {
       accion: cual === 'dia' ? (Number.isInteger(Number(k)) ? { dia: Number(k) } : null) : { franja: String(k) },
     });
   }
+  anotar(ctx, revision, { comparados, total: P.g.size, minimo: U.subgrupo });
   return salida;
 }
 
@@ -287,10 +300,13 @@ function canales(ctx) {
   };
   const mp = sumas(P), ma = sumas(A);
   const salida = [];
-  for (const k of new Set([...mp.keys(), ...ma.keys()])) {
+  const llaves = new Set([...mp.keys(), ...ma.keys()]);
+  let comparados = 0;
+  for (const k of llaves) {
     const a = mp.get(k) || { venta: 0, tickets: 0, etiqueta: ma.get(k).etiqueta };
     const b = ma.get(k) || { venta: 0, tickets: 0, etiqueta: a.etiqueta };
     if (a.tickets < U.subgrupo || b.tickets < U.subgrupo) continue;
+    comparados++;
     const c = cambioPct(a.venta, b.venta);
     const delta = a.venta - b.venta;
     if (c === null || Math.abs(c) < U.cambioPct || Math.abs(delta) < U.cambioMinimo) continue;
@@ -314,6 +330,7 @@ function canales(ctx) {
       accion: { canal: String(k), desde: P.desde, hasta: P.hasta },
     });
   }
+  anotar(ctx, 'canales', { comparados, total: llaves.size, minimo: U.subgrupo });
   return salida;
 }
 
@@ -321,7 +338,7 @@ function canales(ctx) {
 function combinaciones(ctx) {
   const U = ctx.umbrales;
   const prod = ctx.productos;
-  if (!prod) return [];
+  if (!prod) { anotar(ctx, 'combinaciones', { falta: 'sin_detalle' }); return []; }
   const umbral = Math.round(ctx.umbralGrande * 100);
   const nombres = prod.nombres?.categorias || {};
   const cats = new Map();
@@ -341,14 +358,17 @@ function combinaciones(ctx) {
     }
   }
   const lista2 = [];
+  let comparados = 0;
   for (const [k, juntos] of pares) {
     const [a, b] = k.split('\u0000');
     const na = cats.get(a), nb = cats.get(b);
     if (juntos < U.subgrupo || Math.max(na, nb) < U.ticketsProducto) continue;
+    comparados++;
     const lift = (juntos / N) / ((na / N) * (nb / N));
     if (lift < U.lift) continue;
     lista2.push({ a, b, juntos, lift: Math.round(lift * 100) / 100, pct: Math.round((juntos / N) * 1000) / 10 });
   }
+  anotar(ctx, 'combinaciones', { comparados, total: pares.size, minimo: U.subgrupo });
   if (!lista2.length) return [];
   lista2.sort((x, y) => y.lift * y.juntos - x.lift * x.juntos || y.juntos - x.juntos);
   const top = lista2.slice(0, 3);
@@ -376,7 +396,11 @@ function combinaciones(ctx) {
 function pocaVenta(ctx) {
   const U = ctx.umbrales;
   const m = ctx.menu90;
-  if (!m || (m.tickets || 0) < U.pocaVentaTicketsSucursal) return [];
+  if (!m || (m.tickets || 0) < U.pocaVentaTicketsSucursal) {
+    anotar(ctx, 'poca_venta', { falta: 'pocos_tickets', tickets: m?.tickets || 0, minimo: U.pocaVentaTicketsSucursal });
+    return [];
+  }
+  anotar(ctx, 'poca_venta', { tickets: m.tickets });
   const pocos = (m.sinMovimiento || []).filter((x) => (Number(x.unidades) || 0) < U.pocaVentaPiezas);
   if (!pocos.length) return [];
   const top = pocos.slice(0, 8);
@@ -416,6 +440,7 @@ function clientesDejaron(ctx) {
   const U = ctx.umbrales;
   const desde = sumarDias(ctx.ayer, -119);
   const perdidos = [];
+  let comparados = 0;
   for (const c of ctx.clientes.values()) {
     const vs = c.ventas.filter((v) => dentro(v.fecha, { desde, hasta: ctx.ayer }));
     const fechas = [...new Set(vs.map((v) => v.fecha))].sort();
@@ -423,12 +448,14 @@ function clientesDejaron(ctx) {
     const huecos = fechas.slice(1).map((f, i) => diasEntre(fechas[i], f));
     const cada = mediana(huecos);
     if (!(cada > 0) || cada > U.clienteCadaMaximo) continue;
+    comparados++;
     const sin = diasEntre(fechas[fechas.length - 1], ctx.ayer);
     if (sin < Math.max(U.clienteAusenciaMinima, Math.ceil(cada * U.clienteAusenciaFactor))) continue;
     const gasto = vs.filter((v) => v.neta <= ctx.umbralGrande).reduce((s, v) => s + v.neta, 0);
     const meses = Math.max(1, diasEntre(fechas[0], fechas[fechas.length - 1]) / 30);
     perdidos.push({ c, visitas: fechas.length, cada, ultima: fechas[fechas.length - 1], sin, alMes: redondear(gasto / meses) });
   }
+  anotar(ctx, 'clientes_dejaron', { comparados, minimo: U.clienteVisitas });
   if (!perdidos.length) return [];
   perdidos.sort((a, b) => b.alMes - a.alMes || b.visitas - a.visitas);
   const total = perdidos.reduce((s, p) => s + p.alMes, 0);
@@ -474,7 +501,9 @@ function nuevosRegresan(ctx) {
   };
   const reciente = cohorte(sumarDias(ctx.ayer, -55), sumarDias(ctx.ayer, -28));
   const previa = cohorte(sumarDias(ctx.ayer, -83), sumarDias(ctx.ayer, -56));
-  if (reciente.n < U.cohorteMinima || previa.n < U.cohorteMinima) return [];
+  const pocos = reciente.n < U.cohorteMinima || previa.n < U.cohorteMinima;
+  anotar(ctx, 'nuevos_regresan', { comparados: Math.min(reciente.n, previa.n), minimo: U.cohorteMinima, ...(pocos ? { falta: 'pocos_nuevos' } : {}) });
+  if (pocos) return [];
   const caida = previa.tasa - reciente.tasa;
   if (caida < U.cohorteCaidaPuntos) return [];
   const promedio = (() => {
@@ -506,11 +535,13 @@ function clientesCambiaron(ctx) {
   const desde = sumarDias(ctx.ayer, -119);
   const cambios = [];
   const productosDe = (v) => new Set((v.items || []).map((i) => sinAcentos(i.nombre).trim()).filter(Boolean));
+  let comparados = 0;
   for (const c of ctx.clientes.values()) {
     const vs = c.ventas.filter((v) => dentro(v.fecha, { desde, hasta: ctx.ayer }));
     if (vs.length < U.frecuenteVisitas) continue;
     const ultimas = vs.slice(-3), antes = vs.slice(0, -3);
     if (antes.length < 3) continue;
+    comparados++;
     const canalesAntes = new Map();
     for (const v of antes) canalesAntes.set(v.canal, (canalesAntes.get(v.canal) || 0) + 1);
     const [habitual, veces] = [...canalesAntes.entries()].sort((a, b) => b[1] - a[1])[0];
@@ -529,6 +560,7 @@ function clientesCambiaron(ctx) {
     }
     if (que.length) cambios.push({ c, visitas: vs.length, que: que.join('; ') });
   }
+  anotar(ctx, 'clientes_cambiaron', { comparados, minimo: U.frecuenteVisitas });
   if (!cambios.length) return [];
   cambios.sort((a, b) => b.visitas - a.visitas);
   return [{
@@ -551,6 +583,10 @@ function clientesCambiaron(ctx) {
 function pedidosGrandes(ctx) {
   const grandes = ctx.ventas.filter((v) => v.clase === 'venta' && dentro(v.fecha, ctx.periodos.semana) && v.neta > ctx.umbralGrande)
     .sort((a, b) => b.neta - a.neta);
+  {
+    const n = ctx.ventas.filter((v) => v.clase === 'venta' && dentro(v.fecha, ctx.periodos.semana)).length;
+    anotar(ctx, 'pedidos_grandes', n ? { ventas: n } : { falta: 'sin_ventas' });
+  }
   if (!grandes.length) return [];
   const total = grandes.reduce((s, v) => s + v.neta, 0);
   return [{
@@ -602,6 +638,12 @@ function control(ctx) {
   const S = semanas(ctx);
   const ventasDe = (r) => ctx.ventas.filter((v) => dentro(v.fecha, r));
   const ticketsSemana = ventasDe(S[0]).filter((v) => v.clase === 'venta').length;
+  {
+    const nota = ticketsSemana < U.subgrupo
+      ? { falta: ticketsSemana ? 'pocas_ventas' : 'sin_ventas', ventas: ticketsSemana, minimo: U.subgrupo }
+      : { ventas: ticketsSemana };
+    for (const revision of ['descuentos', 'cancelaciones', 'cortesias']) anotar(ctx, revision, nota);
+  }
   if (ticketsSemana < U.subgrupo) return [];
   const eventosDe = (r) => (ctx.eventosMesa || []).filter((e) => dentro(e.fecha, r));
   const tipos = [
@@ -681,6 +723,12 @@ const tieneHorario = (reglas) => !!(reglas && reglas.horarios && Object.values(r
 function calidad(ctx) {
   const semana = ctx.periodos.semana;
   const ventas = ctx.ventas.filter((v) => v.clase === 'venta' && dentro(v.fecha, semana) && v.canal !== 'prueba');
+  {
+    const nota = ventas.length ? { ventas: ventas.length } : { falta: 'sin_ventas' };
+    anotar(ctx, 'sin_forma_pago', nota);
+    anotar(ctx, 'incompletas', nota);
+    anotar(ctx, 'fuera_horario', tieneHorario(ctx.reglasAtencion) ? nota : { falta: 'sin_horario' });
+  }
   const salida = [];
   const armar = (tipo, filas, titulo, sugerencia, numeroRevisar, nota, encabezado) => {
     if (!filas.length) return;
@@ -743,6 +791,9 @@ export function buscarHallazgos(ctxEntrada, { concretar } = {}) {
     umbralGrande: umbralPedidoGrande(ventas, ctxEntrada.ayer, umbrales),
   };
   ctx.clientes = porCliente(ctx);
+  // Mejora 4: lo que anota cada revisión (revisiones.js arma la lista).
+  const notas = {};
+  ctx.anotar = (revision, nota) => { notas[revision] = { ...(notas[revision] || {}), ...nota }; };
   const esLunes = new Date(`${ctx.hoy}T12:00:00Z`).getUTCDay() === 1;
   let todos = [
     ...control(ctx), ...calidad(ctx),
@@ -752,7 +803,7 @@ export function buscarHallazgos(ctxEntrada, { concretar } = {}) {
     ...(esLunes ? [...nuevosRegresan(ctx), ...pedidosGrandes(ctx), ...combinaciones(ctx), ...pocaVenta(ctx), ...clientesCambiaron(ctx)] : []),
   ];
   if (typeof concretar === 'function') todos = concretar(todos, ctx);
-  return { hallazgos: todos.filter((h) => TIPOS_HALLAZGO.includes(h.tipo)).map(conAccionValida), umbralGrande: ctx.umbralGrande, esLunes };
+  return { hallazgos: todos.filter((h) => TIPOS_HALLAZGO.includes(h.tipo)).map(conAccionValida), umbralGrande: ctx.umbralGrande, esLunes, notas };
 }
 
 /**
