@@ -27,6 +27,45 @@ export const PERIODOS = Object.freeze([
 export const DIAS = Object.freeze(['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']);
 // Lo más atrás que se puede preguntar (el mes antepasado de «mes pasado» cabe).
 export const DIAS_ATRAS = 119;
+
+// ─── Fase 5.1 (bandera asistente_restaurante_preguntas_enfoque_v1) ─────────
+// «La respuesta empieza por lo que preguntaste»: la IA dice DE QUÉ se
+// pregunta (un canal de esta lista, el nombre de un platillo o categoría tal
+// como viene en la pregunta, el día o la hora más flojos, los clientes nuevos
+// o los frecuentes, «hace N días») y Xabor pone eso en el dato principal.
+// Sin la bandera nada de esto se usa: las funciones reciben `enfoque` vacío y
+// responden exactamente lo de siempre.
+export const PERIODOS_ENFOQUE = Object.freeze([...PERIODOS, 'hace_dias']);
+// Las claves de canal que da canalDeVenta (reporteVentas.js) y su nombre.
+export const CANALES_PREGUNTA = Object.freeze({
+  whatsapp: 'WhatsApp', mostrador: 'Mostrador', restaurante: 'Restaurante (mesas)',
+  tienda_online: 'Tienda en línea', rappi: 'Rappi', llamada: 'Llamada',
+});
+
+// Las palabras de un nombre, sin acentos, mayúsculas ni signos, y sin las
+// palabras vacías («de», «los»…): «los Chilaquiles» → ['chilaquiles'].
+const VACIAS = new Set(['de', 'del', 'la', 'las', 'el', 'los', 'lo', 'con', 'y', 'e', 'en', 'al', 'a', 'un', 'una', 'unos', 'unas',
+  'mi', 'mis', 'tu', 'tus', 'su', 'sus', 'que', 'se', 'me']);
+export function palabrasDeNombre(s) {
+  return String(s || '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter((w) => w && !VACIAS.has(w));
+}
+// Singular y plural: «chilaquiles» y «chilaquil», «tacos» y «taco», «panes» y «pan».
+const raiz = (w) => (w.length > 4 && w.endsWith('es') ? w.slice(0, -2) : w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w);
+const palabraCoincide = (q, w) => {
+  if (q === w) return true;
+  const rq = raiz(q); const rw = raiz(w);
+  if (rq.length < 3 || rw.length < 3) return rq === rw;
+  return w.startsWith(rq) || q.startsWith(rw);
+};
+/** ¿El nombre del menú es lo que se buscó? Cada palabra buscada debe estar en el nombre. */
+export function coincideNombre(nombreMenu, buscado) {
+  const q = palabrasDeNombre(buscado);
+  const w = palabrasDeNombre(nombreMenu);
+  if (!q.length || !w.length) return false;
+  return q.every((x) => w.some((y) => palabraCoincide(x, y)));
+}
+const conY = (l) => (l.length <= 1 ? (l[0] || '') : `${l.slice(0, -1).join(', ')} y ${l[l.length - 1]}`);
 export const SEMANAS_DIA_SEMANA = 4;
 export const DIAS_FRECUENTES = 60;   // «frecuente»: 3 o más compras en los 60 días antes del periodo
 export const COMPRAS_FRECUENTE = 3;
@@ -100,6 +139,12 @@ export function resolverPeriodo(p = {}, { hoy, hora }) {
       const antes = sumarDias(f, -7);
       const etiqueta = f === sumarDias(hoy, -1) ? `ayer, ${diaLargo(f)}` : `el ${diaLargo(f)}`;
       return { ...un(f, etiqueta), anterior: un(antes, `el ${diaLargo(antes)}`) };
+    }
+    // Fase 5.1: «hace 3 días», «anteayer». El número lo dice la IA; la fecha la
+    // calcula Xabor y se valida como cualquier fecha.
+    case 'hace_dias': {
+      if (!Number.isInteger(p.dias) || p.dias < 1 || p.dias > DIAS_ATRAS) return null;
+      return resolverPeriodo({ periodo: 'fecha', fecha: sumarDias(hoy, -p.dias) }, { hoy, hora });
     }
     case 'esta_semana':
       return { desde: lunes, hasta: hoy, corte: hora, etiqueta: 'esta semana',
@@ -273,7 +318,8 @@ export function compararDia(ventas, r, productos = null) {
 }
 
 // ─── 3. Por canal ─────────────────────────────────────────────────────────
-export function porCanal(ventas, r) {
+// enfoque (Fase 5.1): { canal: clave de CANALES_PREGUNTA u 'otro', orden: 'menos' }.
+export function porCanal(ventas, r, enfoque = {}) {
   const a = sumar(ventas, r); const b = sumar(ventas, r.anterior);
   const calcule = `la venta por canal de ${r.etiqueta} (${rangoTxt(r.desde, r.hasta)}) contra ${r.anterior.etiqueta}.`;
   if (!a.tickets) return sinDatos('por_canal', `No hubo ventas ${r.etiqueta}`, calcule);
@@ -290,7 +336,7 @@ export function porCanal(ventas, r) {
   if (movio && movio.d) {
     frase += ` Contra ${r.anterior.etiqueta}, el que más cambió es ${movio.k} (${movio.d < 0 ? '−' : '+'}${dinero(Math.abs(movio.d))}); la venta total ${dTotal < 0 ? 'bajó' : dTotal > 0 ? 'subió' : 'quedó igual'}${dTotal ? ` ${dinero(Math.abs(dTotal))}` : ''}.`;
   }
-  return respuesta('por_canal', {
+  const base = respuesta('por_canal', {
     principal: `${cap(r.etiqueta)}, ${top.k} fue tu canal más fuerte: ${dinero(top.a)} de ${dinero(a.venta)}`,
     cifra: { valor: `${decimal(top.parte)} %`, nota: 'de la venta', tono: 'igual' },
     frase,
@@ -301,6 +347,41 @@ export function porCanal(ventas, r) {
     calcule,
     valores: [a.venta, b.venta, dTotal, ...canales.flatMap((c) => [c.a, c.b, c.d, c.parte, c.t])],
   });
+  if (!enfoque.canal && enfoque.orden !== 'menos') return base;
+
+  const conVenta = canales.filter((c) => c.a > 0);
+  // Un canal que Xabor no separa (Uber Eats, DiDi…): lo dice, sin adivinar.
+  if (enfoque.canal === 'otro') {
+    return { ...base, principal: 'Ese canal no lo tengo separado en las ventas', cifra: null, frase: `${base.principal}.`, sinRedaccion: true, encontrado: false };
+  }
+  if (enfoque.canal) {
+    const etq = CANALES_PREGUNTA[enfoque.canal];
+    const c = canales.find((x) => x.k === etq);
+    if (!c || !c.a) {
+      return { ...base, principal: `${etq} no tuvo ventas ${r.etiqueta}`, cifra: null,
+        frase: `${c && c.b ? `${cap(r.anterior.etiqueta)} vendió ${dinero(c.b)}. ` : ''}${base.principal}.`, enfoque: etq, encontrado: true };
+    }
+    const lugar = conVenta.indexOf(c) + 1;
+    return {
+      ...base,
+      principal: `${cap(r.etiqueta)}, ${etq} vendió ${dinero(c.a)} en ${ticketsTxt(c.t)}`,
+      cifra: { valor: `${decimal(c.parte)} %`, nota: 'de la venta', tono: 'igual' },
+      frase: `${!b.tickets ? '' : c.b ? `${cap(r.anterior.etiqueta)} fueron ${dinero(c.b)}. ` : `${cap(r.anterior.etiqueta)}, ${etq} no tuvo ventas. `}${lugar === 1 ? 'Es tu canal más fuerte.'
+        : `Va en el lugar ${lugar} de ${conVenta.length} canales; el más fuerte es ${top.k} con ${dinero(top.a)}.`}`,
+      calcule: `la venta de ${etq} ${r.etiqueta} (${rangoTxt(r.desde, r.hasta)}) contra ${r.anterior.etiqueta}, junto a los demás canales.`,
+      enfoque: etq, encontrado: true,
+      valores: [...base.valores, lugar, conVenta.length],
+    };
+  }
+  if (conVenta.length < 2) return base;
+  const ult = conVenta[conVenta.length - 1];
+  return {
+    ...base,
+    principal: `${cap(r.etiqueta)}, ${ult.k} fue el canal que menos vendió: ${dinero(ult.a)} de ${dinero(a.venta)}`,
+    cifra: { valor: `${decimal(ult.parte)} %`, nota: 'de la venta', tono: 'igual' },
+    frase: `El más fuerte fue ${top.k} con ${dinero(top.a)} (${decimal(top.parte)} %).`,
+    enfoque: ult.k,
+  };
 }
 
 // ─── 4. Por platillo (más o menos vendidos) ───────────────────────────────
@@ -334,7 +415,8 @@ export function porProducto(reporte, r, orden = 'menos') {
 }
 
 // ─── 5. Por categoría ─────────────────────────────────────────────────────
-export function porCategoria(reporte, r) {
+// enfoque (Fase 5.1): { orden: 'menos' }. El de una categoría con nombre es porNombreDeMenu.
+export function porCategoria(reporte, r, enfoque = {}) {
   const calcule = `la venta de productos por categoría ${r.etiqueta} (${rangoTxt(r.desde, r.hasta)}), sin envíos ni descuentos.`;
   const cats = (reporte?.categorias || []).filter((c) => c && Number(c.venta) > 0 && !esNombreDeEnvio(c.nombre))
     .sort((x, y) => y.venta - x.venta || String(x.nombre).localeCompare(String(y.nombre), 'es'));
@@ -342,7 +424,7 @@ export function porCategoria(reporte, r) {
   const total = cats.reduce((s, c) => s + Number(c.venta), 0);
   const conParte = cats.map((c) => ({ ...c, parte: parte(c.venta, total) }));
   const [c1, c2, c3] = conParte;
-  return respuesta('por_categoria', {
+  const base = respuesta('por_categoria', {
     principal: `${c1.nombre} es tu categoría más fuerte ${r.etiqueta}: ${dinero(c1.venta)}`,
     cifra: { valor: `${decimal(c1.parte)} %`, nota: 'de la venta de productos', tono: 'igual' },
     frase: c2 ? `Le sigue${c3 ? 'n' : ''} ${c2.nombre} (${decimal(c2.parte)} %)${c3 ? ` y ${c3.nombre} (${decimal(c3.parte)} %)` : ''}.` : 'Fue la única categoría con ventas.',
@@ -350,11 +432,110 @@ export function porCategoria(reporte, r) {
     calcule,
     valores: [r2(total), ...conParte.flatMap((c) => [c.venta, c.parte, c.unidades, c.tickets])],
   });
+  if (enfoque.orden !== 'menos' || conParte.length < 2) return base;
+  const u = conParte[conParte.length - 1];
+  return {
+    ...base,
+    principal: `${u.nombre} es tu categoría más floja ${r.etiqueta}: ${dinero(u.venta)}`,
+    cifra: { valor: `${decimal(u.parte)} %`, nota: 'de la venta de productos', tono: 'igual' },
+    frase: `La más fuerte es ${c1.nombre} con ${dinero(c1.venta)} (${decimal(c1.parte)} %).`,
+    numeros: [...conParte].reverse().slice(0, 8).map((c) => ({ e: c.nombre, v: dinero(c.venta), a: `${decimal(c.parte)} %` })),
+    enfoque: u.nombre,
+  };
+}
+
+// ─── 4b/5b. Un platillo o una categoría por su nombre (Fase 5.1) ──────────
+// `reporte` y `anterior`: el de Productos de ESTA sucursal para el periodo y
+// para el anterior. `nombre`: como lo dijo la pregunta (lo copió la IA); solo
+// sirve para buscar aquí: nunca se repite en la respuesta ni va a la IA.
+// Varios platillos con ese nombre se suman y se listan. Si no está, se dice
+// y se muestra la lista general, sin IA.
+const sumaDe = (l, campo) => l.reduce((s, x) => s + (Number(x[campo]) || 0), 0);
+const porPiezas = (x, y) => (Number(y.unidades) || 0) - (Number(x.unidades) || 0) || (Number(y.venta) || 0) - (Number(x.venta) || 0)
+  || String(x.nombre).localeCompare(String(y.nombre), 'es');
+
+export function porNombreDeMenu(reporte, anterior, r, nombre, prefiere = 'producto') {
+  const vendidos = (reporte?.productos || []).filter((p) => p && !esNombreDeEnvio(p.nombre));
+  const claves = new Set(vendidos.map((p) => p.clave));
+  const quietos = (reporte?.sin_movimiento?.productos || []).filter((p) => p && !esNombreDeEnvio(p.nombre) && !claves.has(p.clave));
+  const ps = [...vendidos, ...quietos].filter((p) => coincideNombre(p.nombre, nombre));
+  const cs = (reporte?.categorias || []).filter((c) => c && !esNombreDeEnvio(c.nombre) && coincideNombre(c.nombre, nombre));
+  const orden = prefiere === 'categoria' ? [['c', cs], ['p', ps]] : [['p', ps], ['c', cs]];
+  const hallado = orden.find(([, l]) => l.length);
+  if (hallado && hallado[0] === 'p') return enfoqueProducto(reporte, anterior, r, ps, nombre);
+  if (hallado) return enfoqueCategoria(reporte, anterior, r, cs, nombre);
+  const general = prefiere === 'categoria' ? porCategoria(reporte, r) : porProducto(reporte, r, 'mas');
+  if (general.sinDatos) return { ...general, encontrado: false };
+  return {
+    ...general,
+    principal: `No encontré ventas de ese platillo ni de esa categoría ${r.etiqueta}`,
+    cifra: null, frase: `${general.principal}.`, sinRedaccion: true, encontrado: false,
+  };
+}
+
+function enfoqueProducto(reporte, anterior, r, ps, nombre) {
+  const lista = [...ps].sort(porPiezas);
+  const uds = r1(sumaDe(lista, 'unidades')); const venta = r2(sumaDe(lista, 'venta'));
+  const antes = (anterior?.productos || []).filter((p) => p && !esNombreDeEnvio(p.nombre) && coincideNombre(p.nombre, nombre));
+  const udsA = r1(sumaDe(antes, 'unidades')); const ventaA = r2(sumaDe(antes, 'venta'));
+  const nombres = lista.map((p) => p.nombre);
+  const uno = nombres.length === 1;
+  const etq = nombres.length <= 3 ? conY(nombres) : `${entero(nombres.length)} platillos de tu menú`;
+  const ranking = (reporte?.productos || []).filter((p) => p && !esNombreDeEnvio(p.nombre) && Number(p.unidades) > 0).sort(porPiezas);
+  const lugar = uno && uds > 0 ? ranking.findIndex((p) => p.clave === lista[0].clave) + 1 : 0;
+  const pct = cambio(venta, ventaA);
+  const verbo = uno ? 'se vendió' : 'se vendieron';
+  const antesTxt = udsA > 0 ? `${cap(r.anterior.etiqueta)} ${uno ? 'fueron' : 'sumaron'} ${piezasTxt(udsA)}, ${dinero(ventaA)}.` : `${cap(r.anterior.etiqueta)} no ${verbo}.`;
+  const lugarTxt = lugar === 1 ? 'Es el platillo que más se vendió.' : lugar > 1 ? `Va en el lugar ${lugar} de ${ranking.length} platillos por piezas.` : '';
+  return respuesta('por_producto', {
+    principal: uds > 0 ? `${etq} ${r.etiqueta}: ${piezasTxt(uds)}, ${dinero(venta)}` : `${etq} no ${verbo} ${r.etiqueta}`,
+    cifra: pct === null
+      ? { valor: decimal(uds), nota: 'piezas', tono: 'igual' }
+      : { valor: pctTxt(pct), nota: `contra ${r.anterior.etiqueta}`, tono: pct < 0 ? 'baja' : pct > 0 ? 'sube' : 'igual' },
+    frase: [antesTxt, lugarTxt].filter(Boolean).join(' '),
+    numeros: [
+      ...lista.slice(0, 8).map((p) => ({ e: p.nombre, v: piezasTxt(p.unidades), a: dinero(p.venta) })),
+      { e: cap(r.anterior.etiqueta), v: piezasTxt(udsA), a: dinero(ventaA) },
+    ],
+    calcule: `las piezas de ${etq} ${r.etiqueta} (${rangoTxt(r.desde, r.hasta)}) contra ${r.anterior.etiqueta}, sin envíos.`,
+    enfoque: nombres.length <= 3 ? conY(nombres) : `${nombres.slice(0, 3).join(', ')} y otros`,
+    encontrado: true,
+    valores: [uds, venta, udsA, ventaA, pct, lugar, ranking.length, nombres.length, ...lista.flatMap((p) => [p.unidades, p.venta])],
+  });
+}
+
+function enfoqueCategoria(reporte, anterior, r, cs, nombre) {
+  const todas = (reporte?.categorias || []).filter((c) => c && Number(c.venta) > 0 && !esNombreDeEnvio(c.nombre))
+    .sort((x, y) => y.venta - x.venta || String(x.nombre).localeCompare(String(y.nombre), 'es'));
+  const total = sumaDe(todas, 'venta');
+  const venta = r2(sumaDe(cs, 'venta'));
+  const parteC = parte(venta, total);
+  const antes = (anterior?.categorias || []).filter((c) => c && !esNombreDeEnvio(c.nombre) && coincideNombre(c.nombre, nombre));
+  const ventaA = r2(sumaDe(antes, 'venta'));
+  const nombres = [...new Set(cs.map((c) => c.nombre))];
+  const etq = nombres.length <= 3 ? conY(nombres) : `${entero(nombres.length)} categorías`;
+  const lugar = cs.length === 1 && venta > 0 ? todas.findIndex((c) => c.clave === cs[0].clave) + 1 : 0;
+  const antesTxt = ventaA > 0 ? `${cap(r.anterior.etiqueta)} fueron ${dinero(ventaA)}.` : `${cap(r.anterior.etiqueta)} no tuvo ventas.`;
+  const lugarTxt = lugar === 1 ? 'Es tu categoría más fuerte.' : lugar > 1 ? `Va en el lugar ${lugar} de ${todas.length} categorías.` : '';
+  return respuesta('por_categoria', {
+    principal: venta > 0 ? `${etq} ${r.etiqueta}: ${dinero(venta)}` : `${etq} no tuvo ventas ${r.etiqueta}`,
+    cifra: { valor: `${decimal(parteC)} %`, nota: 'de la venta de productos', tono: 'igual' },
+    frase: [antesTxt, lugarTxt].filter(Boolean).join(' '),
+    numeros: [
+      ...cs.slice(0, 8).map((c) => ({ e: c.nombre, v: dinero(c.venta), a: `${decimal(parte(c.venta, total))} %` })),
+      { e: cap(r.anterior.etiqueta), v: dinero(ventaA), a: '' },
+    ],
+    calcule: `la venta de ${etq} ${r.etiqueta} (${rangoTxt(r.desde, r.hasta)}) contra ${r.anterior.etiqueta}, sin envíos ni descuentos.`,
+    enfoque: nombres.length <= 3 ? conY(nombres) : `${nombres.slice(0, 3).join(', ')} y otras`,
+    encontrado: true,
+    valores: [venta, ventaA, parteC, r2(total), lugar, todas.length, ...cs.flatMap((c) => [c.venta, parte(c.venta, total)])],
+  });
 }
 
 // ─── 6. Por hora ──────────────────────────────────────────────────────────
 // Pedidos y venta promedio por día que hubo ventas, por hora del día.
-export function porHora(ventas, r) {
+// enfoque (Fase 5.1): { orden: 'menos' } = la hora con menos pedidos.
+export function porHora(ventas, r, enfoque = {}) {
   const calcule = `los pedidos por hora ${rangoTxt(r.desde, r.hasta)}, promedio por día con ventas.`;
   const dias = new Set();
   const horas = new Map();
@@ -379,7 +560,7 @@ export function porHora(ventas, r) {
     grafica.push({ hora: horaTxt(h), valor: x ? x.prom : 0, top: top.has(h) });
   }
   const siguen = [h2, h3].filter(Boolean).map((x) => `de ${franjaTxt(x.h)}, con ${decimal(x.prom)}`);
-  return respuesta('por_hora', {
+  const base = respuesta('por_hora', {
     principal: `De ${franjaTxt(h1.h)} es tu hora con más pedidos: ${decimal(h1.prom)} en promedio`,
     cifra: { valor: decimal(h1.prom), nota: 'pedidos por día, promedio', tono: 'igual' },
     frase: `${siguen.length ? `Le siguen ${siguen.join(', y ')}. ` : ''}Conté ${entero(n)} día${n === 1 ? '' : 's'} con ventas.`,
@@ -389,11 +570,27 @@ export function porHora(ventas, r) {
     grafica,
     valores: [n, ...lista.flatMap((x) => [x.h, x.h + 1, x.prom, x.venta])],
   });
+  if (enfoque.orden !== 'menos' || lista.length < 2) return base;
+  // Las más flojas entre las horas con al menos un pedido (las de cero pueden
+  // ser horas en que no se abre: eso no viene en las ventas).
+  const asc = [...lista].sort((x, y) => x.prom - y.prom || x.venta - y.venta || x.h - y.h);
+  const [f1, f2, f3] = asc;
+  const flojas = new Set(asc.slice(0, 3).map((x) => x.h));
+  const siguenF = [f2, f3].filter(Boolean).map((x) => `de ${franjaTxt(x.h)}, con ${decimal(x.prom)}`);
+  return {
+    ...base,
+    principal: `De ${franjaTxt(f1.h)} es tu hora con menos pedidos: ${decimal(f1.prom)} en promedio`,
+    cifra: { valor: decimal(f1.prom), nota: 'pedidos por día, promedio', tono: 'igual' },
+    frase: `${siguenF.length ? `Le siguen ${siguenF.join(', y ')}. ` : ''}Solo cuento las horas con al menos un pedido, en ${entero(n)} día${n === 1 ? '' : 's'} con ventas.`,
+    grafica: grafica.map((g) => ({ ...g, top: flojas.has(Number(String(g.hora).split(':')[0])) })),
+    enfoque: `de ${franjaTxt(f1.h)}`,
+  };
 }
 
 // ─── 7. Por día de la semana ──────────────────────────────────────────────
 // Promedio de las últimas 4 semanas completas, por día que hubo ventas.
-export function porDiaSemana(ventas, { hoy }) {
+// enfoque (Fase 5.1): { orden: 'menos' } = el día más flojo; { dia: 0–6 } = ese día.
+export function porDiaSemana(ventas, { hoy }, enfoque = {}) {
   const r = { desde: sumarDias(hoy, -7 * SEMANAS_DIA_SEMANA), hasta: sumarDias(hoy, -1), corte: null };
   const calcule = `la venta de cada día de la semana ${rangoTxt(r.desde, r.hasta)}, promedio de los días con ventas.`;
   const porFecha = porClave(ventas, r, (v) => v.fecha);
@@ -413,7 +610,7 @@ export function porDiaSemana(ventas, { hoy }) {
     : m2 === ult ? `Le sigue el ${DIAS[m2.d]} con ${dinero(m2.prom)}.`
       : `Le sigue el ${DIAS[m2.d]} con ${dinero(m2.prom)}; el más flojo es el ${DIAS[ult.d]} con ${dinero(ult.prom)}.`;
   if (sinVentas.length) frase += ` Sin ventas: ${sinVentas.map((d) => DIAS[d]).join(', ')}.`;
-  return respuesta('por_dia_semana', {
+  const base = respuesta('por_dia_semana', {
     principal: `El ${DIAS[m1.d]} es tu mejor día: ${dinero(m1.prom)} en promedio`,
     cifra: { valor: dinero(m1.prom), nota: `promedio por ${DIAS[m1.d]}`, tono: 'igual' },
     frase,
@@ -424,12 +621,40 @@ export function porDiaSemana(ventas, { hoy }) {
     calcule,
     valores: [SEMANAS_DIA_SEMANA, ...lista.flatMap((x) => [x.prom, x.n, x.tickets])],
   });
+  if (Number.isInteger(enfoque.dia) && enfoque.dia >= 0 && enfoque.dia <= 6) {
+    const nombre = DIAS[enfoque.dia];
+    const x = lista.find((y) => y.d === enfoque.dia);
+    if (!x) return { ...base, principal: `No hubo ventas ningún ${nombre} de las últimas 4 semanas`, cifra: null, frase: `${base.principal}.`, enfoque: nombre };
+    const lugar = lista.indexOf(x) + 1;
+    const donde = lugar === 1 ? 'Es tu mejor día' : lugar === lista.length ? 'Es tu día más flojo' : `Va en el lugar ${lugar} de ${lista.length} días`;
+    const otros = [m1 !== x ? `el mejor es el ${DIAS[m1.d]} con ${dinero(m1.prom)}` : null,
+      ult !== x && ult !== m1 ? `el más flojo, el ${DIAS[ult.d]} con ${dinero(ult.prom)}` : null].filter(Boolean);
+    return {
+      ...base,
+      principal: `En promedio, cada ${nombre} vendes ${dinero(x.prom)}`,
+      cifra: { valor: dinero(x.prom), nota: `promedio por ${nombre}`, tono: 'igual' },
+      frase: `${donde}, con ${decimal(x.tickets)} ticket${r1(x.tickets) === 1 ? '' : 's'} en promedio.${otros.length ? ` ${cap(otros.join('; '))}.` : ''}`,
+      enfoque: nombre,
+      valores: [...base.valores, lugar, lista.length],
+    };
+  }
+  if (enfoque.orden !== 'menos' || lista.length < 2) return base;
+  const pen = lista[lista.length - 2];
+  const partes = [pen !== m1 ? `le sigue el ${DIAS[pen.d]} con ${dinero(pen.prom)}` : null, `el mejor es el ${DIAS[m1.d]} con ${dinero(m1.prom)}`].filter(Boolean);
+  return {
+    ...base,
+    principal: `El ${DIAS[ult.d]} es tu día más flojo: ${dinero(ult.prom)} en promedio`,
+    cifra: { valor: dinero(ult.prom), nota: `promedio por ${DIAS[ult.d]}`, tono: 'igual' },
+    frase: `${cap(partes.join('; '))}.${sinVentas.length ? ` Sin ventas: ${sinVentas.map((d) => DIAS[d]).join(', ')}.` : ''}`,
+    enfoque: DIAS[ult.d],
+  };
 }
 
 // ─── 8. Clientes ──────────────────────────────────────────────────────────
 // Solo cuántos, nunca quiénes. `ventas` desde 60 días antes del periodo, con
 // cliente_id (el de clientes_negocio) y cliente_primera (su primera compra).
-export function clientes(ventas, r) {
+// enfoque (Fase 5.1): { clientes: 'nuevos' | 'frecuentes' }.
+export function clientes(ventas, r, enfoque = {}) {
   const calcule = `los clientes con teléfono de ${r.etiqueta} (${rangoTxt(r.desde, r.hasta)}); «frecuente»: ${COMPRAS_FRECUENTE} o más compras en los ${DIAS_FRECUENTES} días antes.`;
   const enP = ventas.filter((v) => enRango(v, r));
   if (!enP.length) return sinDatos('clientes', `No hubo ventas ${r.etiqueta}`, calcule);
@@ -444,7 +669,7 @@ export function clientes(ventas, r) {
   const frecuentes = [...cuenta.entries()].filter(([, n]) => n >= COMPRAS_FRECUENTE).map(([id]) => id);
   const noVolvieron = frecuentes.filter((id) => !ids.has(id)).length;
   const pctCon = parte(conCliente, enP.length);
-  return respuesta('clientes', {
+  const base = respuesta('clientes', {
     principal: `${cap(r.etiqueta)} te compraron ${entero(ids.size)} cliente${ids.size === 1 ? '' : 's'} con teléfono; ${entero(nuevos)} ${nuevos === 1 ? 'fue nuevo' : 'fueron nuevos'}`,
     cifra: { valor: entero(ids.size), nota: 'clientes con teléfono', tono: 'igual' },
     frase: `${decimal(pctCon)} % de los tickets tienen cliente con teléfono. ${frecuentes.length
@@ -460,6 +685,29 @@ export function clientes(ventas, r) {
     calcule,
     valores: [ids.size, nuevos, ids.size - nuevos, pctCon, conCliente, enP.length, frecuentes.length, noVolvieron, COMPRAS_FRECUENTE, DIAS_FRECUENTES],
   });
+  const total = `${cap(r.etiqueta)} te compraron ${entero(ids.size)} cliente${ids.size === 1 ? '' : 's'} con teléfono; ${decimal(pctCon)} % de los tickets tienen cliente con teléfono.`;
+  if (enfoque.clientes === 'nuevos') {
+    return {
+      ...base,
+      principal: `${cap(r.etiqueta)} tuviste ${entero(nuevos)} cliente${nuevos === 1 ? '' : 's'} nuevo${nuevos === 1 ? '' : 's'}, de ${entero(ids.size)} con teléfono`,
+      cifra: { valor: entero(nuevos), nota: 'clientes nuevos', tono: 'igual' },
+      enfoque: 'clientes nuevos',
+    };
+  }
+  if (enfoque.clientes === 'frecuentes') {
+    if (!frecuentes.length) {
+      return { ...base, principal: 'No había clientes frecuentes antes de este periodo para comparar', cifra: null, frase: total, enfoque: 'clientes frecuentes' };
+    }
+    const f = frecuentes.length;
+    return {
+      ...base,
+      principal: `De ${entero(f)} cliente${f === 1 ? '' : 's'} frecuente${f === 1 ? '' : 's'}, ${entero(noVolvieron)} no ${noVolvieron === 1 ? 'ha' : 'han'} vuelto ${r.etiqueta}`,
+      cifra: { valor: entero(noVolvieron), nota: 'frecuentes que no han vuelto', tono: noVolvieron ? 'baja' : 'igual' },
+      frase: total,
+      enfoque: 'clientes frecuentes',
+    };
+  }
+  return base;
 }
 
 // ─── Las preguntas sugeridas ──────────────────────────────────────────────
