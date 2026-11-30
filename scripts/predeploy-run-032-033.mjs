@@ -394,6 +394,11 @@ const SCRIPTS = [
   // final porque se publicó después de la 175 y la 172; no depende de ellas
   // (solo de la 171 de la prenómina).
   '173-personal-vacaciones-automaticas',
+  // 176 (30-nov-2026): permisos por persona. Aditiva: perfil y casillas en
+  // usuario_negocios, vacíos para todos (el staff sigue siendo el operador de
+  // antes). Va antes del binario: la pantalla de Usuarios las escribe. Va
+  // después de la 173 porque se publicó después; no dependen una de la otra.
+  '176-permisos-por-persona',
 ];
 
 for (const nombre of CHECKS) {
