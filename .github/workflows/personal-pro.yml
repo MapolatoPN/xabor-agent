@@ -6,6 +6,7 @@ on:
       - 'src/services/personal*.js'
       - 'src/services/checador*.js'
       - 'src/services/horas*.js'
+      - 'src/services/horarioTablet.js'
       - 'src/services/semanaEmpleado.js'
       - 'src/services/periodosLaborales.js'
       - 'panel/personal*'
@@ -13,6 +14,7 @@ on:
       - 'migrations/*xecador*'
       - 'migrations/*personal*'
       - 'scripts/predeploy-*personal*'
+      - 'scripts/predeploy-*xecador*'
       - 'test/fase-personal-*.mjs'
       - 'test/fase-xecador-*.mjs'
       - 'test/preparar-basico-db.mjs'
@@ -64,12 +66,15 @@ jobs:
           node scripts/predeploy-171-personal-prenomina.mjs
           node scripts/predeploy-173-personal-vacaciones-automaticas.mjs
           node scripts/predeploy-173-personal-vacaciones-automaticas.mjs
+          node scripts/predeploy-174-xecador-foto-motivo.mjs
+          node scripts/predeploy-174-xecador-foto-motivo.mjs
       - name: Directorio, checador, horas y exportaciones
         env:
           NODE_OPTIONS: --import=./test/red-solo-local.mjs
         run: |
           node test/fase-xecador-empleados.mjs
           node test/fase-xecador-checador.mjs
+          node test/fase-xecador-tablet-boton.mjs
           node test/fase-xecador-horas.mjs
           node test/fase-xecador-sin-conexion.mjs
           node test/fase-xecador-exportacion.mjs

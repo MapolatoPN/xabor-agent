@@ -32,6 +32,8 @@ import { ultimaEfectiva, correccionesDelDia, lineaEfectiva } from './correccione
 import { alertasDeSecuencia, MOTIVOS_SECUENCIA } from './alertasSecuencia.js';
 import { LLAVE_PUBLICA, descifrarPin, firmarReferencia, leerReferencia } from './sinConexionCripto.js';
 import { HUELLA, indicePin } from './pinIndice.js';
+import { jornadasCalendario, turnosCalendario } from './calendarioPersonalDatos.js';
+import { salidaProgramada, fechasDelTurno, preguntaAntesDe } from './horarioTablet.js';
 import { isIP } from 'node:net';
 
 export { TIPOS_CHECADA, TURNO_ABIERTO_HORAS, estadoTurno, LLAVE_PUBLICA, firmarReferencia };
@@ -428,11 +430,37 @@ export async function identificar(d, datos) {
   }
   const { posibles, sugerida, destacada, turnoSinCerrar } = estadoTurno(r.ultima, r.ahora, r.turno);
   const config = await obtenerConfig(d.negocio_id);
+  // Trabajando: la salida de su horario, para que la tablet pregunte antes de
+  // un descanso al final del turno o de una salida a media jornada.
+  const salida = posibles.includes('inicio_descanso') ? await salidaDelTurno(d.negocio_id, r.e.id, r.ahora, r.turno) : null;
+  const minutos = salida?.minutos ?? null;
   return {
     empleado: { nombre: r.e.nombre, numero: r.e.numero_empleado },
     posibles, sugerida, destacada, turno_sin_cerrar: turnoSinCerrar, ultima: r.ultima, foto_al_checar: config.foto_al_checar,
+    salida_programada: salida?.salida ?? null, minutos_para_salida: minutos,
+    preguntar: { inicio_descanso: preguntaAntesDe('inicio_descanso', minutos), salida: preguntaAntesDe('salida', minutos) },
     pase: emitirPase(d, r.e.id), pase_segundos: TICKET_SEGUNDOS, ref: firmarReferencia(d.id),
   };
+}
+
+/**
+ * La salida programada del turno en curso (horarioTablet.js), con la base y
+ * los cambios del calendario. Nunca frena una checada: si el horario no se
+ * puede leer, la tablet simplemente no pregunta.
+ */
+async function salidaDelTurno(negocioId, empleadoId, ahora, turno) {
+  try {
+    const rango = fechasDelTurno({ ahora, entrada: turno?.entrada ?? null });
+    if (!rango) return null;
+    const [jornadas, calendario] = await Promise.all([
+      jornadasCalendario(pool, negocioId, [empleadoId], rango.hasta),
+      turnosCalendario(pool, negocioId, rango.desde, rango.hasta, [empleadoId]),
+    ]);
+    return salidaProgramada({ ahora, entrada: turno?.entrada ?? null, jornadas, calendario });
+  } catch (e) {
+    console.error('[checador] No se pudo leer el horario para la tablet:', e.message);
+    return null;
+  }
 }
 
 const COLUMNAS_IDENTIFICAR = `e.id, e.numero_empleado, e.nombre, e.estatus, e.pin_hash, e.sucursal_id, e.puede_checar_otras_sucursales,
@@ -503,6 +531,21 @@ function leerFoto(foto) {
   if (jpeg) return { mime: 'image/jpeg', bytes };
   if (webp) return { mime: 'image/webp', bytes };
   return null;
+}
+
+// Por qué la tablet no mandó foto (migración 174). Los manda la tablet; un
+// valor desconocido se guarda como «sin dato» (NULL), nunca frena la checada.
+export const MOTIVOS_FOTO_TABLET = ['permiso_denegado', 'sin_camara', 'camara_ocupada', 'camara_no_lista', 'error_camara', 'sin_soporte'];
+
+/**
+ * El motivo que se guarda con una checada «sin foto»: 'foto_invalida' si la
+ * tablet mandó algo que no era una foto válida; si no mandó nada, el motivo
+ * que dio (o NULL). Con foto tomada o sin foto requerida, NULL.
+ */
+function motivoSinFoto(estadoFoto, b) {
+  if (estadoFoto !== 'no_disponible') return null;
+  if (b.foto !== undefined && b.foto !== null) return 'foto_invalida';
+  return MOTIVOS_FOTO_TABLET.includes(b.foto_motivo) ? b.foto_motivo : null;
 }
 
 /** La hora del dispositivo, solo como referencia: si no se entiende, no se guarda. */
@@ -588,9 +631,9 @@ export async function checar(d, datos, { ip = null } = {}) {
       const estadoFoto = !config.foto_al_checar ? 'no_requerida' : foto ? 'tomada' : 'no_disponible';
       const revision = (await ipDistinta(client, nid, d.id, ipLimpia)) ? ['ip_distinta'] : [];
       const { rows: [c] } = await client.query(
-        `INSERT INTO xecador_checadas (negocio_id, empleado_id, sucursal_id, dispositivo_id, tipo, hora_dispositivo, clave, foto, ip, revision)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::inet, $10::text[]) RETURNING id, tipo, hora_oficial, foto`,
-        [nid, e.id, d.sucursal_id, d.id, b.tipo, horaDispositivo, clave, estadoFoto, ipLimpia, revision]);
+        `INSERT INTO xecador_checadas (negocio_id, empleado_id, sucursal_id, dispositivo_id, tipo, hora_dispositivo, clave, foto, ip, revision, foto_motivo)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::inet, $10::text[], $11) RETURNING id, tipo, hora_oficial, foto`,
+        [nid, e.id, d.sucursal_id, d.id, b.tipo, horaDispositivo, clave, estadoFoto, ipLimpia, revision, motivoSinFoto(estadoFoto, b)]);
       if (estadoFoto === 'tomada') {
         await client.query(`INSERT INTO xecador_checada_fotos (checada_id, negocio_id, mime, datos) VALUES ($1, $2, $3, $4)`,
           [c.id, nid, foto.mime, foto.bytes]);
@@ -636,7 +679,7 @@ export async function listarChecadas(negocioId, { fecha } = {}) {
     fallar('La fecha va como AAAA-MM-DD', 'FECHA_INVALIDA');
   }
   const { rows } = await pool.query(
-    `SELECT c.id, c.tipo, c.hora_oficial, c.hora_dispositivo, c.foto, c.origen, c.revision, host(c.ip) AS ip, c.sincronizada_at,
+    `SELECT c.id, c.tipo, c.hora_oficial, c.hora_dispositivo, c.foto, c.foto_motivo, c.origen, c.revision, host(c.ip) AS ip, c.sincronizada_at,
             ROUND(EXTRACT(EPOCH FROM (c.hora_dispositivo - c.hora_oficial)))::int AS desfase_segundos,
             e.id AS empleado_id, e.numero_empleado, e.nombre AS empleado, s.nombre AS sucursal, d.nombre AS dispositivo,
             to_char(COALESCE($2::date, ${hoyPersonalSql()}), 'YYYY-MM-DD') AS fecha
@@ -799,12 +842,12 @@ async function sincronizarUna(d, item, ip, avisos) {
       const estadoFoto = !config.foto_al_checar ? 'no_requerida' : foto ? 'tomada' : 'no_disponible';
       const { rows: [c] } = await client.query(
         `INSERT INTO xecador_checadas (negocio_id, empleado_id, sucursal_id, dispositivo_id, tipo, hora_oficial, hora_dispositivo,
-                                       clave, foto, origen, revision, ip, sincronizada_at, ref_servidor, transcurrido_ms)
+                                       clave, foto, origen, revision, ip, sincronizada_at, ref_servidor, transcurrido_ms, foto_motivo)
          VALUES ($1, $2, $3, $4, $5, to_timestamp($6::double precision / 1000), $7, $8, $9, 'sin_conexion', $10::text[], $11::inet, NOW(),
-                 CASE WHEN $12::double precision IS NULL THEN NULL ELSE to_timestamp($12::double precision / 1000) END, $13)
+                 CASE WHEN $12::double precision IS NULL THEN NULL ELSE to_timestamp($12::double precision / 1000) END, $13, $14)
          RETURNING id`,
         [nid, e.id, d.sucursal_id, d.id, b.tipo, horaMs, horaDispositivo, clave, estadoFoto, [...revision], ip,
-          refMs, refMs !== null ? transcurrido : null]);
+          refMs, refMs !== null ? transcurrido : null, motivoSinFoto(estadoFoto, b)]);
       if (estadoFoto === 'tomada') {
         await client.query(`INSERT INTO xecador_checada_fotos (checada_id, negocio_id, mime, datos) VALUES ($1, $2, $3, $4)`,
           [c.id, nid, foto.mime, foto.bytes]);
@@ -842,7 +885,7 @@ export async function listarParaRevisar(negocioId, { dias = 31 } = {}) {
   const nid = exigirNegocio(negocioId);
   const n = diasRevisar(dias);
   const { rows } = await pool.query(
-    `SELECT c.id, c.tipo, c.hora_oficial, c.hora_dispositivo, c.origen, c.revision, c.foto, host(c.ip) AS ip, c.sincronizada_at,
+    `SELECT c.id, c.tipo, c.hora_oficial, c.hora_dispositivo, c.origen, c.revision, c.foto, c.foto_motivo, host(c.ip) AS ip, c.sincronizada_at,
             e.numero_empleado, e.nombre AS empleado, s.nombre AS sucursal, d.nombre AS dispositivo,
             to_char(c.hora_oficial AT TIME ZONE '${zonaPersonal()}', 'YYYY-MM-DD') AS fecha
        FROM xecador_checadas c

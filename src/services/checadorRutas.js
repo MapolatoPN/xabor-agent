@@ -19,6 +19,8 @@ import { semanaParaEmpleado, responderSemana } from './semanaEmpleado.js';
 //                             código de un solo uso, con su propio límite.
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import * as C from './checadorService.js';
 import { corregir } from './correccionesService.js';
 import { exportarCsv, exportarPdf } from './exportacionService.js';
@@ -26,6 +28,11 @@ import { horasDeSemana, exportarHorasCsv, guardarAjusteDia } from './horasServic
 
 const PAGINA = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'panel', 'checador.html');
 const sinCache = (res) => res.set('Cache-Control', 'no-store');
+// Huella de la página de la tablet (30-nov-2026): la tablet se recarga sola
+// cuando cambia, en vez de seguir con la versión vieja hasta que alguien la
+// recargue. Sin la página (no debería pasar), sin huella: la tablet no recarga.
+let HUELLA_PAGINA = null;
+try { HUELLA_PAGINA = createHash('sha256').update(readFileSync(PAGINA)).digest('hex').slice(0, 16); } catch { HUELLA_PAGINA = null; }
 
 // Canjear códigos: 10 códigos EQUIVOCADOS por IP cada 10 minutos (el código es
 // de 8 caracteres y vence en 30 minutos; esto frena a quien prueba a ciegas).
@@ -214,7 +221,7 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
     // ref: la hora del servidor firmada para esta tablet (sin conexión cuenta
     // el tiempo desde ahí); llave: la pública con la que cifra el PIN.
     res.json({ ahora: new Date().toISOString(), dispositivo: { nombre: d.nombre, sucursal: d.sucursal, negocio: d.negocio },
-      foto_al_checar: config.foto_al_checar, ref: C.firmarReferencia(d.id), llave: C.LLAVE_PUBLICA });
+      foto_al_checar: config.foto_al_checar, ref: C.firmarReferencia(d.id), llave: C.LLAVE_PUBLICA, pagina: HUELLA_PAGINA });
   }));
   app.post('/api/checador/identificar', ...conTablet, manejar(async (req, res) => {
     const r = await C.identificar(req.dispositivo, req.body);

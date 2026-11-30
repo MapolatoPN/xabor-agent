@@ -382,6 +382,10 @@ const SCRIPTS = [
   '170-personal-calendario',
   '171-personal-prenomina',
   '173-personal-vacaciones-automaticas',
+  // 174: checador, por qué una checada quedó «sin foto». Una columna NULL en
+  // xecador_checadas. Va antes del binario: la tablet nueva manda el motivo y
+  // el servidor lo escribe al registrar.
+  '174-xecador-foto-motivo',
 ];
 
 for (const nombre of CHECKS) {

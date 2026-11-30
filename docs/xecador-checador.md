@@ -455,3 +455,46 @@ La regla que decide qué se asigna y la que decide qué se enseña es la misma f
 - La API nunca acepta una fecha del cliente. El parámetro `fecha` de `reconciliarVacaciones` es solo para pruebas internas.
 - La reversa SQL (`173_..._down.sql`) se niega si ya hay alguna política o asignación. Con historial, se revierte el código y se conservan las tablas.
 - Pruebas: `test/fase-personal-vacaciones-auto.mjs` (puerto 4798). Cubre tabla de días, 29 de febrero, duplicados, concurrencia, traslados, reservas, pausa, baja y reingreso, inmutabilidad, el ciclo real del trabajo, pendientes visibles y el diálogo a 390 px. Los datos son sintéticos.
+
+## La tablet: un botón sugerido y foto con motivo (migración 174)
+
+Fase 1 del rediseño de Personal (30-nov-2026). Cambia cómo se ve la tablet y qué pregunta. No cambia qué acciones se permiten (la regla del 10-nov sigue en `turnoChecador.js`) ni cómo se calculan las horas.
+
+### Qué ve el empleado
+
+- Después del PIN, **un botón grande** con lo que toca: «Registrar ENTRADA», «Registrar SALIDA» o «Regresar de descanso». Trabajando, «Salir a descanso» va abajo y más chico.
+- **«Otra opción»** enseña las cuatro acciones. Las que no tocan salen apagadas y con el porqué («Primero registra tu entrada», «Estás en descanso: primero regresa de descanso»…). El servidor de todas formas rechaza una acción fuera de orden.
+- **Pregunta antes de registrar** si lo que tocó probablemente no es lo que quiso. La hora de salida sale de su horario: la base y los cambios del calendario, que ganan a la base.
+  - «Salir a descanso» a 30 min o menos de la salida, o ya pasada: «¿Ya terminaste tu turno?» → [Sí, registrar salida] [No, voy a descanso]. Es el caso del 14-nov: se tocaba el descanso al irse.
+  - «Registrar SALIDA» con más de 60 min por delante: «¿Vas a salir a descanso?» → [Sí, salir a descanso] [No, registrar salida]. Es la protección del 10-nov: con la Salida resaltada se tocaba queriendo un descanso.
+  - Sin horario para ese turno (día de descanso trabajado o jornada sin capturar), no pregunta.
+  - Los umbrales están en `src/services/horarioTablet.js` (`PREGUNTAR_DESCANSO_MIN`, `PREGUNTAR_SALIDA_MIN`).
+- **Confirmación de 3 s:** «Salida registrada» y debajo «3:02 pm — ¡Hasta mañana, Juan!». Usa la hora del servidor y el primer nombre.
+- **«Configurar tablet»** (debajo del teclado): nombre, sucursal, negocio, si se pide foto y «Probar cámara». El nombre y la sucursal no se cambian desde la tablet: los pone el administrador al autorizarla.
+- Una tablet sin token dice **«Dispositivo no autorizado»** y pide el código de un solo uso.
+
+### La foto y por qué falta
+
+Antes, la tablet tomaba la foto en el instante del toque. Si la cámara aún no daba imagen (se toca rápido al llegar) o fallaba, la checada quedaba «sin foto» sin decir por qué. Ahora:
+
+- Al confirmar, la tablet **espera hasta 2.5 s** a que la cámara dé imagen.
+- Si no hay foto, la checada se registra igual y guarda el motivo en `xecador_checadas.foto_motivo` (columna nueva y opcional): `permiso_denegado`, `sin_camara`, `camara_ocupada`, `camara_no_lista`, `error_camara`, `sin_soporte` o `foto_invalida`. El último lo decide el servidor: llegó algo que no era JPEG/WebP válido.
+- Con la cámara rota, la tablet dice **«La cámara no funciona, avisa al encargado»**.
+- «Para revisar» y el detalle del día dicen el motivo («Sin foto: la tablet no tiene permiso de cámara»). Las checadas anteriores a la 174 no lo tienen y dicen solo «Sin foto».
+- Sin conexión, el motivo viaja con la checada guardada y se escribe al sincronizar.
+
+### La tablet se actualiza sola
+
+`GET /api/checador/estado` trae la huella de la página (`pagina`). Si cambia, la tablet se recarga sola en cuanto está en la pantalla del PIN sin nada escrito, a lo más una vez cada 10 minutos. Las checadas sin conexión siguen en IndexedDB. Las tablets que hoy tienen la página anterior a esta entrega **no** tienen este mecanismo: hay que recargarlas una vez a mano.
+
+### Publicación y reversa
+
+- `predeploy-174-xecador-foto-motivo.mjs` corre después de la 173. Es aditivo e idempotente: una columna NULL sin DEFAULT. No reescribe filas ni toca el trigger de inmutabilidad.
+- La reversa (`174_..._down.sql`) se niega si alguna checada ya tiene motivo.
+- Sin la 174 aplicada, el código nuevo falla al registrar, porque escribe la columna. El runner la aplica antes de arrancar el binario.
+- Pruebas: `test/fase-xecador-tablet-boton.mjs` (puerto 4787), con datos sintéticos. Cubre:
+  - la regla de la salida programada (bordes, calendario, turno nocturno);
+  - lo que devuelve `identificar`;
+  - el motivo en línea y sin conexión, y la restricción de la base;
+  - la tablet en un navegador con cámara simulada (negada, que nunca enciende y lenta);
+  - «Otra opción», «Configurar tablet», la recarga sola y el motivo en el panel.

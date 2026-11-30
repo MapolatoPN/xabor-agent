@@ -645,6 +645,13 @@ const MOTIVO_REVISION = {
   reloj_desfasado: 'Reloj de la tablet desfasado', sin_referencia: 'Sin hora del servidor', pin_no_valido: 'PIN no válido',
   otra_sucursal: 'Otra sucursal', empleado_de_baja: 'Empleado de baja', ip_distinta: 'Otra red', sin_foto: 'Sin foto',
 };
+// Por qué no hay foto (migración 174, 30-nov-2026). Las checadas de antes no lo traen.
+const MOTIVO_FOTO = {
+  permiso_denegado: 'la tablet no tiene permiso de cámara', sin_camara: 'la tablet no encontró la cámara',
+  camara_ocupada: 'otra aplicación usa la cámara', camara_no_lista: 'la cámara no encendió a tiempo',
+  error_camara: 'falló la cámara', sin_soporte: 'el navegador no permite la cámara', foto_invalida: 'la foto llegó dañada',
+};
+const textoSinFoto = (motivo) => (MOTIVO_FOTO[motivo] ? `Sin foto: ${MOTIVO_FOTO[motivo]}` : 'Sin foto');
 // Solo informativos (10-nov-2026): se ven en el detalle, no mandan a «Para revisar».
 const MOTIVO_INFORMATIVO = new Set(['ip_distinta']);
 // Turnos que no cuadran (alertas de secuencia, 10-nov-2026).
@@ -2024,7 +2031,7 @@ function pintarChecadas(checadas, agregadas = []) {
     else if (c.fuente === 'tablet' && c.foto === 'no_disponible') {
       const sin = document.createElement('span');
       sin.className = 'marca-foto';
-      sin.textContent = 'sin foto';
+      sin.textContent = textoSinFoto(c.foto_motivo).toLowerCase();
       fila.append(sin);
     }
     fila.append(boton('Corregir', 'btn sec', () => abrirCorreccion(c)));
@@ -2100,7 +2107,7 @@ function pintarRevisar(lista, secuencia = []) {
     que.textContent = ACCION_CHECADA[c.tipo] || c.tipo;
     fila.append(cuando, que);
     if (c.origen === 'sin_conexion') fila.append(etiqueta('Sin conexión', 'azul'));
-    for (const m of c.motivos || []) fila.append(etiqueta(MOTIVO_REVISION[m] || m, 'amarilla'));
+    for (const m of c.motivos || []) fila.append(etiqueta(m === 'sin_foto' ? textoSinFoto(c.foto_motivo) : (MOTIVO_REVISION[m] || m), 'amarilla'));
     const det = document.createElement('span');
     det.className = 'det';
     const partes = [`#${c.numero_empleado} ${c.empleado}`, c.sucursal, `tablet «${c.dispositivo}»`];

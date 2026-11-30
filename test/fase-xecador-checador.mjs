@@ -870,19 +870,22 @@ if (PARTES.has('C')) {
     assert.strictEqual(await textoDe(pagina, '#c-hola'), 'Ana Matriz', 'el nombre, en grande y solo');
     const html = await pagina.evaluate(() => document.documentElement.outerHTML);
     assert.ok(!html.includes(PIN.ANA), 'el PIN no se queda en la página');
-    const botones = await pagina.$$eval('#c-acciones button', (bs) => bs.map((b) => [b.dataset.accion, b.textContent]));
-    // Solo lo que le toca, del mismo tamaño y en orden fijo (sin «sugerida» resaltada).
+    const botones = await pagina.$$eval('#c-acciones button', (bs) => bs.map((b) => [b.dataset.accion, b.textContent, b.className]));
+    // Solo lo que le toca. Fase 1 (30-nov-2026): lo que toca, en un botón
+    // grande; trabajando, «Salir a descanso» abajo y más chico.
     const trabajando = ['entrada', 'fin_descanso'].includes((await checadasDe(ANA.id)).at(-1)?.tipo);
-    assert.deepStrictEqual(botones, trabajando ? [['inicio_descanso', 'Inicio de descanso'], ['salida', 'Salida']] : [['entrada', 'Entrada']]);
-    assert.deepStrictEqual(await pagina.$$eval('#c-acciones button', (bs) => bs.map((b) => b.className)), botones.map(() => 'btn'));
+    assert.deepStrictEqual(botones, trabajando
+      ? [['salida', 'Registrar SALIDA', 'btn mayor'], ['inicio_descanso', 'Salir a descanso', 'btn menor']]
+      : [['entrada', 'Registrar ENTRADA', 'btn mayor']]);
     await pagina.screenshot({ path: join(CAPTURAS, 'xecador-checador-confirmar.png') });
     await pagina.click('#c-acciones button');
     await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-resultado', ESPERA);
     assert.match(await textoDe(pagina, '#r-texto'), /registrada$/);
-    assert.match(await textoDe(pagina, '#r-detalle'), /Ana Matriz · \d{1,2}:\d{2}/);
+    // «3:02 pm — ¡Buen turno, Ana!»: la hora y el primer nombre.
+    assert.match(await textoDe(pagina, '#r-detalle'), /^\d{1,2}:\d{2} [ap]m — ¡.+, Ana!$/);
     assert.strictEqual((await checadasDe(ANA.id)).length, antes + 1);
-    // Vuelve sola al inicio, sin el nombre de nadie.
-    await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-pin', { timeout: 7000 });
+    // Vuelve sola al inicio (3 s), sin el nombre de nadie.
+    await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-pin', { timeout: 5000 });
     assert.strictEqual(await textoDe(pagina, '#c-hola'), '');
     // La tablet no guarda nada de los empleados (ni nombres ni números).
     const guardado = await pagina.evaluate(() => Object.keys(localStorage).sort());
@@ -890,7 +893,7 @@ if (PARTES.has('C')) {
     await ctx.close();
   });
 
-  await t('C1b. en descanso la tablet ofrece SOLO «Fin de descanso»; al registrar, la acción y el nombre en grande', async () => {
+  await t('C1b. en descanso la tablet ofrece SOLO «Regresar de descanso»; al registrar, la acción y el nombre en grande', async () => {
     // Ana queda en descanso (por la API, como si hubiera checado antes).
     const ultima = (await checadasDe(ANA.id)).at(-1)?.tipo;
     if (ultima !== 'inicio_descanso') {
@@ -905,11 +908,11 @@ if (PARTES.has('C')) {
     await pagina.click('#pin-teclado [data-tecla="listo"]');
     await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-confirmar', ESPERA);
     assert.deepStrictEqual(await pagina.$$eval('#c-acciones button', (bs) => bs.map((b) => [b.dataset.accion, b.textContent])),
-      [['fin_descanso', 'Fin de descanso']], 'ni Salida ni nada más');
+      [['fin_descanso', 'Regresar de descanso']], 'ni Salida ni nada más');
     await pagina.screenshot({ path: join(CAPTURAS, 'xecador-checador-en-descanso.png') });
     await pagina.click('#c-acciones button');
     await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-resultado', ESPERA);
-    assert.strictEqual(await textoDe(pagina, '#r-texto'), 'Fin de descanso registrada');
+    assert.strictEqual(await textoDe(pagina, '#r-texto'), 'Regreso de descanso registrado');
     assert.deepStrictEqual(await pagina.evaluate(() => [document.getElementById('r-texto').dataset.accion,
       document.getElementById('r-detalle').classList.contains('grande')]), ['fin_descanso', true]);
     await pagina.screenshot({ path: join(CAPTURAS, 'xecador-checador-registrada.png') });
@@ -917,7 +920,7 @@ if (PARTES.has('C')) {
     await ctx.close();
   });
 
-  await t('C1c. a la hora de salir, «Salida» va primero y más grande; un descanso que se quedó abierto ofrece «Entrada» y lo avisa', async () => {
+  await t('C1c. trabajando, «Registrar SALIDA» va primero y más grande; un descanso que se quedó abierto ofrece «Entrada» y lo avisa', async () => {
     // 14-nov-2026: al salir se tocaba «Inicio de descanso» (iba arriba) y a la
     // mañana siguiente la tablet solo ofrecía «Fin de descanso».
     const disp = (await q1(`SELECT id FROM xecador_dispositivos WHERE token_hash = $1`, [sha256(token)])).id;
@@ -951,12 +954,13 @@ if (PARTES.has('C')) {
       await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-confirmar', ESPERA);
       return pagina.$$eval('#c-acciones button', (bs) => bs.map((b) => [b.dataset.accion, b.className, b.getBoundingClientRect().height]));
     };
-    // A media mañana: las dos del mismo tamaño, el descanso primero.
+    // Fase 1 (30-nov-2026): a media mañana también, «Registrar SALIDA» grande
+    // y el descanso abajo. Sin horario capturado no hay a qué hora preguntar:
+    // tocar la Salida registra la salida (lo cubre fase-xecador-tablet-boton).
     const manana = await confirmar(MANANA.pin);
-    assert.deepStrictEqual(manana.map(([a, c]) => [a, c]), [['inicio_descanso', 'btn'], ['salida', 'btn']]);
-    assert.strictEqual(manana[0][2], manana[1][2], 'mismo alto');
+    assert.deepStrictEqual(manana.map(([a, c]) => [a, c]), [['salida', 'btn mayor'], ['inicio_descanso', 'btn menor']]);
     await pagina.click('#c-cancelar');
-    // Ya tomó su descanso y lleva 7 h: «Salida» primero y más grande.
+    // Ya tomó su descanso y lleva 7 h: igual.
     const tarde = await confirmar(TARDE.pin);
     assert.deepStrictEqual(tarde.map(([a, c]) => [a, c]), [['salida', 'btn mayor'], ['inicio_descanso', 'btn menor']]);
     assert.ok(tarde[0][2] > tarde[1][2] * 1.8, `Salida bastante más alta (${tarde[0][2]} contra ${tarde[1][2]})`);
@@ -964,7 +968,7 @@ if (PARTES.has('C')) {
     await pagina.click('#c-cancelar');
     // El descanso de ayer quedó abierto: hoy le toca «Entrada», con el aviso.
     const abierto = await confirmar(ABIERTO.pin);
-    assert.deepStrictEqual(abierto.map(([a, c]) => [a, c]), [['entrada', 'btn']], 'ni «Fin de descanso» ni nada más');
+    assert.deepStrictEqual(abierto.map(([a, c]) => [a, c]), [['entrada', 'btn mayor']], 'ni «Regresar de descanso» ni nada más');
     const avisoTurno = await textoDe(pagina, '#c-ultima');
     assert.match(avisoTurno, /Inicio de descanso.*quedó sin cerrar: registra tu entrada/);
     assert.doesNotMatch(avisoTurno, /\.\./, 'la hora termina en «p.m.»: sin doble punto');
@@ -975,6 +979,7 @@ if (PARTES.has('C')) {
     await pagina.click('#c-acciones button');
     await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-resultado', ESPERA);
     assert.strictEqual(await textoDe(pagina, '#r-texto'), 'Entrada registrada');
+    assert.match(await textoDe(pagina, '#r-detalle'), /— ¡Buen turno, Eli!$/);
     assert.strictEqual((await checadasDe(ABIERTO.e.id)).at(-1).tipo, 'entrada');
     const aviso = await q1(`SELECT detalle FROM xecador_avisos WHERE negocio_id = $1 AND empleado_id = $2 AND tipo = 'turno_sin_cerrar'`, [N, ABIERTO.e.id]);
     assert.strictEqual(aviso?.detalle?.ultima, 'inicio_descanso', 'el administrador recibe el aviso del turno sin cerrar');

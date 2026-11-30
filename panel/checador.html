@@ -81,6 +81,25 @@
   .acciones .btn[data-accion] { min-height:84px; font-size:28px; }
   .acciones .btn[data-accion].mayor { min-height:128px; font-size:38px; }
   .acciones .btn[data-accion].menor { min-height:60px; font-size:20px; }
+  /* Fase 1 (30-nov-2026): un solo botón grande con lo que toca (Entrada,
+     Salida o Regresar de descanso); trabajando, «Salir a descanso» abajo y
+     más chico. Lo demás, en «Otra opción». */
+  .otra { background:none; border:none; color:var(--sub); font-size:17px; font-weight:700; text-decoration:underline;
+          min-height:44px; cursor:pointer; }
+  .otras { display:grid; gap:8px; }
+  .otras .btn[data-accion] { min-height:56px; font-size:20px; }
+  .otras .btn:disabled { opacity:.35; }
+  .razon { color:var(--sub); font-size:14px; margin-top:-4px; }
+  .pregunta { display:grid; gap:12px; }
+  .pregunta h2 { font-size:30px; line-height:1.2; }
+  .camara-falla { background:#FEF2F2; border:1px solid #FCA5A5; color:#B91C1C; border-radius:12px; padding:10px 12px;
+                  font-size:17px; font-weight:800; line-height:1.35; }
+  .ficha-tablet { display:grid; grid-template-columns:auto 1fr; gap:8px 14px; text-align:left; background:var(--card);
+                  border:1px solid var(--line); border-radius:12px; padding:14px; font-size:17px; }
+  .ficha-tablet dt { color:var(--sub); font-weight:700; }
+  .ficha-tablet dd { font-weight:800; overflow-wrap:anywhere; }
+  #t-camara.bien { color:#047857; }
+  #t-camara.mal { color:var(--rojo); }
   /* .ultima se declara más abajo: sin las dos clases, su gris le ganaría. */
   .ultima.aviso-turno { color:#fbbf24; font-size:18px; font-weight:800; }
   .btn[data-accion="entrada"] { background:#059669; }
@@ -101,7 +120,7 @@
                  -webkit-user-select:text; user-select:text; }
 
   .ultima { color:var(--sub); font-size:15px; }
-  video#camara { width:160px; height:120px; object-fit:cover; border-radius:12px; border:2px solid var(--line);
+  video#camara, video#camara-prueba { width:160px; height:120px; object-fit:cover; border-radius:12px; border:2px solid var(--line);
                  align-self:center; background:#000; transform:scaleX(-1); }
   .nota-foto { color:var(--sub); font-size:13px; }
 
@@ -144,8 +163,8 @@
 
   <!-- Vincular esta tablet con el código de un solo uso -->
   <section id="p-vincular" class="pantalla oculto">
-    <h1>Vincular esta tablet</h1>
-    <p class="sub">El administrador genera el código en <strong>Empleados › Checador › Autorizar tablet</strong>. Sirve una sola vez.</p>
+    <h1>Dispositivo no autorizado</h1>
+    <p class="sub">Para checar aquí, el administrador genera un código en <strong>Empleados › Checador › Autorizar tablet</strong>. Sirve una sola vez.</p>
     <input id="v-codigo" class="codigo" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false"
            placeholder="ABCD-2345" aria-label="Código de la tablet">
     <button class="btn" id="v-boton" type="button">Vincular</button>
@@ -163,6 +182,23 @@
     <h1 id="pin-titulo">Escribe tu PIN</h1>
     <div class="campo vacio" id="pin-campo">Tu PIN</div>
     <div class="teclado" id="pin-teclado"></div>
+    <button class="otra" id="pin-tablet" type="button">Configurar tablet</button>
+  </section>
+
+  <!-- Qué tablet es esta y si su cámara funciona (Fase 1, 30-nov-2026) -->
+  <section id="p-tablet" class="pantalla oculto">
+    <h1>Configurar tablet</h1>
+    <dl class="ficha-tablet">
+      <dt>Nombre</dt><dd id="t-nombre"></dd>
+      <dt>Sucursal</dt><dd id="t-sucursal"></dd>
+      <dt>Negocio</dt><dd id="t-negocio"></dd>
+      <dt>Foto al checar</dt><dd id="t-foto"></dd>
+    </dl>
+    <p class="sub">El nombre y la sucursal los pone el administrador al autorizar la tablet, en Empleados › Checador.</p>
+    <video id="camara-prueba" class="oculto" autoplay playsinline muted></video>
+    <p class="mensaje" id="t-camara" role="status"></p>
+    <button class="btn" id="t-probar" type="button">Probar cámara</button>
+    <button class="btn sec" id="t-volver" type="button">Volver</button>
   </section>
 
   <!-- Paso 2: quién es y qué va a registrar -->
@@ -172,7 +208,15 @@
     <p class="ultima" id="c-ultima"></p>
     <video id="camara" class="oculto" autoplay playsinline muted></video>
     <p class="nota-foto oculto" id="c-nota-foto">Al confirmar se toma una foto.</p>
+    <p class="camara-falla oculto" id="c-camara-falla" role="alert">La cámara no funciona, avisa al encargado.</p>
     <div class="acciones" id="c-acciones"></div>
+    <button class="otra" id="c-otra" type="button" aria-expanded="false" aria-controls="c-otras">Otra opción</button>
+    <div class="otras oculto" id="c-otras"></div>
+    <div class="pregunta oculto" id="c-pregunta">
+      <h2 id="c-pregunta-titulo"></h2>
+      <p class="sub" id="c-pregunta-detalle"></p>
+      <div class="acciones" id="c-pregunta-botones"></div>
+    </div>
     <button class="btn sec" id="c-ausencia" type="button">Pedir permiso o vacaciones</button>
     <button class="btn sec" id="c-semana" type="button">Revisar mi semana anterior</button>
     <button class="btn sec" id="c-cancelar" type="button">No soy yo / Cancelar</button>
@@ -184,6 +228,7 @@
     <h1 id="s-hola">¿Qué registras?</h1>
     <div class="aviso-sin-red">Sin conexión. Tu checada se guarda en esta tablet y se envía en cuanto vuelva el internet.</div>
     <video id="camara-sin-red" class="oculto" autoplay playsinline muted style="width:160px;height:120px;object-fit:cover;border-radius:12px;align-self:center;transform:scaleX(-1)"></video>
+    <p class="camara-falla oculto" id="s-camara-falla" role="alert">La cámara no funciona, avisa al encargado.</p>
     <div class="acciones" id="s-acciones"></div>
     <button class="btn sec" id="s-cancelar" type="button">Cancelar</button>
   </section>
@@ -217,6 +262,19 @@ let ZONA = leerLocal('xecador_zona') || 'America/Matamoros';
 const ESPERA_MAXIMA_MS = 15000;
 const INACTIVIDAD_MS = 30000;
 const ACCION = { entrada: 'Entrada', salida: 'Salida', inicio_descanso: 'Inicio de descanso', fin_descanso: 'Fin de descanso' };
+// Fase 1 (30-nov-2026): el texto de cada botón, de su confirmación y la despedida.
+const BOTON = { entrada: 'Registrar ENTRADA', salida: 'Registrar SALIDA', inicio_descanso: 'Salir a descanso', fin_descanso: 'Regresar de descanso' };
+const REGISTRADA = { entrada: 'Entrada registrada', salida: 'Salida registrada', inicio_descanso: 'Salida a descanso registrada',
+  fin_descanso: 'Regreso de descanso registrado' };
+const DESPEDIDA = { entrada: '¡Buen turno, {n}!', salida: '¡Hasta mañana, {n}!', inicio_descanso: '¡Buen descanso, {n}!', fin_descanso: '¡A darle, {n}!' };
+const RESULTADO_MS = 3000;
+// Si la cámara todavía no da imagen al tocar, se espera esto antes de checar sin foto.
+const ESPERA_FOTO_MS = 2500;
+// Por qué no se pudo tomar la foto: viaja con la checada (migración 174).
+const TEXTO_MOTIVO = {
+  permiso_denegado: 'no tiene permiso de usar la cámara', sin_camara: 'no encontró la cámara', camara_ocupada: 'otra aplicación usa la cámara',
+  camara_no_lista: 'la cámara no encendió a tiempo', error_camara: 'falló la cámara', sin_soporte: 'este navegador no permite la cámara',
+};
 
 let TOKEN = leerToken();
 let FOTO = false;            // ¿el negocio pide foto al checar?
@@ -226,6 +284,9 @@ let CLAVE = null;            // clave de la checada en curso (se repite al reint
 let ACCION_EN_CURSO = null;
 let ENVIANDO = false;
 let corriente = null;        // cámara abierta
+let CAMARA = null;           // la cámara que se está encendiendo: { motivo } (motivo si falló)
+let CONFIRMAR = null;        // lo que contestó identificar (para preguntar antes de registrar)
+let DISPOSITIVO = {};        // nombre, sucursal y negocio de esta tablet
 let LLAVE = leerLocal('xecador_llave');      // llave pública del servidor (para cifrar el PIN sin conexión)
 let REF = null;                              // { ref, mono }: última hora del servidor firmada y cuándo llegó
 let SIN = null;                              // checada sin conexión en curso: { clave, cifrado }
@@ -266,6 +327,15 @@ function pintarReloj() {
 }
 setInterval(pintarReloj, 1000);
 const horaCorta = (iso) => new Date(iso).toLocaleTimeString('es-MX', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' });
+// «3:02 pm», como lo pidió el dueño para la confirmación y la pregunta.
+const horaAmPm = (iso) => new Date(iso).toLocaleTimeString('en-US', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' })
+  .replace(/\s+/g, ' ').toLowerCase();
+const primerNombre = (nombre) => String(nombre || '').trim().split(/\s+/)[0] || '';
+function despedida(tipo, nombre) {
+  const n = primerNombre(nombre);
+  const t = DESPEDIDA[tipo] || '¡Listo, {n}!';
+  return n ? t.replace('{n}', n) : t.replace(', {n}', '');
+}
 
 // ── Llamadas ───────────────────────────────────────────────────────────────
 async function api(ruta, { metodo = 'GET', cuerpo } = {}) {
@@ -292,7 +362,7 @@ async function api(ruta, { metodo = 'GET', cuerpo } = {}) {
 }
 
 // ── Pantallas ──────────────────────────────────────────────────────────────
-const PANTALLAS = ['p-cargando', 'p-vincular', 'p-bloqueado', 'p-pin', 'p-confirmar', 'p-sin-conexion', 'p-resultado', 'p-semana', 'p-ausencia'];
+const PANTALLAS = ['p-cargando', 'p-vincular', 'p-bloqueado', 'p-pin', 'p-confirmar', 'p-sin-conexion', 'p-resultado', 'p-semana', 'p-ausencia', 'p-tablet'];
 function mostrar(id) {
   for (const p of PANTALLAS) $(p)?.classList.toggle('oculto', p !== id);
   document.body.dataset.pantalla = id;
@@ -302,9 +372,11 @@ function mostrar(id) {
 function limpiarPersona() {
   window.XaborAusenciasTablet?.limpiar();
   SEMANA_EMPLEADO=null; for(const id of ['semana-titulo','semana-total','semana-error']) $(id).textContent=''; if ($('semana-comentario')) { $('semana-comentario').value=''; $('semana-dias').replaceChildren(); $('semana-cambios').replaceChildren(); }
-  PIN = ''; PASE = null; CLAVE = null; ACCION_EN_CURSO = null; SIN = null;
+  PIN = ''; PASE = null; CLAVE = null; ACCION_EN_CURSO = null; SIN = null; CONFIRMAR = null;
   $('s-acciones').replaceChildren();
   $('c-hola').textContent = ''; $('c-ultima').textContent = ''; $('c-acciones').replaceChildren(); $('c-error').textContent = '';
+  $('c-otras').replaceChildren(); $('c-pregunta-botones').replaceChildren(); modoPregunta(null);
+  $('t-camara').textContent = ''; $('t-camara').className = 'mensaje';
   apagarCamara();
 }
 
@@ -317,7 +389,7 @@ function alInicio() {
 
 function vigilarInactividad() {
   clearTimeout(temporizador);
-  temporizador = setTimeout(alInicio, ['p-semana','p-ausencia'].includes(document.body.dataset.pantalla) ? 110000 : INACTIVIDAD_MS);
+  temporizador = setTimeout(alInicio, ['p-semana','p-ausencia','p-tablet'].includes(document.body.dataset.pantalla) ? 110000 : INACTIVIDAD_MS);
 }
 
 function pintarCampo(id, valor, vacio, oculto = false) {
@@ -392,7 +464,7 @@ async function identificar() {
   }
 }
 
-// En este orden, cada una con su color; la destacada (si hay) va primero.
+// En este orden, cada una con su color (en «Otra opción» y sin conexión).
 const ORDEN_ACCIONES = ['entrada', 'inicio_descanso', 'fin_descanso', 'salida'];
 
 function mostrarConfirmacion(d) {
@@ -404,60 +476,166 @@ function mostrarConfirmacion(d) {
   // horaCorta ya termina en «p.m.»: no se le pone otro punto encima.
   if (d.turno_sin_cerrar) ultima.textContent += `${ultima.textContent.endsWith('.') ? '' : '.'} Tu turno anterior quedó sin cerrar: registra tu entrada y el administrador lo revisará.`;
   $('c-error').textContent = '';
+  CONFIRMAR = d;
+  // Solo lo que le toca según su última checada (el servidor dice cuáles):
+  // sin checadas o ya salió, Entrada; trabajando, Salida o descanso; en
+  // descanso, solo Regresar de descanso (regla del 10-nov-2026).
+  // Fase 1 (30-nov-2026): lo que toca va en UN botón grande; trabajando,
+  // «Salir a descanso» abajo y más chico. Para que la Salida resaltada no se
+  // toque queriendo un descanso (10-nov), la tablet pregunta si falta más de
+  // 1 h para la salida de su horario (y al revés, si el descanso es al final).
+  const posibles = ORDEN_ACCIONES.filter((t) => (d.posibles || []).includes(t));
+  const principal = posibles.includes('salida') ? 'salida' : posibles[0];
   const cont = $('c-acciones');
   cont.replaceChildren();
-  // Solo lo que le toca según su última checada (el servidor dice cuáles):
-  // sin checadas o ya salió, Entrada; trabajando, Inicio de descanso o
-  // Salida; en descanso, solo Fin de descanso. Si el servidor destaca una
-  // («Salida», pasada la mayor parte del turno), va primero y más grande.
-  const posibles = ORDEN_ACCIONES.filter((t) => (d.posibles || []).includes(t));
-  const destacada = posibles.length > 1 && posibles.includes(d.destacada) ? d.destacada : null;
-  const orden = destacada ? [destacada, ...posibles.filter((t) => t !== destacada)] : posibles;
-  for (const tipo of orden) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'btn' + (destacada ? (tipo === destacada ? ' mayor' : ' menor') : '');
-    b.textContent = ACCION[tipo] || tipo;
-    b.dataset.accion = tipo;
-    b.addEventListener('click', () => checar(tipo));
-    cont.append(b);
+  for (const tipo of posibles.length ? [principal, ...posibles.filter((t) => t !== principal)] : []) {
+    cont.append(botonAccion(tipo, BOTON[tipo], tipo === principal ? 'mayor' : 'menor', () => elegir(tipo)));
   }
+  // «Otra opción»: las cuatro. Las que no tocan, apagadas y con el porqué:
+  // el servidor no registraría una acción fuera de orden.
+  const otras = $('c-otras');
+  otras.replaceChildren();
+  for (const tipo of ORDEN_ACCIONES) {
+    const b = botonAccion(tipo, BOTON[tipo], '', () => elegir(tipo));
+    b.disabled = !posibles.includes(tipo);
+    otras.append(b);
+    if (b.disabled) otras.append(parrafo('razon', razonNoDisponible(tipo, posibles)));
+  }
+  otras.append(parrafo('razon', 'Si nada de esto es lo que necesitas, avisa al encargado para que lo corrija.'));
+  otras.classList.add('oculto');
+  $('c-otra').setAttribute('aria-expanded', 'false');
+  modoPregunta(null);
   CLAVE = null;
   mostrar('p-confirmar');
   vigilarInactividad();
   if (FOTO) encenderCamara();
 }
 
+function botonAccion(tipo, texto, tamano, alTocar) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn' + (tamano ? ` ${tamano}` : '');
+  b.textContent = texto;
+  b.dataset.accion = tipo;
+  b.addEventListener('click', alTocar);
+  return b;
+}
+function parrafo(clase, texto) {
+  const p = document.createElement('p');
+  p.className = clase;
+  p.textContent = texto;
+  return p;
+}
+function razonNoDisponible(tipo, posibles) {
+  if (posibles.includes('entrada')) return 'Primero registra tu entrada.';
+  if (tipo === 'entrada') return 'Ya registraste tu entrada.';
+  if (posibles.includes('fin_descanso')) return 'Estás en descanso: primero regresa de descanso.';
+  return 'No estás en descanso.';
+}
+
+$('c-otra').addEventListener('click', () => {
+  const abrir = $('c-otras').classList.contains('oculto');
+  $('c-otras').classList.toggle('oculto', !abrir);
+  $('c-otra').setAttribute('aria-expanded', String(abrir));
+  vigilarInactividad();
+});
+
+// Antes de registrar: si el servidor dice que conviene preguntar (descanso al
+// final del turno, o salida a media jornada), se pregunta; si no, se registra.
+function elegir(tipo) {
+  if (ENVIANDO || !PASE) return;
+  const cual = CONFIRMAR?.preguntar?.[tipo];
+  if (cual === 'termino' || cual === 'descanso') { preguntar(cual); return; }
+  checar(tipo);
+}
+function preguntar(cual) {
+  const salida = CONFIRMAR?.salida_programada;
+  const yaPaso = typeof CONFIRMAR?.minutos_para_salida === 'number' && CONFIRMAR.minutos_para_salida < 0;
+  $('c-pregunta-titulo').textContent = cual === 'termino' ? '¿Ya terminaste tu turno?' : '¿Vas a salir a descanso?';
+  $('c-pregunta-detalle').textContent = salida ? `Tu salida ${yaPaso ? 'era' : 'es'} a las ${horaAmPm(salida)}.` : '';
+  const opciones = cual === 'termino'
+    ? [['salida', 'Sí, registrar salida'], ['inicio_descanso', 'No, voy a descanso']]
+    : [['inicio_descanso', 'Sí, salir a descanso'], ['salida', 'No, registrar salida']];
+  $('c-pregunta-botones').replaceChildren(...opciones.map(([tipo, texto]) => botonAccion(tipo, texto, '', () => checar(tipo))));
+  modoPregunta(cual);
+  vigilarInactividad();
+}
+// Mientras pregunta, solo la pregunta (y «No soy yo / Cancelar»). La cámara sigue a la vista.
+function modoPregunta(cual) {
+  for (const id of ['c-acciones', 'c-otra', 'c-ausencia', 'c-semana']) $(id).classList.toggle('oculto', !!cual);
+  if (cual) $('c-otras').classList.add('oculto');
+  $('c-pregunta').classList.toggle('oculto', !cual);
+  $('p-confirmar').dataset.pregunta = cual || '';
+}
+
 // ── Cámara (solo si el negocio pide foto) ──────────────────────────────────
-// Si no hay cámara o no dan permiso, se checa igual: el servidor la marca
-// «sin foto». La cámara se apaga en cuanto se deja esta pantalla.
-async function encenderCamara(id = 'camara') {
+// Si no hay cámara o no dan permiso, se checa igual, «sin foto», y la checada
+// lleva el motivo (migración 174). Antes el error se tragaba y no había forma
+// de saber por qué faltaban fotos. La cámara se apaga al dejar la pantalla.
+const FALLA_CAMARA = { camara: 'c-camara-falla', 'camara-sin-red': 's-camara-falla', 'camara-prueba': null };
+function motivoDeCamara(e) {
+  const n = e?.name || '';
+  if (n === 'NotAllowedError' || n === 'SecurityError' || n === 'PermissionDeniedError') return 'permiso_denegado';
+  if (n === 'NotFoundError' || n === 'OverconstrainedError' || n === 'DevicesNotFoundError') return 'sin_camara';
+  if (n === 'NotReadableError' || n === 'TrackStartError' || n === 'AbortError') return 'camara_ocupada';
+  return 'error_camara';
+}
+function encenderCamara(id = 'camara') {
+  apagarCamara();
+  const estado = { id, motivo: null };
+  CAMARA = estado;
   if (id === 'camara') $('c-nota-foto').classList.remove('oculto');
-  if (!navigator.mediaDevices?.getUserMedia) return;
-  try {
-    corriente = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } }, audio: false });
-    if (!['p-confirmar', 'p-sin-conexion'].includes(document.body.dataset.pantalla)) { apagarCamara(); return; }
-    const v = $(id);
-    v.srcObject = corriente;
-    v.classList.remove('oculto');
-  } catch {
-    corriente = null;
-  }
+  const fallo = (motivo) => {
+    estado.motivo = motivo;
+    if (CAMARA !== estado) return;
+    $('c-nota-foto').classList.add('oculto');
+    if (FALLA_CAMARA[id]) $(FALLA_CAMARA[id]).classList.remove('oculto');
+  };
+  if (!navigator.mediaDevices?.getUserMedia) { fallo('sin_soporte'); return Promise.resolve(); }
+  return navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 320 }, height: { ideal: 240 } }, audio: false })
+    .then((s) => {
+      // Ya se fue de la pantalla (o se encendió otra): se suelta.
+      if (CAMARA !== estado || !['p-confirmar', 'p-sin-conexion', 'p-tablet'].includes(document.body.dataset.pantalla)) {
+        s.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      corriente = s;
+      const v = $(id);
+      v.srcObject = s;
+      v.classList.remove('oculto');
+    }, (e) => fallo(motivoDeCamara(e)));
 }
 function apagarCamara() {
   if (corriente) corriente.getTracks().forEach((t) => t.stop());
   corriente = null;
-  for (const id of ['camara', 'camara-sin-red']) { const v = $(id); v.srcObject = null; v.classList.add('oculto'); }
+  CAMARA = null;
+  for (const id of ['camara', 'camara-sin-red', 'camara-prueba']) { const v = $(id); v.srcObject = null; v.classList.add('oculto'); }
+  for (const id of ['c-camara-falla', 's-camara-falla']) $(id).classList.add('oculto');
   $('c-nota-foto').classList.add('oculto');
 }
 function tomarFoto(id = 'camara') {
   const v = $(id);
-  if (!corriente || !v.videoWidth) return null;
+  if (!corriente || v.srcObject !== corriente || !v.videoWidth || v.readyState < 2) return null;
   const lienzo = document.createElement('canvas');
   lienzo.width = 320; lienzo.height = 240;
   lienzo.getContext('2d').drawImage(v, 0, 0, 320, 240);
   const url = lienzo.toDataURL('image/jpeg', 0.7);
   return url.startsWith('data:image/jpeg;base64,') ? { datos: url.slice('data:image/jpeg;base64,'.length) } : null;
+}
+// La foto al confirmar. Antes se tomaba en el instante del toque: si la cámara
+// todavía no daba imagen (se toca rápido al llegar), salía «sin foto» sin
+// decir por qué. Ahora espera hasta ESPERA_FOTO_MS y, si no hay foto,
+// devuelve el motivo para guardarlo con la checada. Devuelve { foto } o { motivo }.
+async function fotoParaChecar(id = 'camara') {
+  const estado = CAMARA;
+  const limite = performance.now() + ESPERA_FOTO_MS;
+  for (;;) {
+    const f = tomarFoto(id);
+    if (f) return { foto: f };
+    if (!estado || estado !== CAMARA || estado.motivo || performance.now() >= limite) break;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  return { motivo: estado?.motivo || 'camara_no_lista' };
 }
 
 function nuevaClave() {
@@ -474,17 +652,23 @@ async function checar(tipo) {
   ENVIANDO = true;
   // La misma acción reintentada lleva la misma clave: no se duplica.
   if (!CLAVE || ACCION_EN_CURSO !== tipo) { CLAVE = nuevaClave(); ACCION_EN_CURSO = tipo; }
-  const botones = [...$('c-acciones').querySelectorAll('button'), $('c-cancelar')];
+  // Los que estaban apagados («Otra opción») se quedan apagados al terminar.
+  const botones = [...$('p-confirmar').querySelectorAll('button')].filter((b) => !b.disabled);
   botones.forEach((b) => { b.disabled = true; });
   $('c-error').textContent = '';
   try {
     const cuerpo = { pase: PASE, tipo, clave: CLAVE, hora_dispositivo: new Date().toISOString() };
-    if (FOTO) { const f = tomarFoto(); if (f) cuerpo.foto = f; }
+    if (FOTO) {
+      const f = await fotoParaChecar();
+      if (f.foto) cuerpo.foto = f.foto; else cuerpo.foto_motivo = f.motivo;
+    }
     const r = await api('/api/checador/checar', { metodo: 'POST', cuerpo });
     if (r.ok) {
       const c = r.datos.checada;
       const nombre = r.datos.empleado?.nombre || $('c-hola').textContent;
-      resultado(true, `${ACCION[c.tipo] || c.tipo} registrada`, `${nombre} · ${horaCorta(c.hora_oficial)}`, 4000, c.tipo);
+      // «✓ Salida registrada · 3:02 pm — ¡Hasta mañana, Juan!», 3 segundos.
+      resultado(true, REGISTRADA[c.tipo] || `${ACCION[c.tipo] || c.tipo} registrada`,
+        `${horaAmPm(c.hora_oficial)} — ${despedida(c.tipo, nombre)}`, RESULTADO_MS, c.tipo);
       sincronizarPendientes();
       return;
     }
@@ -494,6 +678,7 @@ async function checar(tipo) {
       // clave. Si sí había llegado, al sincronizar contesta «repetida».
       const item = { clave: CLAVE, pase: PASE, tipo, ...horaDeChecada() };
       if (cuerpo.foto) item.foto = cuerpo.foto;
+      if (cuerpo.foto_motivo) item.foto_motivo = cuerpo.foto_motivo;
       if (await guardarPendiente(item)) {
         resultado(true, `${ACCION[tipo] || tipo} guardada sin conexión`, 'Se enviará en cuanto vuelva el internet.');
       } else {
@@ -702,7 +887,10 @@ async function guardarSinConexion(tipo) {
   ENVIANDO = true;
   try {
     const item = { clave: SIN.clave, pin_cifrado: SIN.cifrado, tipo, ...horaDeChecada() };
-    if (FOTO) { const f = tomarFoto('camara-sin-red'); if (f) item.foto = f; }
+    if (FOTO) {
+      const f = await fotoParaChecar('camara-sin-red');
+      if (f.foto) item.foto = f.foto; else item.foto_motivo = f.motivo;
+    }
     if (!(await guardarPendiente(item))) { resultado(false, 'Sin conexión y esta tablet no pudo guardar la checada.', 'Inténtalo de nuevo.'); return; }
     const hora = horaServidor();
     resultado(true, `${ACCION[tipo]} guardada sin conexión`, `${hora ? hora.toLocaleTimeString('es-MX', { timeZone: ZONA, hour: 'numeric', minute: '2-digit' }) + ' · ' : ''}se enviará al volver el internet`);
@@ -777,9 +965,69 @@ async function estado() {
   if (typeof r.datos.llave === 'string' && r.datos.llave) { LLAVE = r.datos.llave; guardarLocal('xecador_llave', LLAVE); }
   sincronizarPendientes();
   const d = r.datos.dispositivo || {};
+  DISPOSITIVO = d;
   $('donde').textContent = [d.negocio, d.sucursal, d.nombre].filter(Boolean).join(' · ');
+  // La huella de la página que sirve el servidor: si cambia (se publicó una
+  // versión nueva), la tablet se recarga sola en cuanto esté libre.
+  if (typeof r.datos.pagina === 'string' && r.datos.pagina) {
+    if (!PAGINA_VISTA) PAGINA_VISTA = r.datos.pagina;
+    else if (PAGINA_VISTA !== r.datos.pagina) PAGINA_NUEVA = true;
+  }
   return r;
 }
+
+// ── Versión nueva de la página ─────────────────────────────────────────────
+// Antes, una tablet abierta seguía con la página vieja hasta que alguien la
+// recargara. Solo se recarga en la pantalla del PIN, sin nada escrito, y a lo
+// más una vez cada 10 minutos (por si el servidor contesta con dos versiones
+// mientras se publica). Las checadas sin conexión siguen en IndexedDB.
+let PAGINA_VISTA = null;
+let PAGINA_NUEVA = false;
+const RECARGA_MINIMA_MS = 10 * 60 * 1000;
+function recargarSiHayVersionNueva() {
+  if (!PAGINA_NUEVA || document.body.dataset.pantalla !== 'p-pin' || PIN || ENVIANDO) return false;
+  const ultima = Number(leerLocal('xecador_recarga')) || 0;
+  if (Date.now() - ultima < RECARGA_MINIMA_MS) return false;
+  guardarLocal('xecador_recarga', String(Date.now()));
+  location.reload();
+  return true;
+}
+
+// ── Configurar tablet: qué tablet es y si su cámara funciona ───────────────
+$('pin-tablet').addEventListener('click', () => {
+  if (ENVIANDO) return;
+  limpiarPersona();
+  $('t-nombre').textContent = DISPOSITIVO.nombre || '—';
+  $('t-sucursal').textContent = DISPOSITIVO.sucursal || '—';
+  $('t-negocio').textContent = DISPOSITIVO.negocio || '—';
+  $('t-foto').textContent = FOTO ? 'Sí, se toma una foto al checar' : 'No';
+  mostrar('p-tablet');
+  vigilarInactividad();
+});
+$('t-probar').addEventListener('click', async () => {
+  const boton = $('t-probar');
+  if (boton.disabled) return;
+  boton.disabled = true;
+  const aviso = $('t-camara');
+  aviso.className = 'mensaje';
+  aviso.textContent = 'Encendiendo la cámara…';
+  try {
+    await encenderCamara('camara-prueba');
+    const f = await fotoParaChecar('camara-prueba');
+    if (document.body.dataset.pantalla !== 'p-tablet') return;
+    if (f.foto) {
+      aviso.classList.add('bien');
+      aviso.textContent = '✓ La cámara funciona.';
+    } else {
+      aviso.classList.add('mal');
+      aviso.textContent = `✗ La cámara no funciona: ${TEXTO_MOTIVO[f.motivo] || 'falló la cámara'}. Avisa al encargado.`;
+    }
+  } finally {
+    boton.disabled = false;
+    vigilarInactividad();
+  }
+});
+$('t-volver').addEventListener('click', alInicio);
 
 async function arrancar() {
   if (!TOKEN) { pantallaVincular(); return; }
@@ -809,6 +1057,7 @@ setInterval(async () => {
   const r = await estado();
   if (!r.ok && r.status !== 0 && (p === 'p-pin' || p === 'p-bloqueado')) errorDeTablet(r);
   else if (r.ok && p === 'p-bloqueado') alInicio();
+  else if (r.ok) recargarSiHayVersionNueva();
 }, 60000);
 
 arrancar();
