@@ -90,6 +90,31 @@ await t('REGLA', '4. tarjeta = Σ tabla = venta neta, al centavo; propina y canc
   for (const v of r.ventas) assert.strictEqual(c(v.venta_bruta) - c(v.descuento) + c(v.envio), c(v.total), `${v.folio} no cuadra`);
 });
 
+await t('REGLA', '4b. ingreso real del negocio = bruta − descuentos: los envíos son del repartidor', async () => {
+  const filas = [
+    // Tienda a domicilio: $300 de productos, −$30 de promo, +$50 de envío.
+    { folio: 'XAB-20', estado: 'entregado', datos: { subtotal: 300, costo_envio: 50, descuento: 30, total: 320, forma_pago: 'efectivo', modalidad: 'entrega a domicilio' } },
+    // Mostrador con centavos, sin envío.
+    { folio: 'XAB-21', estado: 'entregado', datos: { subtotal: 120.1, total: 120.1, forma_pago: 'efectivo', modalidad: 'recoger en tienda' } },
+    // Rappi: su envío no pasa por el negocio (costo_envio 0) y su descuento
+    // informado no está restado: sigue siendo nota, no se resta del ingreso.
+    { folio: 'XAB-22', estado: 'entregado', datos: RAPPI },
+    // Un cancelado con envío no es venta: su envío tampoco cuenta.
+    { folio: 'XAB-23', estado: 'cancelado', datos: { subtotal: 100, costo_envio: 40, total: 140, forma_pago: 'efectivo' } },
+  ];
+  const r = construirReporteVentas(filas);
+  const d = r.desglose;
+  assert.strictEqual(d.ingreso_negocio, 783.1, `ingreso: ${d.ingreso_negocio}`);
+  assert.strictEqual(c(d.venta_bruta) - c(d.descuentos), c(d.ingreso_negocio), 'ingreso ≠ bruta − descuentos');
+  assert.strictEqual(c(d.ingreso_negocio) + c(d.envios_cobrados), c(d.venta_neta), 'ingreso + envíos ≠ venta neta');
+  assert.strictEqual(d.envios_cobrados, 50);
+  assert.strictEqual(r.resumen.ingreso_negocio, d.ingreso_negocio, 'la tarjeta y el desglose dan el mismo ingreso');
+  assert.strictEqual(d.descuentos_plataforma_no_restados, 20, 'el descuento de Rappi sigue como nota');
+  const vacio = construirReporteVentas([]);
+  assert.strictEqual(vacio.resumen.ingreso_negocio, 0);
+  assert.strictEqual(vacio.desglose.ingreso_negocio, 0);
+});
+
 await t('REGLA', '5. días del reporte: hoy, semana (lunes), mes, rango y errores', async () => {
   const hoy = '2026-11-11'; // miércoles
   assert.deepStrictEqual(rangoDeReporte({ periodo: 'hoy' }, hoy), { desde: hoy, hasta: hoy });
@@ -187,6 +212,8 @@ try {
     assert.deepStrictEqual(
       { bruta: d.venta_bruta, desc: d.descuentos, envio: d.envios_cobrados, neta: d.venta_neta },
       { bruta: 1324, desc: 80, envio: 50, neta: 1294 });
+    assert.strictEqual(d.ingreso_negocio, 1244, 'ingreso real = bruta − descuentos, sin los envíos');
+    assert.strictEqual(r.body.resumen.ingreso_negocio, 1244, 'la tarjeta trae el mismo ingreso que el desglose');
     assert.deepStrictEqual(d.cancelados, { num: 1, total: 200 });
     assert.deepStrictEqual(d.por_cobrar, { num: 2, total: 249 });
     assert.deepStrictEqual(d.mesas_sin_consumo, { num: 1 });

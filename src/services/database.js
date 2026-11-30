@@ -5618,7 +5618,13 @@ export async function obtenerMembresiaUsuarioNegocio(usuarioId, negocioId) {
       // contraseña. Viaja aquí porque esta consulta ya se hace en cada
       // request autenticado -- así revocar las sesiones abiertas no cuesta
       // una consulta extra ni obliga a inventar un registro de sesiones.
-      `SELECT un.rol, un.activo, u.sesiones_invalidas_antes
+      // Perfil y casillas (176) viajan igual, leídos por to_jsonb: en una
+      // base sin la 176 salen NULL (= el operador de antes) en vez de romper
+      // la autenticación de todas las rutas.
+      `SELECT un.rol, un.activo, u.sesiones_invalidas_antes,
+              to_jsonb(un)->>'perfil' AS perfil,
+              to_jsonb(un)->'permisos_agregados' AS permisos_agregados,
+              to_jsonb(un)->'permisos_quitados' AS permisos_quitados
        FROM usuario_negocios un
        JOIN negocios n ON n.id = un.negocio_id
        JOIN usuarios u ON u.id = un.usuario_id
@@ -5859,7 +5865,10 @@ export async function esMiembroActivoDelNegocio(usuarioId, negocioId) {
 export async function obtenerUsuariosDeNegocio(negocioId) {
   try {
     const { rows } = await pool.query(
-      `SELECT u.id, u.nombre, u.email, un.rol, un.activo, u.created_at
+      `SELECT u.id, u.nombre, u.email, un.rol, un.activo, u.created_at,
+              to_jsonb(un)->>'perfil' AS perfil,
+              to_jsonb(un)->'permisos_agregados' AS permisos_agregados,
+              to_jsonb(un)->'permisos_quitados' AS permisos_quitados
        FROM usuarios u
        JOIN usuario_negocios un ON un.usuario_id = u.id
        WHERE un.negocio_id = $1
@@ -5870,6 +5879,39 @@ export async function obtenerUsuariosDeNegocio(negocioId) {
   } catch (e) {
     console.error('[DB] Error obtenerUsuariosDeNegocio:', e.message);
     return [];
+  }
+}
+
+// Permisos por persona (176). Solo para una membresía ACTIVA de rol 'staff'
+// en este negocio: el administrador no se edita (tiene todo) y el mesero no
+// entra al panel. Bloquea la fila, guarda y devuelve antes y después para la
+// auditoría. null = no hay un staff activo con ese id en este negocio.
+export async function fijarPermisosMembresia(usuarioId, negocioId, { perfil, agregados, quitados }) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [antes] } = await client.query(
+      `SELECT un.id, un.perfil, un.permisos_agregados, un.permisos_quitados
+         FROM usuario_negocios un JOIN usuarios u ON u.id = un.usuario_id
+        WHERE un.usuario_id = $1 AND un.negocio_id = $2 AND un.rol = 'staff' AND un.activo = TRUE AND u.activo = TRUE
+        FOR UPDATE OF un`,
+      [usuarioId, negocioId]);
+    if (!antes) { await client.query('ROLLBACK'); return null; }
+    const { rows: [despues] } = await client.query(
+      `UPDATE usuario_negocios SET perfil = $2, permisos_agregados = $3::text[], permisos_quitados = $4::text[], updated_at = NOW()
+        WHERE id = $1
+        RETURNING perfil, permisos_agregados, permisos_quitados`,
+      [antes.id, perfil, agregados, quitados]);
+    await client.query('COMMIT');
+    return {
+      antes: { perfil: antes.perfil, permisos_agregados: antes.permisos_agregados, permisos_quitados: antes.permisos_quitados },
+      despues,
+    };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
   }
 }
 

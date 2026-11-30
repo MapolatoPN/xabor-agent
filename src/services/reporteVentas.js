@@ -21,6 +21,8 @@
 //   + envío cobrado. La propina va aparte y no es venta.
 //   Venta neta = Σ total. Venta bruta − descuentos + envíos = venta neta,
 //   al centavo.
+//   Ingreso del negocio = venta bruta − descuentos = venta neta − envíos: el
+//   envío lo paga el cliente pero es del repartidor, no del negocio.
 //
 // Lo que NO es venta se cuenta aparte en el desglose (cancelados, por cobrar,
 // mesas sin consumo) para que se vea qué quedó fuera y por qué.
@@ -749,17 +751,24 @@ export function construirReporteVentas(filas = [], opciones = null, { zonas = []
   const colonias = desglosePorColonia(domicilios, zonasEnvio, decisiones);
   domicilios.forEach((d, i) => { d.venta.colonia = colonias.nombres[i]; });
   const num = ventas.length;
+  // Ingreso del negocio: lo vendido menos los descuentos, SIN los envíos. El
+  // envío se le cobra al cliente pero es del repartidor (Mario, 30-nov-2026).
+  // Por pedido bruta − descuento = neta − envío, así que esto cuadra al
+  // centavo con el desglose: ingreso + envíos = venta neta.
+  const ingreso = t.neta - t.envio;
   return {
     resumen: {
       total_ventas: pesos(t.neta),
       num_pedidos: num,
       promedio: num ? pesos(t.neta / num) : 0,
       total_envios: pesos(t.envio),
+      ingreso_negocio: pesos(ingreso),
       ...modalidades,
     },
     desglose: {
       venta_bruta: pesos(t.bruta),
       descuentos: pesos(t.descuento),
+      ingreso_negocio: pesos(ingreso),
       envios_cobrados: pesos(t.envio),
       venta_neta: pesos(t.neta),
       cancelados: { num: fuera.cancelado.num, total: pesos(fuera.cancelado.total) },
