@@ -1,0 +1,55 @@
+.asistencia { margin:18px 0; padding:16px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+.asistencia h3 { font-size:17px; }
+.as-cab { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.as-cab label { color:var(--sub); font-size:12px; display:flex; align-items:center; gap:8px; }
+.as-cab select { width:auto; padding:9px; font-size:14px; max-width:100%; }
+.as-contadores { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin:12px 0; }
+.as-contador { background:var(--bg); border:1px solid var(--line); border-radius:11px; padding:10px 12px; }
+.as-contador span { color:var(--sub); font-size:12px; display:block; }
+.as-contador strong { font-size:23px; display:block; margin-top:3px; }
+.as-leyenda { display:flex; flex-wrap:wrap; gap:7px 14px; margin:12px 0; font-size:12px; color:var(--sub); }
+.as-leyenda span { display:inline-flex; align-items:center; gap:5px; }
+.as-muestra { display:inline-grid; place-items:center; width:21px; height:21px; flex:none; border-radius:6px; font-style:normal; font-weight:800; }
+.as-fila { display:grid; grid-template-columns:minmax(145px,1.7fr) repeat(7,minmax(38px,.6fr)) minmax(128px,1.2fr); gap:6px; align-items:center; padding:10px 0; border-top:1px solid var(--line); }
+.as-encabezado { border:0; color:var(--sub); font-size:12px; text-align:center; padding-bottom:6px; }
+.as-encabezado > :first-child,.as-encabezado > :last-child { text-align:left; }
+.as-fila > [role=rowheader] { min-width:0; }
+.as-persona { background:none; border:0; color:var(--texto); text-align:left; cursor:pointer; min-width:0; width:100%; min-height:44px; padding:0 6px 0 0; }
+.as-persona strong { font-size:14px; display:block; overflow-wrap:anywhere; }
+.as-persona small { color:var(--sub); font-size:12px; display:block; margin-top:3px; overflow-wrap:anywhere; }
+.as-celda { min-width:0; }
+.as-dia { width:100%; min-height:44px; border:1px solid transparent; border-radius:9px; cursor:pointer; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
+.as-dia:hover,.as-dia[aria-pressed=true] { border-color:currentColor; box-shadow:0 0 0 1px currentColor; }
+.as-dia:focus-visible,.as-persona:focus-visible { outline:3px solid var(--accent); outline-offset:3px; }
+.as-dia b { font-size:20px; line-height:1.1; }
+.as-dia small { display:none; font-size:11px; }
+.as-completa,.as-cumplida { background:#ECFDF5; color:#065F46; }
+.as-parcial { background:#FFF7ED; color:#9A3412; }
+.as-falta,.as-faltas { background:#FEF2F2; color:#B91C1C; }
+.as-justificada { background:#F5F3FF; color:#6D28D9; }
+.as-revision { background:#FFFBEB; color:#92400E; }
+.as-curso,.as-fuera_jornada { background:#EFF6FF; color:#1D4ED8; }
+.as-descanso,.as-no_laboraba,.as-programado,.as-sin_programacion { background:#F1F3F5; color:#6B7280; }
+.as-revision.as-dia { border-style:dashed; border-color:#D97706; }
+.as-balance { min-width:0; padding-left:3px; }
+.as-balance .as-estado { display:inline-block; font-size:11px; font-weight:800; border-radius:6px; padding:4px 6px; }
+.as-balance p { color:var(--sub); font-size:12px; margin-top:4px; overflow-wrap:anywhere; }
+.as-ayuda { font-size:12px; color:var(--sub); line-height:1.5; margin-top:12px; }
+.as-ayuda summary { cursor:pointer; min-height:30px; }
+.as-detalle { margin-top:12px; padding:14px; background:var(--bg); border:1px solid var(--line); border-radius:12px; scroll-margin-top:60px; }
+.as-detalle h4 { font-size:15px; overflow-wrap:anywhere; }
+.as-detalle p { font-size:13px; line-height:1.6; margin:5px 0; overflow-wrap:anywhere; }
+.as-detalle .atajos { margin-top:10px; }
+@media(max-width:760px) {
+ .asistencia { padding-top:14px; }
+ .as-encabezado { display:none; }
+ .as-fila:not(.as-encabezado) { grid-template-columns:repeat(7,minmax(0,1fr)); background:var(--sup); border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; gap:5px; }
+ .as-fila > [role=rowheader],.as-balance { grid-column:1 / -1; }
+ .as-persona { min-height:38px; margin-bottom:3px; }
+ .as-dia { min-height:52px; }
+ .as-dia small { display:block; }
+ .as-balance { margin-top:5px; display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding-left:0; }
+ .as-balance p { margin:0; }
+ .as-cab label { width:100%; justify-content:space-between; }
+ .as-contador { padding:9px; }
+}
