@@ -26,12 +26,14 @@
   <p class="error" id="op-decision-error" role="alert"></p><div class="acciones"><button type="button" class="btn sec" data-cerrar="op-decision">Volver</button><button type="submit" class="btn" id="op-decision-guardar">Confirmar</button></div>
  </form></dialog>
  <dialog id="op-saldo" aria-labelledby="op-saldo-titulo"><form id="op-saldo-form" novalidate>
-  <h2 id="op-saldo-titulo">Días de vacaciones</h2><p class="pista">Captura los días disponibles acordados para cada empleado y año. Las vacaciones aprobadas se reservan automáticamente.</p>
+  <h2 id="op-saldo-titulo">Días de vacaciones</h2><p class="pista">Consulta el saldo por año. Las vacaciones aprobadas reservan sus días; al cancelarlas se liberan.</p>
   <label for="op-saldo-empleado">Empleado</label><select id="op-saldo-empleado"></select>
   <label for="op-saldo-anio">Año</label><input type="number" id="op-saldo-anio" min="2000" max="2100">
   <div class="estado" id="op-saldo-resumen" style="margin-top:12px" aria-live="polite"></div>
+  <button type="button" class="btn sec" id="op-saldo-automaticas" style="margin:12px 0">Asignación por aniversario</button>
   <div class="exportar"><label>Acción<select id="op-saldo-accion"><option value="1">Agregar días</option><option value="-1">Descontar días</option></select></label><label>Días<input type="number" id="op-saldo-dias" min="1" max="366" step="1"></label></div>
   <label for="op-saldo-motivo">Motivo del ajuste</label><textarea id="op-saldo-motivo" maxlength="300"></textarea>
+  <label class="chk oculto" id="op-saldo-auto-aviso"><input type="checkbox" id="op-saldo-confirmar-auto"> Estos días son adicionales: revisé que no duplican la asignación automática.</label>
   <p class="error" id="op-saldo-error" role="alert"></p><div class="acciones"><button type="button" class="btn sec" data-cerrar="op-saldo">Cerrar</button><button type="submit" class="btn" id="op-saldo-guardar">Guardar ajuste</button></div>
   <details style="margin-top:14px"><summary>Últimos movimientos</summary><div class="lista" id="op-saldo-historial"></div></details>
  </form></dialog>
@@ -121,6 +123,7 @@
   const r=await api('/api/personal/vacaciones/saldo?'+new URLSearchParams({empleado_id:eid,anio}));if(turno!==saldoPeticion)return;
   if(!r.ok){$('op-saldo-resumen').textContent='';fallo(r,'op-saldo-error');return;}
   const d=r.datos;$('op-saldo-resumen').textContent=`${d.disponibles} días disponibles · ${d.reservados} aprobados · ${d.asignados} capturados`;
+  $('op-saldo-auto-aviso').classList.toggle('oculto',!d.automatica?.activa||Number(anio)<d.automatica.primer_anio);$('op-saldo-confirmar-auto').checked=false;
   const lista=$('op-saldo-historial');lista.replaceChildren();for(const m of d.movimientos)lista.append(texto('p',`${m.dias>0?'+':''}${m.dias} días · ${m.motivo} · ${m.autor} · ${fechaHoraLocal(m.created_at)}`,'pista-bloque'));
  }
  $('au-vacaciones').addEventListener('click',async()=>{
@@ -131,7 +134,7 @@
  $('op-saldo-form').addEventListener('submit',async ev=>{
   ev.preventDefault();const btn=$('op-saldo-guardar');if(btn.disabled)return;btn.disabled=true;
   try{
-   const r=await post('/api/personal/vacaciones/movimientos',{clave:movimiento,empleado_id:$('op-saldo-empleado').value,anio:Number($('op-saldo-anio').value),dias:Number($('op-saldo-dias').value)*Number($('op-saldo-accion').value),motivo:$('op-saldo-motivo').value});
+   const r=await post('/api/personal/vacaciones/movimientos',{clave:movimiento,empleado_id:$('op-saldo-empleado').value,anio:Number($('op-saldo-anio').value),dias:Number($('op-saldo-dias').value)*Number($('op-saldo-accion').value),motivo:$('op-saldo-motivo').value,confirmar_automatico:$('op-saldo-confirmar-auto').checked});
    if(!r.ok){fallo(r,'op-saldo-error');return;}
    movimiento=crypto.randomUUID();$('op-saldo-dias').value='';$('op-saldo-motivo').value='';$('op-saldo-error').textContent='';await saldo();aviso('Días actualizados');
   }finally{btn.disabled=false;}

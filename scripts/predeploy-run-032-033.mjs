@@ -381,6 +381,7 @@ const SCRIPTS = [
   '169-asistente-revisiones',
   '170-personal-calendario',
   '171-personal-prenomina',
+  '172-personal-vacaciones-automaticas',
 ];
 
 for (const nombre of CHECKS) {
