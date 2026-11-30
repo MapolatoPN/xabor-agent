@@ -375,6 +375,10 @@ const SCRIPTS = [
   '166-asistente-acciones',
   '167-personal-semanas',
   '168-personal-ausencias-cierres',
+  // 169: asistente del restaurante, Mejora 4 (ver qué revisó). Una columna
+  // NULL en las corridas con la lista de revisiones. Va antes del binario: la
+  // revisión de la mañana la escribe (aparte; si falla, la corrida sigue).
+  '169-asistente-revisiones',
 ];
 
 for (const nombre of CHECKS) {

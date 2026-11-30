@@ -24,6 +24,7 @@ import { leerConfiguracion, paraLaRevision } from './configuracion.js';
 import { pedirJson } from './ia.js';
 import { entradaAvisos, aplicarRespuestaAvisos, SISTEMA_AVISOS, SISTEMA_AVISOS_V2, ESQUEMA_AVISOS } from './redaccion.js';
 import { concretarHallazgos, reglasV2Encendidas } from './recomendaciones.js';
+import { armarRevisiones } from './revisiones.js';
 
 export const HORA_DESDE = 6;   // hora local en que empieza la ventana
 export const HORA_HASTA = 12;  // y en la que termina (sin incluirla)
@@ -83,9 +84,9 @@ export async function calcularSucursal(db, { negocio, hoy, ahora = new Date(), m
   } finally {
     cliente.release();
   }
-  const { hallazgos, umbralGrande, esLunes } = buscarHallazgos({ ...datos, umbrales }, v2 ? { concretar: concretarHallazgos } : {});
+  const { hallazgos, umbralGrande, esLunes, notas } = buscarHallazgos({ ...datos, umbrales }, v2 ? { concretar: concretarHallazgos } : {});
   const { elegidos, todos } = priorizar(hallazgos, { ...memoria, hoy, v2 });
-  return { ventas: datos.ventas.length, umbralGrande, esLunes, elegidos, todos };
+  return { ventas: datos.ventas.length, umbralGrande, esLunes, elegidos, todos, notas };
 }
 
 /**
@@ -131,6 +132,22 @@ async function apartarCorrida(db, negocioId, fecha, modo) {
             AND asistente_restaurante_corridas.terminada_en < now() - interval '1 hour')
     RETURNING id`, [negocioId, fecha, modo, MINUTOS_ATASCADA]);
   return r ? String(r.id) : null;
+}
+
+/**
+ * Mejora 4: guarda la lista de revisiones de la corrida. Nunca lanza: una
+ * falla (la columna aún no existe, una lista que no cumple) solo se anota.
+ */
+export async function guardarRevisiones(db, { nid, corridaId, hoy, notas, todos, esLunes }) {
+  try {
+    const revisiones = armarRevisiones({ notas, hallazgos: todos, esLunes });
+    await db.query('UPDATE asistente_restaurante_corridas SET revisiones = $3::jsonb WHERE negocio_id = $1 AND id = $2',
+      [nid, corridaId, JSON.stringify(revisiones)]);
+    return true;
+  } catch (e) {
+    console.warn(`[Asistente] ${nid} ${hoy}: no se guardó la lista de lo revisado (${e.message}); la revisión sigue.`);
+    return false;
+  }
 }
 
 /** La corrida de UNA sucursal para el día `hoy` (fecha local). */
@@ -190,6 +207,10 @@ export async function correrSucursal({ db = pool, negocio, modo = 'ensayo', hoy,
     } finally {
       cliente.release();
     }
+    // Mejora 4: la lista de lo que revisó, en TODA sucursal con asistente (la
+    // pestaña la enseña solo con su bandera). Va aparte y después: si no se
+    // puede armar o guardar, la revisión ya quedó lista igual que antes.
+    await guardarRevisiones(db, { nid, corridaId, hoy, notas: r.notas, todos, esLunes: r.esLunes });
     return { corridaId, modo: modoCorrida, candidatos: todos.length, elegidos, ia: estadoIA };
   } catch (e) {
     await db.query(`
