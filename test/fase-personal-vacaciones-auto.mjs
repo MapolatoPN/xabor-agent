@@ -129,18 +129,26 @@ try{
   await page.setViewport({width:390,height:900});await page.goto(server.base+'/personal.html',{waitUntil:'networkidle0'});await page.click('#tab-ausencias');await page.click('#au-vacaciones');await page.waitForSelector('#op-saldo[open]');
   await page.select('#op-saldo-empleado',elena.id);await page.click('#op-saldo-automaticas');await page.waitForFunction(()=>!document.querySelector('#va-guardar').disabled);
   assert.equal(await page.$eval('#va-empleado',el=>el.textContent),'Elena Prueba');
-  assert.match(await page.$eval('#va-pendientes .alerta',el=>el.textContent),/no se sumaron 12 días porque 2026 ya tenía días capturados a mano/);
+  assert.match(await page.$eval('#va-pendientes .alerta',el=>el.textContent),/1 año: no se sumaron 12 días porque 2026 ya tenía días capturados a mano/);
+  // El criterio del 29 de febrero solo aparece con un ingreso en 29 de febrero.
+  assert.equal(await page.$eval('#va-bisiesto-label',el=>getComputedStyle(el).display),'none');
+  await page.$eval('#va-antiguedad',el=>{el.value='2024-02-29';el.dispatchEvent(new Event('change'));});
+  assert.notEqual(await page.$eval('#va-bisiesto-label',el=>getComputedStyle(el).display),'none');
+  await page.$eval('#va-antiguedad',el=>{el.value='2025-01-01';el.dispatchEvent(new Event('change'));});
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
   await page.screenshot({path:resolve('informes/personal-vacaciones-auto/pendiente-390.png'),fullPage:true});
   // Escape también vuelve a leer el saldo de atrás.
   const leido=page.waitForRequest(r=>r.url().includes('/api/personal/vacaciones/saldo?'),{timeout:5000});await page.keyboard.press('Escape');await leido;
   assert.equal(await page.$eval('#va-dialog',el=>el.open),false);
   // Una actualización lenta de Elena no cierra el diálogo que ya es de Ana.
-  await page.evaluate(()=>{const original=window.api;window.api=async(ruta,op)=>{if(String(ruta).endsWith('/actualizar'))await new Promise(r=>setTimeout(r,1500));return original(ruta,op);};});
+  // Se cierra con «Volver» (el Escape ya se probó arriba) y se espera a verlo
+  // cerrado y a Ana cargada: así el fallo solo puede ser la respuesta tardía.
+  await page.evaluate(()=>{const original=window.api;window.api=async(ruta,op)=>{if(String(ruta).endsWith('/actualizar'))await new Promise(r=>setTimeout(r,3000));return original(ruta,op);};});
   await page.click('#op-saldo-automaticas');await page.waitForFunction(()=>!document.querySelector('#va-actualizar').disabled);
-  await page.click('#va-actualizar');await page.keyboard.press('Escape');
-  await page.select('#op-saldo-empleado',ana.id);await page.click('#op-saldo-automaticas');await page.waitForFunction(()=>!document.querySelector('#va-guardar').disabled);
-  await new Promise(r=>setTimeout(r,2500));
+  await page.click('#va-actualizar');await page.click('#va-cerrar');await page.waitForFunction(()=>!document.querySelector('#va-dialog').open);
+  await page.select('#op-saldo-empleado',ana.id);await page.click('#op-saldo-automaticas');
+  await page.waitForFunction(()=>document.querySelector('#va-empleado').textContent==='Ana Torres'&&!document.querySelector('#va-guardar').disabled);
+  await new Promise(r=>setTimeout(r,4000));
   assert.equal(await page.$eval('#va-dialog',el=>el.open),true,'la respuesta tardía de Elena cerró el diálogo de Ana');
   assert.equal(await page.$eval('#va-empleado',el=>el.textContent),'Ana Torres');assert.deepEqual(errores,[]);await page.close();
  });
