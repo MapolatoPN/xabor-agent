@@ -258,7 +258,7 @@ const TAMANO_MAXIMO_BYTES = 10 * 1024 * 1024;
 let cola = Promise.resolve();
 let _puppeteer;
 
-async function htmlAPdfInterno(html) {
+async function htmlAPdfInterno(html, pie = FORMATO.PDF.pie) {
   if (!_puppeteer) _puppeteer = (await import('puppeteer')).default;
   const lanzamiento = _puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
   let navegador;
@@ -277,7 +277,7 @@ async function htmlAPdfInterno(html) {
     await pagina.setContent(html, { waitUntil: 'load', timeout: TIEMPO_MAXIMO_MS });
     const bytes = await pagina.pdf({
       format: FORMATO.PDF.formato, printBackground: true, margin: FORMATO.PDF.margen,
-      displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: FORMATO.PDF.pie, timeout: TIEMPO_MAXIMO_MS,
+      displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: pie, timeout: TIEMPO_MAXIMO_MS,
     });
     const pdf = Buffer.from(bytes);
     if (pdf.length > TAMANO_MAXIMO_BYTES) fallar('El PDF salió demasiado grande: usa un periodo más corto o el CSV', 'PDF_DEMASIADO_GRANDE', 413);
@@ -287,9 +287,9 @@ async function htmlAPdfInterno(html) {
   }
 }
 
-/** Un PDF a la vez (la cola sigue aunque uno falle). */
-export function htmlAPdf(html) {
-  const r = cola.then(() => htmlAPdfInterno(html), () => htmlAPdfInterno(html));
+/** Un PDF a la vez (la cola sigue aunque uno falle). `pie`: otro pie de página (la prenómina); sin él, el del registro de jornada. */
+export function htmlAPdf(html, { pie } = {}) {
+  const r = cola.then(() => htmlAPdfInterno(html, pie), () => htmlAPdfInterno(html, pie));
   cola = r.catch(() => {});
   return r;
 }

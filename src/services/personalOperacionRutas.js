@@ -16,6 +16,9 @@ export function registrarOperacionPersonal(app,{puertas,manejar,conTablet,descar
  app.post('/api/personal/prenomina/vista',...puertas,manejar(async(req,res)=>res.json(await previsualizarPrenomina(req.negocioId,req.body))));
  app.post('/api/personal/prenomina',...puertas,manejar(async(req,res)=>{const r=await prepararPrenomina(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);}));
  app.get('/api/personal/prenomina/:id.csv',...puertas,manejar(async(req,res)=>descargar(res,await descargarPrenomina(req.negocioId,req.params.id),'text/csv; charset=utf-8')));
+ // Fase 6: el Excel para pagar y los recibos para firma (PDF). El CSV de siempre no cambia.
+ app.get('/api/personal/prenomina/:id.xlsx',...puertas,manejar(async(req,res)=>descargar(res,await descargarPrenomina(req.negocioId,req.params.id,'xlsx'),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')));
+ app.get('/api/personal/prenomina/:id.pdf',...puertas,manejar(async(req,res)=>descargar(res,await descargarPrenomina(req.negocioId,req.params.id,'pdf'),'application/pdf')));
  app.get('/api/personal/calendario',...puertas,manejar(async(req,res)=>res.json(await calendarioDeSemana(req.negocioId,{semana:req.query.semana}))));
  app.post('/api/personal/calendario',...puertas,manejar(async(req,res)=>{const r=await guardarCalendario(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);}));
  app.post('/api/personal/calendario/copiar',...puertas,manejar(async(req,res)=>res.json(await prepararCopiaCalendario(req.negocioId,req.body))));

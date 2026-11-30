@@ -73,7 +73,7 @@ try{
   assert.equal(lunesDe('2026-12-06'),'2026-11-30');assert.equal(mesVecino('2026-01',-1),'2025-12');
  });
  await t('6. prenómina: la tarifa acordada gana, si no la calculada, y sin ninguna las extras se bloquean',()=>{
-  const rep={empleados:[{id:'a',numero:1,nombre:'Ana',dias:[],avisos:[],aceptacion:{estado:'aceptada'},totales:{autorizado:120,extra_dobles:120,extra_triples:0,faltas:0,retardos:0}}]};
+  const rep={semana:{lunes:'2026-11-23',domingo:'2026-11-29'},empleados:[{id:'a',numero:1,nombre:'Ana',dias:[],avisos:[],aceptacion:{estado:'aceptada'},totales:{autorizado:120,extra_dobles:120,extra_triples:0,faltas:0,retardos:0}}]};
   const con=s=>calcularPrenomina(rep,[{id:1,empleado_id:'a',semanal_centavos:250000,...s}],{revisados:['a']}).empleados[0];
   let e=con({hora_auto_centavos:5208});assert.equal(e.hora_centavos,5208);assert.equal(e.hora_origen,'automatica');assert.equal(e.extras_dobles_centavos,20832);assert.deepEqual(e.bloqueos,[]);
   e=con({hora_centavos:7000,hora_auto_centavos:5208});assert.equal(e.hora_centavos,7000);assert.equal(e.hora_origen,'acordada');
@@ -410,9 +410,10 @@ try{
   assert.equal(await page.$$eval('#lista img, #dlg-ficha img, #ss-filas img, #emp-menu img, #lista script, #dlg-ficha script, #ss-filas script',xs=>xs.length),0);
   await cerrar('#dlg-sueldos');
  });
- await t('23. la prenómina ya no dice que la tarifa se acuerda por separado',async()=>{
+ await t('23. la prenómina ya no dice que la tarifa se acuerda por separado y cambia el sueldo con este mismo diálogo',async()=>{
   const html=await (await fetch(server.base+'/personal-prenomina.js')).text();
-  assert.match(html,/Otra tarifa por hora \(MXN, opcional\)/);assert.doesNotMatch(html,/se acuerda por separado/);
+  // Fase 6: ya no tiene un diálogo de sueldo propio; abre el de la ficha en la semana que se revisa.
+  assert.match(html,/f\.cambiarSueldo\(\{ id: e\.id, nombre: e\.nombre \}, \{ desde: semana \}\)/);assert.doesNotMatch(html,/se acuerda por separado|pn-sueldo/);
  });
  await t('24. sin errores de JavaScript en la página',()=>{assert.deepEqual(errores,[]);});
 }finally{if(browser)await browser.close();if(server)server.detener();await pool.end();}

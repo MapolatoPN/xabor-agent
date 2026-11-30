@@ -1,0 +1,144 @@
+/* Fase 6 del rediseño de Personal (30-nov-2026): Prenómina en una tabla, con
+   pasos y el detalle de cada número. Con #prenomina / #pn-… porque el <style>
+   de personal.html va después de esta hoja. */
+
+/* Las pestañas se acomodan en dos renglones en vez de desplazarse (así estaban). */
+#pestanas { flex-wrap:wrap; overflow:visible; }
+@media (max-width:520px) { #pestanas { gap:0 9px; } #pestanas button { font-size:14px; } }
+
+#prenomina .pn-cab { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between; margin-bottom:14px; }
+#prenomina .pn-cab h2 { font-size:20px; margin:0; }
+#prenomina .semana-nav .btn { min-height:44px; min-width:44px; }
+#pn-semana { min-width:9.5em; text-align:center; }
+
+/* Pasos ①–④ */
+#pn-pasos { list-style:none; display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:8px; margin:0 0 8px; padding:0; }
+.pn-paso { background:var(--sup); border:1px solid var(--line); border-radius:14px; padding:10px 12px; display:grid;
+           grid-template-columns:auto minmax(0,1fr); gap:4px 10px; align-items:center; min-width:0; }
+.pn-paso-num { width:30px; height:30px; border-radius:99px; display:grid; place-items:center; font-weight:900; font-size:14px;
+               background:var(--line); color:var(--sub); grid-row:span 2; align-self:start; }
+.pn-paso-txt { display:grid; gap:2px; min-width:0; }
+.pn-paso-txt b { font-size:14px; overflow-wrap:anywhere; }
+.pn-paso-txt span { font-size:13px; color:var(--sub); overflow-wrap:anywhere; }
+.pn-paso .btn { grid-column:2; justify-self:start; min-height:44px; padding:6px 12px; font-size:14px; }
+.pn-paso.hecho { background:#ECFDF5; border-color:#A7F3D0; }
+.pn-paso.hecho .pn-paso-num { background:var(--ok); color:#fff; }
+.pn-paso.hecho .pn-paso-txt span { color:#065F46; }
+.pn-paso.activo { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent) inset; }
+.pn-paso.activo .pn-paso-num { background:var(--accent); color:#fff; }
+.pn-paso.espera { opacity:.7; }
+.pn-explica { color:var(--sub); font-size:14px; line-height:1.5; margin:4px 0 12px; overflow-wrap:anywhere; }
+.pn-explica:empty { display:none; }
+
+/* Falta sueldo y aceptación: una sola tarjeta cada uno */
+.pn-falta-sueldo { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between; background:#FFF7ED;
+                   border:1px solid #FDBA74; border-radius:14px; padding:14px 16px; margin-bottom:12px; }
+.pn-falta-sueldo strong { color:#9A3412; font-size:16px; }
+.pn-acepta { display:grid; gap:3px; background:#EFF6FF; border:1px solid #BFDBFE; border-radius:14px; padding:12px 16px; margin-bottom:12px; }
+.pn-acepta strong { color:#1D4ED8; }
+.pn-acepta span { color:var(--sub); font-size:13px; line-height:1.5; }
+
+/* La tabla */
+.pn-marco { background:var(--sup); border:1px solid var(--line); border-radius:14px; overflow:hidden; }
+.pn-tabla { width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; }
+.pn-tabla th, .pn-tabla td { padding:10px 12px; border-bottom:1px solid var(--line); text-align:right; vertical-align:middle; font-size:15px; }
+.pn-tabla thead th { font-size:12px; text-transform:uppercase; letter-spacing:.3px; color:var(--sub); font-weight:800; background:var(--bg); }
+.pn-tabla thead th:first-child, .pn-tabla tbody th { text-align:left; }
+.pn-tabla tbody tr:last-child > * { border-bottom:none; }
+.pn-fila { cursor:pointer; }
+.pn-fila:hover { background:#FAFAFB; }
+.pn-fila.revisado { background:#F6FEF9; }
+.pn-fila th { font-weight:700; }
+.pn-num { color:var(--sub); font-size:13px; margin-right:6px; font-weight:700; }
+.pn-nombre { background:none; border:none; padding:6px 0; color:inherit; font:inherit; font-weight:800; cursor:pointer; text-align:left;
+             min-height:44px; text-decoration:underline; text-decoration-color:transparent; text-underline-offset:3px; }
+.pn-nombre:hover, .pn-nombre:focus-visible { text-decoration-color:currentColor; }
+.pn-tabla td small { display:block; color:var(--sub); font-size:12px; }
+.pn-col-total strong { font-size:16px; }
+.pn-col-rev { width:1%; white-space:nowrap; }
+.pn-chip { display:inline-block; font-size:11px; font-weight:800; padding:3px 8px; border-radius:99px; margin-left:6px; vertical-align:middle; white-space:nowrap; }
+.pn-chip.ambar { background:#FFFBEB; color:#92400E; }
+.pn-chip.rojo { background:#FEF2F2; color:#B91C1C; }
+.btn.pn-rev { min-height:44px; padding:8px 12px; font-size:14px; white-space:nowrap; }
+.btn.pn-rev.hecho { background:var(--ok); }
+.pn-leyenda { color:var(--sub); font-size:13px; line-height:1.5; margin:8px 2px 0; }
+
+/* Total general: abajo y fijo */
+.pn-pie { position:sticky; bottom:0; z-index:5; display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; justify-content:space-between;
+          background:var(--sup); border:1px solid var(--line); border-radius:14px; padding:12px 16px; margin-top:12px;
+          box-shadow:0 -6px 18px #0000000f; }
+.pn-pie-total { display:grid; gap:1px; }
+.pn-pie-total span { font-size:12px; text-transform:uppercase; letter-spacing:.3px; color:var(--sub); font-weight:800; }
+.pn-pie-total strong { font-size:24px; font-variant-numeric:tabular-nums; }
+.pn-pie-total small { color:var(--sub); font-size:13px; }
+
+/* ④ Descargar */
+.pn-descargar { margin-top:14px; }
+.pn-descargar h3 { font-size:17px; }
+.pn-nota-version { display:grid; gap:4px; font-size:13px; color:var(--sub); font-weight:700; max-width:520px; margin:6px 0 10px; }
+.pn-descargar .acciones { display:flex; flex-wrap:wrap; gap:8px; }
+.pn-versiones { margin-top:14px; }
+/* Con display:flex Chrome quita el triángulo del <details>: sin esta flecha parece un título sin nada debajo. */
+.pn-versiones summary { cursor:pointer; font-weight:800; min-height:44px; display:flex; align-items:center; gap:8px; list-style:none; }
+.pn-versiones summary::-webkit-details-marker { display:none; }
+.pn-versiones summary::before { content:'▸'; color:var(--sub); transition:transform .15s; }
+.pn-versiones[open] summary::before { transform:rotate(90deg); }
+.pn-versiones .fila .btn { min-height:44px; }
+.pn-alcance { color:var(--sub); font-size:12px; margin:18px 2px 8px; }
+
+/* Detalle */
+dialog.pn-detalle { width:min(640px, calc(100vw - 24px)); padding:0; }
+.pn-det-cab { position:sticky; top:0; z-index:2; background:var(--card); display:flex; gap:12px; align-items:flex-start; justify-content:space-between;
+              padding:16px 18px 12px; border-bottom:1px solid var(--line); }
+.pn-det-cab h2 { font-size:20px; margin:0; overflow-wrap:anywhere; }
+.pn-det-cab .btn { min-width:44px; padding:6px 12px; }
+.pn-det-cuerpo { padding:8px 18px 4px; }
+.pn-alerta { border-radius:10px; padding:10px 12px; font-size:14px; margin:8px 0; overflow-wrap:anywhere; }
+.pn-alerta.rojo { background:#FEF2F2; color:#B91C1C; }
+.pn-alerta.ambar { background:#FFFBEB; color:#92400E; }
+.pn-lineas { list-style:none; margin:6px 0 0; padding:0; }
+.pn-linea { display:flex; gap:12px; justify-content:space-between; align-items:flex-start; padding:11px 0; border-bottom:1px solid var(--line); }
+.pn-linea-txt { display:grid; gap:3px; min-width:0; }
+.pn-linea-que { font-weight:700; overflow-wrap:anywhere; }
+.pn-linea-txt small { color:var(--sub); font-size:13px; line-height:1.45; overflow-wrap:anywhere; }
+.pn-linea-monto { font-weight:800; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.pn-linea.menos .pn-linea-monto { color:#B91C1C; }
+.pn-linea.mas .pn-linea-monto { color:#065F46; }
+.pn-linea.info .pn-linea-que { font-weight:600; color:var(--sub); }
+.pn-linea-acc { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; margin-top:4px; }
+.pn-enlace { background:none; border:none; padding:8px 0; min-height:44px; color:#1D4ED8; font:inherit; font-size:14px; font-weight:700; cursor:pointer;
+             text-decoration:underline; text-underline-offset:3px; }
+.pn-enlace.peligro { color:var(--rojo); }
+.btn.pn-decide { min-height:44px; padding:6px 12px; font-size:14px; }
+.btn.pn-decide.elegido { background:var(--texto); color:#fff; }
+.pn-det-total { display:flex; justify-content:space-between; align-items:baseline; padding:14px 0 12px; font-weight:800; }
+.pn-det-total strong { font-size:22px; font-variant-numeric:tabular-nums; }
+#pn-aj-abrir { margin:4px 0 8px; }
+.pn-aj { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:4px 14px 12px; margin:4px 0 10px; }
+.pn-aj-lado { border:none; margin-top:10px; }
+.pn-aj-lado legend { font-size:13px; color:var(--sub); font-weight:700; }
+/* «✓ Revisado» siempre a la mano, aunque el detalle sea largo. */
+dialog .pn-det-acciones { position:sticky; bottom:0; z-index:2; background:var(--card); border-top:1px solid var(--line); padding:12px 18px 16px; margin-top:8px; flex-wrap:wrap; }
+
+/* Celular: la tabla se vuelve lista, con el total a la vista (sin desplazamiento lateral). */
+@media (max-width:700px) {
+  #pn-pasos { grid-template-columns:repeat(2, minmax(0,1fr)); }
+  .pn-marco { background:none; border:none; overflow:visible; }
+  .pn-tabla thead { display:none; }
+  .pn-tabla, .pn-tabla tbody { display:block; }
+  .pn-tabla tr.pn-fila { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; background:var(--sup); border:1px solid var(--line);
+                         border-radius:14px; padding:10px 14px; margin-bottom:10px; }
+  .pn-fila.revisado { border-color:#A7F3D0; }
+  .pn-tabla tr.pn-fila > * { border:none; padding:0; text-align:left; font-size:14px; }
+  .pn-tabla tr.pn-fila > th { grid-column:1; }
+  .pn-tabla tr.pn-fila > .pn-col-total { grid-column:2; grid-row:1; text-align:right; align-self:center; }
+  .pn-tabla tr.pn-fila > td:not(.pn-col-total):not(.pn-col-rev) { grid-column:1 / -1; display:flex; justify-content:space-between; gap:12px; color:var(--sub); }
+  .pn-tabla tr.pn-fila > td:not(.pn-col-total):not(.pn-col-rev)::before { content:attr(data-etiqueta); }
+  .pn-tabla tr.pn-fila > td small { display:inline; margin-left:6px; }
+  .pn-tabla tr.pn-fila > .pn-col-rev { grid-column:1 / -1; width:auto; margin-top:6px; }
+  .pn-tabla tr.pn-fila > .pn-col-rev .btn { width:100%; }
+  .pn-pie { border-radius:14px 14px 0 0; margin-left:-16px; margin-right:-16px; border-left:none; border-right:none; border-bottom:none; }
+  #pn-todos { width:100%; }
+  .pn-descargar .acciones .btn { flex:1 1 100%; }
+}
+@media (max-width:380px) { #pn-pasos { grid-template-columns:minmax(0,1fr); } }

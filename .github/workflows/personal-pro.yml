@@ -98,3 +98,4 @@ jobs:
           node test/fase-personal-horario-base.mjs
           node test/fase-personal-hoy.mjs
           node test/fase-personal-ficha.mjs
+          node test/fase-personal-prenomina-tabla.mjs

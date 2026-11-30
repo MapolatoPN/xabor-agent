@@ -786,3 +786,119 @@ Ajustes en otras suites:
 - `fase-xecador-empleados`: las acciones van por el menú «⋯». La bitácora de un activo, el expediente incompleto, la sucursal y los datos de la baja se leen en la ficha. La baja escribe el nombre.
 
 No hay migración.
+
+## Prenómina en tabla
+
+Fase 6 del rediseño de Personal (30-nov-2026). Todas las cantidades van en pesos (MXN). Es una preparación para pagar: no incluye impuestos (ISR, IMSS) ni timbrado, y no ejecuta pagos.
+
+### La pantalla
+
+- **Semana con flechas** ‹ 23 – 29 nov ›, como en Asistencia. Abre en la semana pasada y no avanza más allá de la actual.
+- **Cuatro pasos arriba, con su estado real**, que se habilitan en orden:
+  1. **Resolver incidencias.** Cuenta lo que impide cerrar (los mismos bloqueos del cierre) y lleva a Asistencia.
+  2. **Cerrar semana.** El botón está aquí mismo y usa la misma ruta que Asistencia (`POST /api/personal/checador/cierres`). Se puede cerrar desde el lunes siguiente.
+  3. **Revisar montos.** «N de M revisados».
+  4. **Descargar para pagar.**
+
+  Debajo, una sola línea explica qué falta para el paso en el que vas.
+- **Una tabla, no tarjetas:** Empleado · Días trabajados · Faltas · Horas extra · Bonos · Descuentos · **Total a pagar** · ✓ Revisado.
+  - Las celdas en cero se ven como «—».
+  - «Bonos» incluye la prima dominical y el descanso o festivo trabajado.
+  - «Descuentos» incluye las faltas.
+  - El total general queda abajo y fijo.
+  - En el celular (≤ 700 px), cada fila es una tarjeta con el total a la vista, sin desplazamiento lateral. Los botones miden 44 px o más.
+- **Sin sueldo:** arriba sale un solo aviso, «Te falta capturar el sueldo de N empleados», con [Capturar sueldos]. Abre la captura masiva de la Fase 5 en la semana que se revisa y, al cerrarla, la prenómina se recalcula. Esa fila dice «Falta sueldo» en vez de $0.00. Si nadie tiene sueldo, no se pinta la tabla.
+- **Aceptación del empleado:** un solo resumen, «0 de 15 confirmaron sus horas», que explica que se confirma en la tablet al checar («Revisar mi semana anterior» › «Estoy de acuerdo»). No detiene el cierre: «Cerrar semana» manda `aceptar_sin_respuesta`. Un desacuerdo sí lo detiene, igual que antes.
+- **Revisión:** cada fila tiene su botón «✓ Revisado», y hay uno general, «Marcar todos como revisados», que se salta a quien tenga algo por decidir. Antes del cierre, nadie se puede marcar.
+
+### El detalle de una persona
+
+Al tocar una fila se abre el detalle, con una línea por concepto y de dónde sale cada número. Por ejemplo, «Falta: miércoles 25 — no checó», con «Ver el día», que abre ese día en Asistencia.
+
+Ahí mismo:
+
+- **«+ Bono / Descuento»**, con un catálogo: Bono, Préstamo, Adelanto, Uniforme y Otro («Otro» suma o descuenta). Cada uno lleva una nota. Un descuento pide marcar «Lo acordé con la persona».
+- «Quitar» en cada bono o descuento capturado.
+- Cambiar sueldo, con el diálogo de la ficha, en la semana que se revisa.
+- «✓ Revisado».
+
+Cualquier cambio a una persona le quita el «Revisado».
+
+Lo que se decide (bonos, descuentos, los casos «Por confirmar» y quién quedó revisado) es un borrador que viaja completo en cada vista previa. Se guarda en ese equipo, por semana, en `localStorage`. Si el borrador guardado ya no sirve (otro negocio, otra versión), se descarta solo.
+
+### Cómo se calcula
+
+Lo calcula `src/services/prenominaPersonalModelo.js`. Todo se lleva en centavos y se redondea al centavo, con la mitad hacia arriba.
+
+- **Salario del día** = sueldo semanal ÷ días laborables de su horario base. Es la misma base que la tarifa por hora. Ejemplo: $2,500.00 ÷ 6 = $416.67.
+- **Falta:** se descuenta un salario del día. Solo cuentan las del reporte de horas: un día con turno, ya terminado y sin checar. No cuentan los festivos, los días cubiertos por un permiso, vacación o incapacidad aprobados, ni los días justificados. Faltar toda la semana descuenta exactamente el sueldo, nunca más (el redondeo se le quita a la última falta).
+- **«Por confirmar»:** el sistema no descuenta solo cuando hay duda. Queda «Por confirmar» si:
+  - su horario base dice descanso ese día y un cambio del calendario lo puso a trabajar;
+  - o hay una solicitud de ausencia sin resolver para ese día.
+
+  El detalle trae «Descontar» y «No descontar». Mientras no se decida, esa persona no se puede marcar revisada.
+- **Domingo trabajado:** +25 % del salario del día (LFT art. 71).
+- **Descanso trabajado:** dos salarios del día más (art. 73). Las horas extra autorizadas de ese día no se vuelven a contar como extra. Si su horario base decía que trabajaba y el calendario lo puso de descanso, el pago doble queda «Por confirmar» («Pagar doble» / «No pagar doble»).
+- **Festivo trabajado:** dos salarios del día más (arts. 74 y 75), con el nombre del festivo. Sale del calendario oficial (`nombreDescansoObligatorio` en `horasChecador.js`). Si además era su descanso, se paga una vez. Un festivo que no se trabajó no es falta. La semana del 23 al 29 de noviembre de 2026 no tiene festivos: el Día de la Revolución de 2026 fue el lunes 16.
+- **Horas extra:** las autorizadas. Las primeras 9 h de la semana van a doble y el resto a triple (`limitesExtra`). El detalle lo explica con la tarifa y si es acordada o calculada.
+- **Total a pagar** = sueldo − faltas + horas extra + prima dominical + descanso o festivo trabajado + bonos − descuentos.
+
+Los avisos sueltos de antes («Descanso o festivo trabajado», «no ha aceptado», «faltas») ya no existen. Ahora son líneas del detalle; lo que no tiene importe (retardos, alta a media semana, avisos de asistencia) va como información.
+
+El horario base de cada persona, sin el calendario, lo arma `src/services/prenominaPersonal.js` con las versiones vigentes hasta el domingo. La huella no cambió.
+
+### Descargar para pagar
+
+Al descargar se guarda la versión, igual que antes (`POST /api/personal/prenomina`). Mientras no cambie nada, las tres descargas son de esa misma versión:
+
+- **Recibos para firma (PDF):** `GET /api/personal/prenomina/:id.pdf`. Una hoja por persona con sus líneas, el total, «Recibí $X» y renglones para firma y fecha.
+- **Excel:** `GET /api/personal/prenomina/:id.xlsx`. Las columnas de la pantalla más «Firma de recibido».
+- **CSV (formato actual):** `GET /api/personal/prenomina/:id.csv`. Conserva sus columnas y su orden, incluso «Total propuesto MXN». Las nuevas van al final: Días trabajados, Faltas descontadas (cantidad y MXN), Horas extra, Prima dominical, Descanso o festivo trabajado, Bonos capturados y Descuentos capturados. Una versión guardada antes de la Fase 6 se sigue descargando.
+
+El aviso de que es una preparación va como nota pequeña al pie. El PDF lo hace `htmlAPdf` de `exportacionService.js` (sin JavaScript ni red), ahora con su propio pie de página. El del registro de jornada no cambia.
+
+Las tres rutas son solo para el administrador, como el CSV.
+
+### Pruebas
+
+`test/fase-personal-prenomina-tabla.mjs` (puerto 4799; con `SOLO_MODELO=1` corre solo el cálculo). El cálculo se prueba con la función real de horas (`horasDeLaSemana`):
+
+- una falta normal;
+- un descanso base que no es falta y el «Por confirmar» del calendario;
+- un permiso o vacaciones aprobados y una solicitud sin resolver;
+- domingo y descanso trabajados, sin pagar dos veces sus extras;
+- el pago doble por confirmar;
+- los festivos reales (y ninguno del 23 al 29 de noviembre);
+- las extras dobles y triples;
+- el total a pagar;
+- faltar toda la semana;
+- el catálogo y las decisiones;
+- sin horario base;
+- los textos;
+- el CSV, el Excel y los recibos escapados.
+
+Con servidor y navegador:
+
+- el estado real de los pasos;
+- la tabla con «—» y el aviso único de sueldos;
+- los pasos en orden;
+- Capturar sueldos en la semana que se revisa;
+- cerrar aquí mismo sin exigir aceptaciones;
+- «Marcar todos»;
+- decidir una falta y marcar revisado en el detalle;
+- «+ Bono / Descuento»;
+- «Ver el día»;
+- las tres descargas de una misma versión;
+- el borrador tras recargar;
+- 390 px;
+- tipos y escapado de las descargas;
+- un nombre con HTML.
+
+Las capturas quedan en `informes/personal-prenomina-tabla/`.
+
+Ajustes en otras suites:
+
+- `fase-personal-prenomina`: los totales ya descuentan las faltas (la semana de prueba tiene 5). La pantalla es la tabla, y el sueldo se cambia con el diálogo de la ficha. Los conceptos especiales son líneas.
+- `fase-personal-ficha`: el reporte de prueba trae su semana, y la prenómina ya no tiene un diálogo de sueldo propio.
+
+No hay migración.

@@ -75,14 +75,22 @@ function enesimoLunes(anio, mes, n) {
   const primero = new Date(Date.UTC(anio, mes - 1, 1)).getUTCDay();
   return new Date(Date.UTC(anio, mes - 1, 1 + ((8 - primero) % 7) + 7 * (n - 1))).toISOString().slice(0, 10);
 }
+/** El nombre del día de descanso obligatorio (LFT art. 74), o null si ese día no lo es. Sin el día de elecciones. */
+export function nombreDescansoObligatorio(iso) {
+  const anio = Number(iso.slice(0, 4));
+  const dias = {
+    [`${anio}-01-01`]: 'Año Nuevo', [enesimoLunes(anio, 2, 1)]: 'Día de la Constitución',
+    [enesimoLunes(anio, 3, 3)]: 'Natalicio de Benito Juárez', [`${anio}-05-01`]: 'Día del Trabajo',
+    [`${anio}-09-16`]: 'Día de la Independencia', [enesimoLunes(anio, 11, 3)]: 'Día de la Revolución',
+    [`${anio}-12-25`]: 'Navidad',
+  };
+  // El 1 de octubre de cada seis años, con la transmisión del Poder Ejecutivo.
+  if (anio >= 2024 && (anio - 2024) % 6 === 0) dias[`${anio}-10-01`] = 'Transmisión del Poder Ejecutivo';
+  return dias[iso] || null;
+}
 /** ¿Día de descanso obligatorio (LFT art. 74)? Sin el día de elecciones. */
 export function descansoObligatorio(iso) {
-  const anio = Number(iso.slice(0, 4));
-  const dias = [`${anio}-01-01`, `${anio}-05-01`, `${anio}-09-16`, `${anio}-12-25`,
-    enesimoLunes(anio, 2, 1), enesimoLunes(anio, 3, 3), enesimoLunes(anio, 11, 3)];
-  // El 1 de octubre de cada seis años, con la transmisión del Poder Ejecutivo.
-  if (anio >= 2024 && (anio - 2024) % 6 === 0) dias.push(`${anio}-10-01`);
-  return dias.includes(iso);
+  return nombreDescansoObligatorio(iso) !== null;
 }
 
 /** La jornada que regía en esa fecha y su horario de ese día (null = descanso). */

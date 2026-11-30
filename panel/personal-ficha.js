@@ -423,14 +423,16 @@ function pintarTarifaSu() {
   $('su-auto-detalle').textContent = t.tipo === 'automatica' ? `${t.detalle}. Cambia sola si cambias su sueldo o su horario.` : t.tipo === 'sin_horario' ? 'Sin horario base no se puede calcular: captúralo o usa otra tarifa.' : 'Escribe el sueldo para ver la tarifa.';
   $('su-hora').classList.toggle('oculto', !$('su-otra').checked);
 }
-async function cambiarSueldo(e) {
+async function cambiarSueldo(e, op) {
   cerrarMenu(false);
+  // Fase 6: la prenómina lo abre en la semana que se revisa ({ desde: lunes }).
+  const desde = typeof op?.desde === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(op.desde) ? op.desde : lunesDe(hoyLocal());
   const mio = ++turnoSu;
   SU = null;
   $('su-titulo').textContent = `Sueldo de ${e.nombre}`;
   $('su-actual').textContent = 'Cargando…';
   for (const id of ['su-semanal', 'su-hora', 'su-motivo']) $(id).value = '';
-  $('su-desde').value = lunesDe(hoyLocal()); textoDesde('su-desde', 'su-desde-texto');
+  $('su-desde').value = desde; textoDesde('su-desde', 'su-desde-texto');
   $('su-auto').checked = true; $('su-error').textContent = ''; $('su-guardar').disabled = true;
   $('su-auto-texto').textContent = 'Calculada automáticamente'; $('su-auto-detalle').textContent = ''; $('su-hora').classList.add('oculto');
   $('dlg-sueldo').showModal();
@@ -442,7 +444,7 @@ async function cambiarSueldo(e) {
     if (sesionCaida(r)) { $('dlg-sueldo').close(); return manejarError(r); }
     $('su-actual').textContent = ''; $('su-error').textContent = textoDeError(r, 'consultar el sueldo'); return;
   }
-  const { actual } = sueldoVigente(s.datos.historial, lunesDe(hoyLocal()));
+  const { actual } = sueldoVigente(s.datos.historial, desde);
   SU = { e, base: s.datos.base, actual, horario: j.datos.vigente || null, clave: null, firma: null };
   $('su-actual').textContent = actual ? `Ahora: ${pesos(actual.semanal_centavos)} por semana, desde el lunes ${fechaCorta(actual.semana_desde)}.` : 'Todavía no tiene sueldo capturado.';
   if (actual) $('su-semanal').value = decimal(actual.semanal_centavos);
@@ -506,11 +508,13 @@ function cuentaSs() {
   const sin = FILAS.filter((f) => !f.cargado || (!f.actual && leerImporte(f.input.value).vacio)).length;
   $('ss-cuenta').textContent = sin ? `Falta el sueldo de ${sin} de ${FILAS.length} ${FILAS.length === 1 ? 'empleado' : 'empleados'}.` : `Los ${FILAS.length} empleados tienen sueldo.`;
 }
-async function capturarSueldos() {
+// Fase 6: la prenómina la abre para SU semana ({ desde: lunes }); sin eso, desde esta semana.
+async function capturarSueldos(op) {
+  const desde = typeof op?.desde === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(op.desde) ? op.desde : lunesDe(hoyLocal());
   const activos = EMPLEADOS.filter((e) => e.estatus === 'activo').sort((a, b) => a.numero_empleado - b.numero_empleado);
   if (!activos.length) { aviso('Da de alta un empleado primero.'); return; }
   const mio = ++turnoSs;
-  $('ss-desde').value = lunesDe(hoyLocal()); textoDesde('ss-desde', 'ss-desde-texto');
+  $('ss-desde').value = desde; textoDesde('ss-desde', 'ss-desde-texto');
   $('ss-motivo').value = 'Captura de sueldos semanales';
   $('ss-error').textContent = ''; $('ss-guardar').disabled = true;
   const tbody = $('ss-filas'); tbody.replaceChildren();
@@ -536,7 +540,7 @@ async function capturarSueldos() {
     f.input.placeholder = 'Ej. 2,500.00';
     if (!r.ok) { f.nota.textContent = textoDeError(r, 'consultar su sueldo'); f.tr.classList.add('ss-mal'); return; }
     f.cargado = true; f.base = r.datos.base;
-    f.actual = sueldoVigente(r.datos.historial, lunesDe(hoyLocal())).actual;
+    f.actual = sueldoVigente(r.datos.historial, desde).actual;
     f.input.disabled = false;
     if (f.actual) f.input.value = decimal(f.actual.semanal_centavos); else f.tr.classList.add('ss-falta');
   });

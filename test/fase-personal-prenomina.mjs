@@ -52,12 +52,15 @@ try{
   const a=await api(H+'/ajustes-dia',{empleado_id:ana.id,fecha:W,tipo:'extra',minutos:180,base:null,motivo:'Tres horas autorizadas'});assert.equal(a.status,201,a.texto);
   const h=(await api(H+'/horas?semana='+W)).datos;
   const r=await api(H+'/cierres',{clave:randomUUID(),semana:W,base:h.cierre.base,huella:h.cierre.huella,accion:'cerrada',motivo:'Semana revisada',aceptar_sin_respuesta:true});assert.equal(r.status,200,r.texto);
-  const v=(await vista()).datos,e=v.empleados[0];assert.equal(v.cierre_estado,'cerrada');assert.equal(e.extras_dobles_centavos,30000);assert.equal(e.total_centavos,280000);assert(e.alertas.some(x=>x.includes('faltas')));assert(e.alertas.some(x=>x.includes('no ha aceptado')));
+  const v=(await vista()).datos,e=v.empleados[0];assert.equal(v.cierre_estado,'cerrada');assert.equal(e.extras_dobles_centavos,30000);
+  // Fase 6: solo checó el lunes; de martes a sábado son 5 faltas de $416.67 ($2,500 ÷ 6 días).
+  assert.equal(e.faltas,5);assert.equal(e.faltas_centavos,208335);assert.equal(e.total_centavos,71665);assert(e.lineas.some(l=>l.texto==='Falta: martes 3 — no checó'));
+  assert.equal(e.alertas,undefined);assert.deepEqual(v.aceptacion,{confirmaron:0,total:1});
  });
  await t('6. ajustes necesitan motivo y descuentos autorización expresa',async()=>{
   const a={empleado_id:ana.id,tipo:'descuento',importe:'100',motivo:'Acuerdo documentado'};
   assert.equal((await vista({ajustes:[a]})).datos.codigo,'DESCUENTO_SIN_AUTORIZACION');assert.equal((await vista({ajustes:[{...a,autorizado:true,motivo:''}]})).datos.codigo,'MOTIVO_INVALIDO');
-  const r=await vista({ajustes:[{...a,autorizado:true},{empleado_id:ana.id,tipo:'bono',importe:'50.25',motivo:'Bono autorizado'}],revisados:[ana.id]});assert.equal(r.datos.total_centavos,275025);assert.equal(r.datos.bloqueos.length,0);
+  const r=await vista({ajustes:[{...a,autorizado:true},{empleado_id:ana.id,tipo:'bono',importe:'50.25',motivo:'Bono autorizado'}],revisados:[ana.id]});assert.equal(r.datos.total_centavos,66690);assert.equal(r.datos.bloqueos.length,0);
  });
  await t('7. preparar requiere revisión individual y una vista previa vigente',async()=>{
   const v=(await vista()).datos,b={clave:randomUUID(),semana:W,base:v.base,huella:v.huella,motivo:'Revisión semanal'};
@@ -70,14 +73,14 @@ try{
   assert.equal((await api(A,{...bodyPreparada,motivo:'Otro motivo'})).datos.codigo,'OPERACION_CAMBIO');
  });
  await t('9. CSV conserva los importes congelados y explica su alcance',async()=>{
-  const r=await api(A+'/'+preparada+'.csv');assert.equal(r.status,200,r.texto);assert.match(r.texto,/2820.01/);assert.match(r.texto,/NO ES RECIBO DE PAGO/);assert.match(r.texto,/Sin ISR, IMSS/);
+  const r=await api(A+'/'+preparada+'.csv');assert.equal(r.status,200,r.texto);assert.match(r.texto,/736\.66/);assert.match(r.texto,/NO ES RECIBO DE PAGO/);assert.match(r.texto,/Sin ISR, IMSS/);
   assert.equal((await api(A+'/999999999.csv')).status,404);
  });
  await t('10. sueldo futuro no altera una preparación anterior; cambio retroactivo la marca',async()=>{
   let r=await api(S,sueldo({base:sueldoId,semana_desde:'2026-11-30',semanal:'3000'}));assert.equal(r.status,201,r.texto);sueldoId=r.datos.id;
   assert.equal((await vista()).datos.historial[0].estado,'vigente');
   r=await api(S,sueldo({base:sueldoId,semanal:'2600'}));assert.equal(r.status,201,r.texto);sueldoId=r.datos.id;
-  assert.equal((await vista()).datos.historial[0].estado,'requiere_revision');const csv=(await api(A+'/'+preparada+'.csv')).texto;assert.match(csv,/REQUIERE REVISIÓN/);assert.match(csv,/2820.01/);
+  assert.equal((await vista()).datos.historial[0].estado,'requiere_revision');const csv=(await api(A+'/'+preparada+'.csv')).texto;assert.match(csv,/REQUIERE REVISIÓN/);assert.match(csv,/736\.66/);
  });
  await t('11. descuentos superiores al total bloquean; sin tarifa acordada, la de las extras sale del horario base',async()=>{
   assert((await vista({revisados:[ana.id],ajustes:[{empleado_id:ana.id,tipo:'descuento',importe:'9000',motivo:'Prueba',autorizado:true}]})).datos.bloqueos.some(x=>x.includes('superan')));
@@ -96,12 +99,16 @@ try{
   await page.setCookie({name:'xabor_sesion',value:encodeURIComponent(crearTokenSesion({usuarioId:uid,negocioId:nid,rol:'admin'})),url:server.base});
   for(const width of [1280,390]){
    await page.setViewport({width,height:980});await page.goto(server.base+'/personal.html',{waitUntil:'networkidle0'});await page.waitForSelector('#tab-prenomina');await page.click('#tab-prenomina');
-   await page.$eval('#pn-semana',(el,v)=>{el.value=v;},W);await page.click('#pn-cargar');await page.waitForFunction(()=>document.querySelectorAll('.pn-card').length===1&&document.querySelector('#pn-resumen').textContent.includes('2,800'));
+   await page.waitForFunction(()=>!!window.XaborPrenomina&&!!window.XaborFicha);await page.evaluate(w=>window.XaborPrenomina.irASemana(w),W);
+   await page.waitForFunction(()=>document.querySelectorAll('#pn-filas tr').length===1&&document.querySelector('#pn-total').textContent==='$716.65');
    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));assert(await page.$eval('#tab-prenomina',e=>e.getAttribute('aria-selected')==='true'));
    mkdirSync(resolve('informes/personal-prenomina'),{recursive:true});await page.screenshot({path:resolve(`informes/personal-prenomina/prenomina-${width}.png`),fullPage:true});
   }
-  await page.click('.pn-card .acciones button');await page.waitForFunction(()=>!document.querySelector('#pn-sueldo-guardar').disabled);assert(await page.$eval('#pn-sueldo',e=>e.open));
-  await page.$eval('#pn-sueldo-base',e=>{e.value='2700.10';});await page.$eval('#pn-sueldo-motivo',e=>{e.value='Cambio revisado desde la pantalla';});await page.click('#pn-sueldo-guardar');await page.waitForFunction(()=>!document.querySelector('#pn-sueldo').open);assert.equal(errores.length,0,errores.join('\n'));
+  await page.click('#pn-filas .pn-nombre');await page.waitForFunction(()=>document.querySelector('#pn-detalle').open);await page.click('#pn-det-sueldo');
+  await page.waitForFunction(()=>document.querySelector('#dlg-sueldo').open&&!document.querySelector('#su-guardar').disabled);assert.equal(await page.$eval('#su-desde',e=>e.value),W,'el sueldo se cambia desde la semana que se revisa');
+  await page.$eval('#su-semanal',e=>{e.value='2700.10';});await page.$eval('#su-motivo',e=>{e.value='Cambio revisado desde la pantalla';});await page.click('#su-guardar');await page.waitForFunction(()=>!document.querySelector('#dlg-sueldo').open);
+  // $2,700.10 − 5 faltas de $450.02 + $300 de extras (tarifa acordada de $50).
+  await page.waitForFunction(()=>document.querySelector('#pn-total').textContent==='$750.00',{timeout:10000});assert.equal(errores.length,0,errores.join('\n'));
   await page.close();
  });
  await t('14. una corrección o reapertura vuelve obsoleta la preparación',async()=>{
@@ -121,8 +128,12 @@ try{
   const reporte=(await api(H+'/horas?semana='+W)).datos;
   reporte.empleados[0].dias[6].fuera=60;reporte.empleados[0].dias[6].notas=['descanso_trabajado'];reporte.empleados[0].dias[0].ausencia={categoria:'vacaciones'};
   reporte.empleados[0].totales.extra_dobles=1;reporte.empleados[0].totales.extra_triples=1;
-  const r=calcularPrenomina(reporte,[{id:1,empleado_id:ana.id,semanal_centavos:250000,hora_centavos:100}],{revisados:[ana.id]}),e=r.empleados[0];
-  assert.equal(e.extras_dobles_centavos,3);assert.equal(e.extras_triples_centavos,5);assert(e.alertas.some(a=>a.includes('dominical')));assert(e.alertas.some(a=>a.includes('festivo')));assert(e.alertas.some(a=>a.includes('vacacional')));
+  reporte.empleados[0].totales.autorizado=1;reporte.empleados[0].dias[0].falta=true;reporte.empleados[0].dias[0].justificada=true;
+  const bases=new Map([[ana.id,{laborables:6,turno:{}}]]);
+  const r=calcularPrenomina(reporte,[{id:1,empleado_id:ana.id,semanal_centavos:250000,hora_centavos:100}],{revisados:[ana.id],bases}),e=r.empleados[0];
+  // Fase 6: el límite de 9 h a doble de 2026 deja el minuto autorizado a doble; prima y descanso se calculan como líneas, no como alertas.
+  assert.equal(e.extras_dobles_centavos,3);assert.equal(e.extras_triples_centavos,0);assert.equal(e.alertas,undefined);
+  assert(e.lineas.some(l=>l.tipo==='prima_dominical'&&l.centavos===10417));assert(e.lineas.some(l=>l.texto.startsWith('Descanso trabajado')&&l.centavos===83334));assert(e.lineas.some(l=>/prima vacacional/.test(l.detalle||'')));
  });
 }finally{if(browser)await browser.close();if(server)server.detener();await pool.end();}
 console.log(`Prenómina: ${pasadas} pasadas, ${fallidas} fallidas`);if(fallidas)process.exitCode=1;
