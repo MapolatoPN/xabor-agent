@@ -93,7 +93,10 @@ await t('A1. las huellas ?v= de los tres archivos; la pestaña no arma HTML con 
   const llamadas = [...JS.matchAll(/apiFetch\(`\$\{RUTA\}([^`]*)`/g)].map((m) => m[1]);
   assert.deepStrictEqual([...new Set(llamadas)].sort(),
     ['/avisos/${encodeURIComponent(t.id)}/accion', '/avisos/${encodeURIComponent(t.id)}/opinion', '?solo=estado'].sort());
-  assert.strictEqual((JS.match(/method:\s*'POST'/g) || []).length, 2, 'la pestaña escribe en más lugares que la opinión y el botón');
+  // Fase 5: la tercera es la pregunta (solo anota la pregunta), a su propia ruta.
+  assert.strictEqual((JS.match(/method:\s*'POST'/g) || []).length, 3, 'la pestaña escribe en más lugares que la opinión, el botón y la pregunta');
+  assert.match(JS, /const RUTA_PREGUNTAS = '\/api\/admin\/asistente-restaurante\/preguntas';/);
+  assert.strictEqual((JS.match(/apiFetch\(RUTA_PREGUNTAS[,)]/g) || []).length, 2, 'la caja de preguntas llama a más lugares');
 });
 
 // ═══ B. En un navegador real ══════════════════════════════════════════════

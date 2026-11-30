@@ -25,7 +25,8 @@ export const TIEMPO_MAXIMO_MS = 60_000;
 // Redactar con datos ya calculados es una tarea corta: con esfuerzo bajo piensa
 // menos, cuesta menos y es más difícil que la respuesta se corte.
 export const ESFUERZO_IA = 'low';
-export const PROPOSITOS = Object.freeze(['avisos', 'resumen_diario', 'resumen_semanal']);
+// 'pregunta' (Fase 5, migración 172): entender y redactar «Pregúntale al asistente».
+export const PROPOSITOS = Object.freeze(['avisos', 'resumen_diario', 'resumen_semanal', 'pregunta']);
 
 const esUuid = (v) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 const entero = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.round(n) : 0; };
@@ -126,7 +127,7 @@ export async function pedirJson({
     const costoUsd = costoDe(usage);
     if (r?.stop_reason === 'refusal') {
       await registrarGasto(db, { negocioId, proposito, usage, resultado: 'rechazo' });
-      return { ok: false, motivo: 'error', detalle: 'la IA no quiso responder' };
+      return { ok: false, motivo: 'error', detalle: 'la IA no quiso responder', costoUsd };
     }
     const texto = Array.isArray(r?.content) ? r.content.find((b) => b?.type === 'text')?.text : null;
     let datos = null;
@@ -135,7 +136,7 @@ export async function pedirJson({
     }
     if (!datos || typeof datos !== 'object' || Array.isArray(datos)) {
       await registrarGasto(db, { negocioId, proposito, usage, resultado: 'invalida' });
-      return { ok: false, motivo: 'invalida', detalle: r?.stop_reason === 'max_tokens' ? 'respuesta cortada' : 'no es JSON' };
+      return { ok: false, motivo: 'invalida', detalle: r?.stop_reason === 'max_tokens' ? 'respuesta cortada' : 'no es JSON', costoUsd };
     }
     await registrarGasto(db, { negocioId, proposito, usage, resultado: 'ok' });
     return { ok: true, datos, costoUsd };

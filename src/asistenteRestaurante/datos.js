@@ -169,6 +169,52 @@ export async function leerVentasDeResumen(db, { negocio, desde, hasta }) {
 }
 
 /**
+ * Fase 5 («Pregúntale al asistente»): las ventas de UNA sucursal entre dos
+ * fechas locales, con la misma lectura y normalización que las reglas. Con
+ * `conPrimeras`, la primera compra de cada cliente (para «nuevos»); sin
+ * usuarios. `db` debe ser un cliente propio (pool.connect()); la transacción
+ * es de solo lectura y con tiempo máximo.
+ */
+export async function leerVentasParaPregunta(db, { negocio, desde, hasta, conPrimeras = false }) {
+  if (!negocio || !esUuid(negocio.id)) { const e = new Error('negocioId requerido'); e.code = 'TENANT_CONTEXT_REQUIRED'; throw e; }
+  await db.query('BEGIN READ ONLY');
+  try {
+    await db.query(`SET LOCAL statement_timeout = '${MINUTOS_LIMITE}'`);
+    const filas = await leerPedidos(db, negocio.id, desde, hasta, negocio.tz);
+    const primeras = conPrimeras ? await leerPrimeras(db, negocio.id, rangoUtcDeFecha(hasta, negocio.tz).fin.toISOString()) : new Map();
+    await db.query('COMMIT');
+    return filas.map((f) => normalizarVenta(f, { tz: negocio.tz, primeras, usuarios: new Map() }));
+  } catch (e) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw e;
+  }
+}
+
+/**
+ * Fase 5: el reporte de Productos de UNA sucursal para cada rango pedido
+ * ([{ desde, hasta }]), en el mismo orden. Sin el periodo anterior. Mismo
+ * contrato que leerVentasParaPregunta (cliente propio, solo lectura).
+ */
+export async function leerProductosParaPregunta(db, { negocio, rangos, ahora = new Date() }) {
+  if (!negocio || !esUuid(negocio.id)) { const e = new Error('negocioId requerido'); e.code = 'TENANT_CONTEXT_REQUIRED'; throw e; }
+  await db.query('BEGIN READ ONLY');
+  try {
+    await db.query(`SET LOCAL statement_timeout = '${MINUTOS_LIMITE}'`);
+    const enFila = enOrden(db);
+    const suc = [{ id: negocio.id, nombre: negocio.nombre || '', tz: negocio.tz }];
+    const reportes = [];
+    for (const r of rangos) {
+      reportes.push(await obtenerReporteProductos({ negocios: suc, desde: r.desde, hasta: r.hasta, db: enFila, ahora, conAnterior: false }));
+    }
+    await db.query('COMMIT');
+    return reportes;
+  } catch (e) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw e;
+  }
+}
+
+/**
  * Todo lo que necesitan las reglas de UNA sucursal. `db` debe ser un cliente
  * propio (pool.connect()): aquí se abre y se cierra la transacción de solo
  * lectura. `negocio`: { id, nombre, tz }. `hoy`: fecha local de la corrida.

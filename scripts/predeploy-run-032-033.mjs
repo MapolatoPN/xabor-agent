@@ -385,6 +385,11 @@ const SCRIPTS = [
   // amplía los tipos de la bitácora de la 140. Va antes del binario: aplicar
   // o quitar un descuento escribe ahí en la misma transacción.
   '175-restaurante-bitacora-cambios',
+  // 172: asistente del restaurante, Fase 5 (Pregúntale al asistente). El gasto
+  // de la IA acepta 'pregunta' y nace la tabla de preguntas, vacía. Va antes
+  // del binario: la ruta nueva escribe ahí con cada pregunta. Va después de
+  // la 175 porque se publicó después; no dependen una de la otra.
+  '172-asistente-preguntas',
 ];
 
 for (const nombre of CHECKS) {

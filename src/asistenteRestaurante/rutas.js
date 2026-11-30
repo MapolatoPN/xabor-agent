@@ -16,6 +16,9 @@
 // la lista). A los demás, { activo: false } sin tocar las tablas, y el panel
 // no enseña la pestaña. La lista de la campanita responde siempre «apagado»;
 // sus acciones se quedan por si un panel viejo sigue abierto.
+//
+// Fase 5: «Pregúntale al asistente» (preguntas.js), para quien ve la pestaña
+// y solo con la bandera asistente_restaurante_preguntas_v1 de la sucursal.
 import { pool, registrarAuditoriaSecundaria } from '../services/database.js';
 import {
   configuracionAsistente, puedeVer, marcarVistosAsistente, opinarAviso, OPINIONES,
@@ -26,6 +29,7 @@ import {
 import { enviarPrueba, negocioDe, resumenPermitido, MENSAJE_RETIRADO } from './envioResumen.js';
 import { leerPantalla } from './pantalla.js';
 import { registrarAccion } from './acciones.js';
+import { preguntasEncendidas, vistaPreguntas, contestarPregunta } from './preguntas.js';
 
 const ID = /^\d{1,18}$/;
 const APAGADO = Object.freeze({ activo: false, sinVer: 0, avisos: [] });
@@ -200,6 +204,47 @@ export function registrarRutasAsistenteRestaurante(app, { requireAdminSeguro, re
       if (status) return res.status(status).json({ error: e.message });
       console.error('[Asistente] botón de la tarjeta:', e.message);
       res.status(500).json({ error: 'No se pudo anotar el botón.' });
+    }
+  });
+
+  // ─── Fase 5: «Pregúntale al asistente» ─────────────────────────────────
+  // Quien ve la pestaña y solo con la bandera de la sucursal. La sucursal es
+  // SIEMPRE la de la sesión: ni el cuerpo ni la pregunta la pueden cambiar.
+  const basePreguntas = '/api/admin/asistente-restaurante/preguntas';
+  const conPreguntas = async (req) => (await permitido(req)) && preguntasEncendidas(db, req.negocioId);
+  const CODIGOS_PREGUNTA = Object.freeze({ ENTRADA_INVALIDA: 400, SUGERIDA_INVALIDA: 400, SIN_IA: 409, OCUPADO: 409, LIMITE: 429 });
+
+  app.get(basePreguntas, ...guardias, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      if (!(await conPreguntas(req))) return res.json({ activo: false });
+      const v = await vistaPreguntas(db, { negocioId: req.negocioId });
+      res.json(v ? { activo: true, ...v } : { activo: false });
+    } catch (e) {
+      console.error('[Asistente] sugeridas:', e.message);
+      res.status(503).json({ error: 'No se pudieron leer las preguntas sugeridas.' });
+    }
+  });
+
+  app.post(basePreguntas, ...guardias, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const { pregunta, sugerida } = req.body || {};
+    const hayPregunta = pregunta !== undefined && pregunta !== null;
+    const haySugerida = sugerida !== undefined && sugerida !== null;
+    if (hayPregunta === haySugerida || (hayPregunta && typeof pregunta !== 'string') || (haySugerida && typeof sugerida !== 'string')) {
+      return res.status(400).json({ error: 'Pregunta inválida.' });
+    }
+    try {
+      if (!(await conPreguntas(req))) return res.status(403).json({ error: 'Sin acceso a las preguntas del asistente.' });
+      res.json(await contestarPregunta(db, {
+        negocioId: req.negocioId, usuarioId: req.usuarioId || null,
+        ...(hayPregunta ? { pregunta } : { sugerida }),
+      }));
+    } catch (e) {
+      const status = CODIGOS_PREGUNTA[e.code];
+      if (status) return res.status(status).json({ error: e.message, codigo: e.code });
+      console.error('[Asistente] pregunta:', e.message);
+      res.status(500).json({ error: 'No se pudo contestar la pregunta. Inténtalo de nuevo en un momento.' });
     }
   });
 }
