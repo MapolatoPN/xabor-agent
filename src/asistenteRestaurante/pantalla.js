@@ -29,6 +29,7 @@ import { leerVentasDeResumen } from './datos.js';
 import { calcularResumen, diaDeLaSemana } from './resumen.js';
 import { negocioDe, horaHM } from './envioResumen.js';
 import { gastoDelMes } from './ia.js';
+import { preguntasEncendidas } from './preguntas.js';
 import { fechaOperativaDe } from '../services/cortesCaja.js';
 import { accionDe, accionesEncendidas } from './acciones.js';
 import { TIPOS_DECISION, reglasV2Encendidas } from './recomendaciones.js';
@@ -421,6 +422,13 @@ export async function leerPantalla(db, { negocioId, usuarioId, ahora = new Date(
   let gastoMesUsd = null;
   try { gastoMesUsd = Math.round((await gastoDelMes(db, negocioId, negocio.tz, ahora)) * 100) / 100; } catch { gastoMesUsd = null; }
 
+  // Fase 5: la caja de preguntas, solo con su bandera (el panel pide después
+  // las sugeridas). Si la bandera no se pudo leer, sin caja.
+  let preguntas = false;
+  try { preguntas = await preguntasEncendidas(db, negocioId); } catch (e) {
+    console.error(`[Asistente] bandera de preguntas de ${negocioId}:`, e.message);
+  }
+
   return {
     activo: true,
     sucursal: negocio.nombre,
@@ -435,6 +443,7 @@ export async function leerPantalla(db, { negocioId, usuarioId, ahora = new Date(
     // Mejora 4 (solo con su bandera): la nota del orden según las tarjetas
     // que salieron, y la lista de lo revisado (null en una corrida de antes).
     ...(verRevisado ? { notaOrden: notaDeOrden({ tarjetas, v2 }), revisado } : {}),
+    ...(preguntas ? { preguntas: true } : {}),
     tarjetas,
     ia: {
       encendida: ajustes.ia, topeUsd: ajustes.topeUsd, gastoMesUsd,

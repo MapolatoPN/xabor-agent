@@ -21,6 +21,12 @@
 // su porqué, lo que salió sin novedad y lo que no pudo revisar. La nota del
 // orden la calcula el servidor con las tarjetas que de verdad salieron.
 //
+// Fase 5 (30-nov-2026): con su bandera, debajo de las tarjetas, la caja
+// «Pregúntale al asistente»: un campo y 3 o 4 preguntas sugeridas. La IA solo
+// elige una consulta de una lista cerrada; los números los cuenta Xabor con
+// las ventas de esta sucursal (src/asistenteRestaurante/preguntas.js). Sin IA
+// o con la IA en su tope, solo funcionan las sugeridas.
+//
 // Los datos los arma el servidor (src/asistenteRestaurante/pantalla.js) y
 // solo para quien puede verlos: administrador de la sucursal, con el asistente
 // encendido, «Mostrar en Reportes» y en la lista de quién lo ve. Si no,
@@ -30,8 +36,11 @@
   'use strict';
 
   const RUTA = '/api/admin/asistente-restaurante/pantalla';
+  const RUTA_PREGUNTAS = '/api/admin/asistente-restaurante/preguntas';
   const MINUTOS_ESTADO = 10;       // cada cuánto se vuelve a preguntar si se ve la pestaña
   const MINUTOS_REFRESCO = 5;      // «Cómo va el día» se actualiza solo mientras se ve
+  const MINUTOS_SUGERIDAS = 30;    // las preguntas sugeridas cambian poco en el día
+  const LARGO_PREGUNTA = 200;      // el mismo tope que el servidor
   const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
   const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -58,6 +67,9 @@
     cont: null, datos: null, cargando: false, error: '', temporizador: null,
     abiertos: new Set(), quitados: new Set(), errores: new Map(),
     revisadoAbierto: false, // Mejora 4: la lista «qué revisé» nace cerrada
+    // Fase 5: «Pregúntale al asistente». `vista` es lo que manda el servidor
+    // al abrir (sugeridas y si se puede escribir); `respuesta`, la última.
+    preg: { vista: null, en: 0, apagada: false, fallo: '', pidiendo: null, preguntando: false, pendiente: '', respuesta: null, error: '', borrador: '', abierto: false },
   };
 
   // Quien entra directo a #reportes/asistente llega antes de saber si puede
@@ -237,11 +249,40 @@
 .asp-por { color:#6B7280; }
 .asp-nada { margin:0; font-size:0.82rem; color:#6B7280; }
 .asp-pie-lista { grid-column:1 / -1; margin:0; font-size:0.75rem; line-height:1.5; color:#6B7280; border-top:1px solid #F1F3F5; padding-top:12px; }
+.asp-oculto { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+.asp-preg { padding:16px 18px; display:flex; flex-direction:column; gap:12px; }
+.asp-preg-cab { display:flex; align-items:center; gap:12px; }
+.asp-preg-cab .asp-icono { background:#FFF4EF; color:#C2410C; }
+.asp-preg-cab > div { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.asp-preg-cab h2 { margin:0; font-size:1.05rem; font-weight:800; }
+.asp-campo { display:flex; gap:8px; margin:0; }
+.asp-campo input { flex:1 1 auto; min-width:0; min-height:44px; box-sizing:border-box; border:1px solid #CED4DA; border-radius:12px; padding:0 14px; font:inherit; font-size:0.9rem; color:#1A1D23; background:#fff; }
+.asp-campo input:focus { outline:2px solid #FDBA74; outline-offset:1px; border-color:#C2410C; }
+.asp-campo input:disabled { background:#F8F9FA; color:#6B7280; }
+.asp-preguntar { flex:none; min-height:44px; border:0; border-radius:12px; background:#C2410C; color:#fff; font:inherit; font-size:0.88rem; font-weight:700; padding:0 18px; cursor:pointer; }
+.asp-preguntar:hover { background:#9A3412; } .asp-preguntar:disabled { opacity:.55; cursor:default; }
+.asp-sug { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.asp-sug > span { font-size:0.75rem; color:#6B7280; }
+.asp-sug button { min-height:44px; box-sizing:border-box; background:#fff; border:1px solid #E9ECEF; border-radius:9999px; padding:0 14px; font:inherit; font-size:0.8rem; color:#374151; cursor:pointer; text-align:left; }
+.asp-sug button:hover { border-color:#FED7C3; background:#FFF4EF; color:#9A3412; } .asp-sug button:disabled { opacity:.55; cursor:default; }
+.asp-pregunto { margin:0; font-size:0.78rem; color:#6B7280; overflow-wrap:anywhere; }
+.asp-respuesta h3:focus { outline:none; }
+.asp-frase { margin:0; font-size:0.88rem; line-height:1.45; color:#374151; overflow-wrap:anywhere; }
+.asp-cifra b.baja { color:#B91C1C; } .asp-cifra b.sube { color:#047857; }
+.asp-calcule { flex:1 1 220px; min-width:0; font-size:0.75rem; color:#6B7280; }
+.asp-numeros small { font-size:0.72rem; color:#6B7280; }
+.asp-hgraf { display:flex; align-items:flex-end; gap:3px; height:78px; }
+.asp-hgraf > div { flex:1 1 0; min-width:0; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; gap:3px; }
+.asp-hgraf i { display:block; width:70%; max-width:18px; border-radius:4px 4px 0 0; background:#D1D5DB; }
+.asp-hgraf i.top { background:var(--color-brand, #FF6B35); }
+.asp-hgraf span { font-size:0.65rem; color:#6B7280; }
+.asp-pensando { padding:16px 18px; font-size:0.85rem; color:#6B7280; }
 @media (max-width: 600px) {
   .asp-dia { padding:16px; gap:18px; } .asp-venta-num { font-size:1.9rem; }
   .asp-tarjeta { padding:14px; } .asp-cifra { align-items:flex-start; text-align:left; }
   .asp-revisado { padding:16px; display:flex; flex-direction:column; gap:18px; }
   .asp-col { display:contents; }
+  .asp-preg { padding:14px; } .asp-preguntar { padding:0 14px; }
 }
 `;
     global.document.head.appendChild(s);
@@ -920,10 +961,233 @@
     return sec;
   }
 
+  // ─── Fase 5: «Pregúntale al asistente» ──────────────────────────────────
+  // Pone al día lo gastado en la IA (el pie de la pestaña) con lo que
+  // devuelve el servidor después de cada pregunta.
+  function ponerIA(d) {
+    if (!d || !d.ia || !E.datos || !E.datos.ia) return;
+    E.datos.ia = { ...E.datos.ia, gastoMesUsd: d.ia.gastoMesUsd, alTope: d.ia.alTope, topeUsd: d.ia.topeUsd };
+  }
+
+  async function cargarPreguntas() {
+    if (E.preg.pidiendo) return E.preg.pidiendo;
+    E.preg.pidiendo = (async () => {
+      try {
+        const r = await apiFetch(RUTA_PREGUNTAS);
+        const d = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((d && d.error) || 'No se pudieron leer las preguntas sugeridas.');
+        if (!d || !d.activo) { E.preg.vista = null; E.preg.apagada = true; } else {
+          E.preg.vista = d; E.preg.en = Date.now(); E.preg.apagada = false;
+          ponerIA(d);
+        }
+        E.preg.fallo = '';
+      } catch (e) {
+        E.preg.fallo = e instanceof TypeError ? 'Sin conexión: no se pudieron leer las preguntas sugeridas.' : (e.message || 'No se pudieron leer las preguntas sugeridas.');
+      } finally {
+        E.preg.pidiendo = null;
+      }
+      pintar();
+    })();
+    return E.preg.pidiendo;
+  }
+
+  // cuerpo: { pregunta } o { sugerida }. `texto` es lo que se enseña mientras piensa.
+  async function preguntar(cuerpo, texto) {
+    if (E.preg.preguntando) return;
+    E.preg.preguntando = true; E.preg.pendiente = texto; E.preg.error = ''; E.preg.abierto = false;
+    pintar();
+    let ok = false;
+    try {
+      const r = await apiFetch(RUTA_PREGUNTAS, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cuerpo),
+      });
+      const d = await r.json().catch(() => null);
+      if (!r.ok) {
+        if (d && d.codigo === 'SUGERIDA_INVALIDA') cargarPreguntas(); // cambió el día: otras sugeridas
+        throw new Error((d && d.error) || (r.status === 403 ? 'No tienes acceso al asistente en esta sucursal.' : 'No se pudo contestar. Intenta de nuevo.'));
+      }
+      E.preg.respuesta = d.respuesta;
+      if (E.preg.vista) E.preg.vista = { ...E.preg.vista, ia: d.ia || E.preg.vista.ia, libre: !!d.libre, limite: d.limite || E.preg.vista.limite };
+      ponerIA(d);
+      if (cuerpo.pregunta !== undefined) E.preg.borrador = '';
+      ok = true;
+    } catch (e) {
+      // Sin red, fetch lanza un TypeError con un texto en inglés.
+      E.preg.error = e instanceof TypeError ? 'Sin conexión con el servidor. Intenta de nuevo.' : (e.message || 'No se pudo contestar. Intenta de nuevo.');
+    } finally {
+      E.preg.preguntando = false; E.preg.pendiente = '';
+    }
+    pintar();
+    if (ok) {
+      const t = $('asp-resp-tit');
+      if (t) { t.focus({ preventScroll: true }); const a = $('asp-respuesta'); if (a && a.scrollIntoView) a.scrollIntoView({ block: 'nearest' }); }
+    }
+  }
+
+  // La gráfica de «¿Qué horas…?»: pedidos promedio por hora; las 3 más
+  // altas van del color de la marca. Los números exactos van en la lista.
+  // (Otro nombre que pintarHoras: dos funciones con el mismo nombre en este
+  // archivo y la última pisa a la de «Cómo va el día».)
+  function pintarGraficaPregunta(g) {
+    if (!Array.isArray(g) || !g.length) return null;
+    const max = Math.max(1, ...g.map((x) => Number(x.valor) || 0));
+    const d = el('div', 'asp-hgraf');
+    d.setAttribute('role', 'img');
+    d.setAttribute('aria-label', `Pedidos por hora, promedio por día: ${g.map((x) => `${x.hora}, ${valor(x.valor, 'decimal')}`).join('; ')}`);
+    for (const x of g) {
+      const c = el('div');
+      const b = el('i', x.top ? 'top' : null);
+      b.style.height = `${Math.max(2, Math.round(((Number(x.valor) || 0) / max) * 60))}px`;
+      c.title = `${x.hora}: ${valor(x.valor, 'decimal')} pedidos`;
+      c.appendChild(b);
+      c.appendChild(el('span', null, String(x.hora || '').replace(/:00$/, '')));
+      d.appendChild(c);
+    }
+    return d;
+  }
+
+  function pintarRespuesta(R) {
+    const fuera = R.resultado === 'no_se_puede' || R.resultado === 'tope' || R.resultado === 'error';
+    const a = el('article', `asp-caja asp-tarjeta asp-respuesta asp-g-${fuera ? 'control' : 'ventas'}`);
+    a.id = 'asp-respuesta';
+    a.setAttribute('aria-labelledby', 'asp-resp-tit');
+    a.appendChild(el('p', 'asp-pregunto', `Preguntaste: «${R.pregunta || ''}»`));
+    const fila = el('div', 'asp-fila');
+    const ic = el('span', 'asp-icono'); ic.appendChild(icono(fuera ? 'control' : 'chispa', 20)); fila.appendChild(ic);
+    const que = el('div', 'asp-que');
+    que.appendChild(el('span', 'asp-etiqueta', fuera ? 'No lo puedo contestar' : R.resultado === 'sin_datos' ? 'Sin ventas' : 'Respuesta'));
+    const h = el('h3', null, R.principal || '');
+    h.id = 'asp-resp-tit'; h.tabIndex = -1;
+    que.appendChild(h);
+    fila.appendChild(que);
+    if (R.cifra && R.cifra.valor) {
+      const c = el('div', 'asp-cifra');
+      c.appendChild(el('b', ['sube', 'baja'].includes(R.cifra.tono) ? R.cifra.tono : null, R.cifra.valor));
+      if (R.cifra.nota) c.appendChild(el('span', null, R.cifra.nota));
+      fila.appendChild(c);
+    }
+    a.appendChild(fila);
+    const g = R.consulta === 'por_hora' ? pintarGraficaPregunta(R.grafica) : null;
+    if (g) a.appendChild(g);
+    if (R.frase) a.appendChild(el('p', 'asp-frase', R.frase));
+    if (R.nota) a.appendChild(el('p', 'asp-nota', R.nota));
+
+    const nums = Array.isArray(R.numeros) ? R.numeros : [];
+    if (R.calcule || nums.length) {
+      const acc = el('div', 'asp-accion');
+      acc.appendChild(el('span', 'asp-calcule', R.calcule || ''));
+      if (nums.length) {
+        const ver = boton('asp-ver', ['Ver los números', icono('abajo', 16)], () => { E.preg.abierto = !E.preg.abierto; pintar(); });
+        ver.setAttribute('aria-expanded', E.preg.abierto ? 'true' : 'false');
+        ver.setAttribute('aria-controls', 'asp-resp-det');
+        acc.appendChild(ver);
+      }
+      a.appendChild(acc);
+    }
+    if (nums.length && E.preg.abierto) {
+      const det = el('div', 'asp-detalle');
+      det.id = 'asp-resp-det';
+      const grid = el('div', 'asp-numeros');
+      for (const n of nums) {
+        const c = el('div');
+        c.appendChild(el('span', null, n.e || ''));
+        c.appendChild(el('b', null, n.v === null || n.v === undefined ? '—' : String(n.v)));
+        if (n.a) c.appendChild(el('small', null, String(n.a)));
+        grid.appendChild(c);
+      }
+      det.appendChild(grid);
+      if (R.conIA) det.appendChild(el('p', 'asp-nota', 'El texto lo redactó la IA; los números son los de Xabor.'));
+      a.appendChild(det);
+    }
+    return a;
+  }
+
+  // La caja y, debajo, la respuesta. Devuelve los nodos a agregar (o []).
+  function pintarPreguntas(D) {
+    const P = E.preg;
+    if (!D.preguntas || P.apagada) return [];
+    const V = P.vista;
+    const caja = el('section', 'asp-caja asp-preg');
+    caja.setAttribute('aria-labelledby', 'asp-preg-tit');
+    const cab = el('div', 'asp-preg-cab');
+    const ic = el('span', 'asp-icono'); ic.appendChild(icono('chispa', 20)); cab.appendChild(ic);
+    const tt = el('div');
+    const h2 = el('h2', null, 'Pregúntale al asistente'); h2.id = 'asp-preg-tit';
+    tt.appendChild(h2);
+    tt.appendChild(el('span', 'asp-nota', `Contesto con las ventas de esta sucursal; hasta ${entero((V && V.limite) || 30)} preguntas al día.`));
+    cab.appendChild(tt);
+    caja.appendChild(cab);
+
+    const libre = !!(V && V.libre);
+    const form = el('form', 'asp-campo');
+    form.setAttribute('role', 'search');
+    const lab = el('label', 'asp-oculto', 'Tu pregunta'); lab.htmlFor = 'asp-preg-campo';
+    const campo = el('input');
+    campo.id = 'asp-preg-campo'; campo.type = 'text'; campo.maxLength = LARGO_PREGUNTA; campo.autocomplete = 'off';
+    campo.placeholder = libre ? 'Escribe tu pregunta, por ejemplo: ¿cuánto vendí ayer?' : 'Usa una de las preguntas sugeridas';
+    campo.value = P.borrador;
+    campo.disabled = !libre || P.preguntando;
+    campo.addEventListener('input', () => { P.borrador = campo.value; });
+    const enviar = el('button', 'asp-preguntar', P.preguntando ? 'Pensando…' : 'Preguntar');
+    enviar.type = 'submit';
+    enviar.disabled = !libre || P.preguntando;
+    form.appendChild(lab); form.appendChild(campo); form.appendChild(enviar);
+    form.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const t = String(campo.value || '').trim();
+      if (!t) { P.error = 'Escribe tu pregunta primero.'; pintar(); return; }
+      preguntar({ pregunta: t }, t);
+    });
+    caja.appendChild(form);
+
+    if (V && Array.isArray(V.sugeridas) && V.sugeridas.length) {
+      const sug = el('div', 'asp-sug');
+      sug.appendChild(el('span', null, 'Prueba con:'));
+      for (const s of V.sugeridas) {
+        const b = boton(null, String(s.texto || ''), () => preguntar({ sugerida: String(s.id) }, String(s.texto || '')));
+        b.dataset.sugerida = String(s.id || '');
+        b.disabled = P.preguntando;
+        sug.appendChild(b);
+      }
+      caja.appendChild(sug);
+    } else if (!V && P.fallo) {
+      const v = el('div', 'asp-sug');
+      v.appendChild(el('span', null, P.fallo));
+      v.appendChild(boton('asp-reintentar', 'Reintentar', () => cargarPreguntas()));
+      caja.appendChild(v);
+    } else if (!V) {
+      caja.appendChild(el('p', 'asp-nota', 'Cargando las preguntas sugeridas…'));
+    }
+    if (V && !libre) {
+      const ia = V.ia || {};
+      // Con la IA encendida, si no se puede escribir es por el tope del mes.
+      const p = el('div', 'asp-tope', ia.encendida
+        ? `Escribir tu propia pregunta usa la IA, y ya no alcanza el tope de este mes (US$${ia.topeUsd}). Las sugeridas siguen funcionando, con el texto de Xabor y sin costo.`
+        : 'Escribir tu propia pregunta necesita «Redactar con IA» (Configuración › Asistente). Las sugeridas funcionan sin ella, sin costo.');
+      p.setAttribute('role', 'status');
+      caja.appendChild(p);
+    }
+    if (P.error) { const p = el('p', 'asp-error', P.error); p.setAttribute('role', 'alert'); caja.appendChild(p); }
+
+    const nodos = [caja];
+    if (P.preguntando) {
+      const w = el('div', 'asp-caja asp-pensando', `Buscando en las ventas: «${P.pendiente}»…`);
+      w.setAttribute('role', 'status'); w.setAttribute('aria-busy', 'true');
+      nodos.push(w);
+    } else if (P.respuesta) {
+      nodos.push(pintarRespuesta(P.respuesta));
+    }
+    return nodos;
+  }
+
   // ─── La pestaña ─────────────────────────────────────────────────────────
   function pintar() {
     const cont = E.cont;
     if (!cont) return;
+    // Fase 5: quien está escribiendo su pregunta no pierde el cursor cuando
+    // la pestaña se vuelve a pintar (el refresco de cada 5 minutos).
+    const activo = global.document.activeElement;
+    const cursor = activo && activo.id === 'asp-preg-campo' ? { ini: activo.selectionStart, fin: activo.selectionEnd } : null;
     cont.replaceChildren();
     const raiz = el('div', 'asp');
     if (E.cargando && !E.datos) { raiz.appendChild(el('div', 'asp-caja asp-vacio', 'Cargando el asistente…')); cont.appendChild(raiz); return; }
@@ -992,6 +1256,8 @@
       for (const t of D.tarjetas) raiz.appendChild(pintarTarjeta(t));
     }
 
+    for (const n of pintarPreguntas(D)) raiz.appendChild(n);
+
     if (D.ia && D.ia.alTope) {
       const p = el('div', 'asp-tope', `La IA llegó a su tope de este mes (US$${D.ia.topeUsd}): los textos son los de Xabor, con los mismos números. Puedes subir el tope en Configuración › Asistente.`);
       p.setAttribute('role', 'status');
@@ -1003,6 +1269,10 @@
     }
     raiz.appendChild(el('p', 'asp-pie', pie.join(' ')));
     cont.appendChild(raiz);
+    if (cursor) {
+      const c = $('asp-preg-campo');
+      if (c && !c.disabled) { c.focus({ preventScroll: true }); try { c.setSelectionRange(cursor.ini, cursor.fin); } catch { /* sin selección */ } }
+    }
   }
 
   async function cargar() {
@@ -1016,6 +1286,12 @@
       E.datos = d;
       E.errores.clear();
       if (!d || !d.activo) { E.estado = false; E.estadoEn = Date.now(); aplicarEstado(false); }
+      // Fase 5: con su bandera, las sugeridas se piden aparte (no frenan la pestaña).
+      if (d && d.activo && d.preguntas) {
+        if (!E.preg.vista || Date.now() - E.preg.en > MINUTOS_SUGERIDAS * 60000) { E.preg.apagada = false; cargarPreguntas(); }
+      } else {
+        E.preg.vista = null; E.preg.respuesta = null; E.preg.apagada = false;
+      }
     } catch (e) {
       E.error = e.message || 'No se pudo leer el asistente.';
       if (E.datos) E.error = '';

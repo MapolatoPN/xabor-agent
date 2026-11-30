@@ -381,6 +381,10 @@ const SCRIPTS = [
   '169-asistente-revisiones',
   '170-personal-calendario',
   '171-personal-prenomina',
+  // 172: asistente del restaurante, Fase 5 (Pregúntale al asistente). El gasto
+  // de la IA acepta 'pregunta' y nace la tabla de preguntas, vacía. Va antes
+  // del binario: la ruta nueva escribe ahí con cada pregunta.
+  '172-asistente-preguntas',
 ];
 
 for (const nombre of CHECKS) {
