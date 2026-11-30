@@ -1055,7 +1055,8 @@ if (PARTES.has('C')) {
     paso = 5;
     await pagina.waitForFunction(() => document.querySelectorAll('#ch-checadas .fila').length > 0, ESPERA);
     assert.strictEqual(await pagina.$eval('#directorio', (el) => el.classList.contains('oculto')), true);
-    assert.match(await textoDe(pagina, '#ch-avisos'), /turno anterior|intentos fallidos/);
+    // Los avisos van en «Para resolver» (Fase 2, 30-nov-2026): en la tarjeta del día de su empleado, o solos.
+    assert.match(await textoDe(pagina, '#ch-revisar'), /turno anterior|intentos fallidos/);
     assert.match(await textoDe(pagina, '#ch-checadas'), /Ana Matriz/);
     assert.match(await textoDe(pagina, '#ch-url'), /\/checador$/);
     assert.ok(await pagina.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'sin scroll horizontal a 390 px');
@@ -1110,12 +1111,20 @@ if (PARTES.has('C')) {
     await pagina.click('#ch-foto');
     paso = 24;
     await pagina.waitForFunction(() => document.getElementById('aviso').innerText.includes('Ya no se pide'), ESPERA);
-    // Atender un aviso.
-    const n0 = await pagina.$$eval('#ch-avisos .fila', (f) => f.length);
+    // Atender un aviso: «Listo» en la tarjeta que lo trae (la del día pide confirmar).
+    const n0 = await pagina.$$eval('#ch-revisar .incidencia', (f) => f.length);
     paso = 25;
-    await pagina.evaluate(() => [...document.querySelectorAll('#ch-avisos .fila button')].find((b) => b.textContent === 'Atendido').click());
+    const conDialogo = await pagina.evaluate(() => {
+      const t = [...document.querySelectorAll('#ch-revisar .incidencia')].find((x) => x.querySelector('[data-aviso]'));
+      [...t.querySelectorAll('.inc-acciones button')].find((b) => b.textContent === 'Listo' || b.textContent === 'Está bien así').click();
+      return !!t.dataset.dia;
+    });
+    if (conDialogo) {
+      await pagina.waitForSelector('#dlg-revisada[open]', ESPERA);
+      await pagina.click('#rv-confirmar');
+    }
     paso = 26;
-    await pagina.waitForFunction((n) => document.querySelectorAll('#ch-avisos .fila').length === n - 1, ESPERA, n0);
+    await pagina.waitForFunction((n) => document.querySelectorAll('#ch-revisar .incidencia').length === n - 1, ESPERA, n0);
     await ctx.close();
     } catch (e) { throw new Error(`paso ${paso}: ${e.message}`); }
   });
@@ -1193,12 +1202,12 @@ if (PARTES.has('C')) {
     await pagina.click('#corr-guardar');
     paso = 15;
     await pagina.waitForFunction((id) => document.querySelector(`#ch-checadas .fila[data-id="${id}"]`)?.classList.contains('anulada'), ESPERA, String(objetivo.id));
-    // Agregar desde el aviso del turno sin cerrar (si sigue pendiente) o con «+ Agregar».
-    const desdeAviso = await pagina.evaluate(() => {
-      const b = [...document.querySelectorAll('#ch-avisos .fila button')].find((x) => x.textContent === 'Agregar salida');
+    // Agregar desde la tarjeta de Beto (su turno sin cerrar), si sigue pendiente, o con «+ Agregar».
+    const desdeAviso = await pagina.evaluate((beto) => {
+      const b = [...document.querySelectorAll(`#ch-revisar .incidencia[data-dia^="${beto}|"] button`)].find((x) => x.textContent === 'Agregar salida');
       if (b) b.click();
       return !!b;
-    });
+    }, BETO.id);
     if (!desdeAviso) await pagina.click('#ch-agregar');
     paso = 16;
     await pagina.waitForSelector('#dlg-corr[open]', ESPERA);

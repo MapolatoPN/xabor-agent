@@ -480,7 +480,7 @@ Antes, la tablet tomaba la foto en el instante del toque. Si la cámara aún no 
 - Al confirmar, la tablet **espera hasta 2.5 s** a que la cámara dé imagen.
 - Si no hay foto, la checada se registra igual y guarda el motivo en `xecador_checadas.foto_motivo` (columna nueva y opcional): `permiso_denegado`, `sin_camara`, `camara_ocupada`, `camara_no_lista`, `error_camara`, `sin_soporte` o `foto_invalida`. El último lo decide el servidor: llegó algo que no era JPEG/WebP válido.
 - Con la cámara rota, la tablet dice **«La cámara no funciona, avisa al encargado»**.
-- «Para revisar» y el detalle del día dicen el motivo («Sin foto: la tablet no tiene permiso de cámara»). Las checadas anteriores a la 174 no lo tienen y dicen solo «Sin foto».
+- El detalle del día dice el motivo («Sin foto: la tablet no tiene permiso de cámara»), y el resumen semanal de «Para resolver» cuenta cuántas hay por motivo (Fase 2). Las checadas anteriores a la 174 no lo tienen y dicen solo «Sin foto».
 - Sin conexión, el motivo viaja con la checada guardada y se escribe al sincronizar.
 
 ### La tablet se actualiza sola
@@ -498,3 +498,45 @@ Antes, la tablet tomaba la foto en el instante del toque. Si la cámara aún no 
   - el motivo en línea y sin conexión, y la restricción de la base;
   - la tablet en un navegador con cámara simulada (negada, que nunca enciende y lenta);
   - «Otra opción», «Configurar tablet», la recarga sola y el motivo en el panel.
+
+## «Para resolver»: una incidencia por persona y día
+
+Fase 2 del rediseño de Personal (30-nov-2026). Antes, «Avisos» y «Para revisar» enseñaban cada cosa por separado: una checada sin foto, un descanso sin cerrar y el turno sin salida del mismo descanso eran tres filas. La pestaña contaba solo los avisos guardados. Ahora hay un solo bloque, «Para resolver».
+
+### Qué se junta
+
+- **Una tarjeta por empleado y día.** Junta sus checadas marcadas (reloj desfasado, PIN no válido…), sus turnos que no cuadran (alertas de secuencia) y sus avisos. El aviso de «turno sin cerrar» cuenta en el día de ese turno, no en el de la entrada nueva.
+- **Sin foto, por semana.** Las checadas cuyo único problema es la foto no hacen tarjeta. Van a un resumen de lunes a domingo con cuántas hay por motivo y de quién.
+- **Avisos generales.** Los que no son de nadie (una tablet en pausa, una checada sin conexión con un PIN que no es de nadie) van en su propia tarjeta.
+- **La pestaña cuenta lo mismo que el bloque:** días + semanas sin foto + avisos generales.
+
+Lo calcula `src/services/incidenciasPersonal.js` (puro) sobre las mismas tres fuentes de antes. `incidenciasService.js` lo sirve en `GET /api/personal/checador/incidencias`. Las rutas viejas (`/revisar`, `/avisos`, `/revisiones`, `/revisiones-secuencia`) siguen.
+
+### Qué se puede hacer con una tarjeta
+
+- **«Sí, corregir»**, solo cuando el arreglo es claro:
+  - «Salir a descanso» fue lo último del turno, el turno se dio por terminado sin salida y el descanso fue 4 h o más después de empezar: se cambia ese descanso por SALIDA a la misma hora. A menos de 4 h se toma por un descanso de verdad y no se adivina, porque pagarle de menos al empleado es peor.
+  - Una checada repetida (doble toque): se anula la segunda.
+
+  Es una corrección normal (`correccionesService.corregir`): queda quién, cuándo y el motivo «Arreglo sugerido (Para resolver): …». La checada original no cambia. El servidor vuelve a calcular el día: si ya no sugiere ese arreglo, responde 409 y no corrige nada (`POST …/incidencias/arreglar`).
+- **«Editar a mano»** abre el día con el editor de siempre. **«Agregar salida»** aparece cuando el turno quedó sin salida y no hay arreglo claro.
+- **«Listo»** («Está bien así» si había un arreglo sugerido) unifica los «Atendido» y «Revisada» de antes. Pide confirmar y acepta una nota. Marca revisado todo lo que ese día tiene AHORA (`POST …/incidencias/listo`): las mismas revisiones de solo inserción (`xecador_revisiones`, `xecador_revisiones_secuencia`) y los avisos atendidos. El resumen sin foto se marca igual por semana (`POST …/incidencias/sin-foto/listo`). Un aviso general se atiende con un toque.
+
+No hay migración: nada se guarda de forma nueva. La exportación no cambia; su columna «Para revisar» sigue igual.
+
+### Cuántas quedan
+
+`node scripts/reporte-incidencias-personal.mjs [--negocio=<uuid>] [--dias=31]` cuenta, por negocio, las filas que enseñaba la pantalla de antes y las tarjetas que quedan ahora, y cuántos días traen un arreglo sugerido.
+
+- Es de **solo lectura**: abre cada conexión con `default_transaction_read_only = on` y se detiene si la base no lo confirma.
+- No imprime nombres de empleados.
+- No «reagrupa» nada en la base: la agrupación se calcula al vuelo.
+
+### Pruebas
+
+`test/fase-personal-incidencias.mjs` (puerto 4788), con datos sintéticos. Cubre:
+
+- la agrupación, la semana sin foto y los arreglos sugeridos, incluido el borde de las 4 h;
+- «Sí, corregir», «Está bien así» y el «Listo» semanal en la base, con autor y nota; las checadas no cambian;
+- las rutas y el reporte de solo lectura (no escribe nada);
+- el panel a 390 px: la pestaña cuenta lo mismo que el servidor; botones de 44 px; sin scroll horizontal.

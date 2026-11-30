@@ -581,7 +581,10 @@ if (PARTES.has('C')) {
   const navegador = await puppeteer.launch({ headless: true, args: ['--no-sandbox'] });
   const ESPERA = { timeout: 15000 };
 
-  await t('C1. a 390 px: «Para revisar» muestra cada alerta con su etiqueta y lo que pasó; «Revisada» con nota la quita; «Ver día» lleva al día', async () => {
+  // Desde la Fase 2 (30-nov-2026) la alerta es una línea de la tarjeta del día
+  // de su empleado («Para resolver»); «Revisada» es «Listo» de esa tarjeta y
+  // «Ver día» es «Editar a mano».
+  await t('C1. a 390 px: «Para resolver» muestra cada alerta con su etiqueta y lo que pasó; «Listo» con nota la quita; «Editar a mano» lleva al día', async () => {
     const ctx = await navegador.createBrowserContext();
     const pagina = await ctx.newPage();
     await pagina.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
@@ -589,8 +592,9 @@ if (PARTES.has('C')) {
     await pagina.goto(servidor.base + '/personal', { waitUntil: 'networkidle0' });
     await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
     await pagina.click('#tab-checador');
-    const fila = `#ch-revisar [data-alerta="reentrada|c:${ABEL_S1}"]`;
-    await pagina.waitForSelector(fila, ESPERA);
+    const linea = `#ch-revisar [data-alerta="reentrada|c:${ABEL_S1}"]`;
+    const fila = `#ch-revisar .incidencia:has([data-alerta="reentrada|c:${ABEL_S1}"])`;
+    await pagina.waitForSelector(linea, ESPERA);
     const texto = await pagina.$eval(fila, (el) => el.textContent);   // la etiqueta va en mayúsculas por CSS
     assert.match(texto, /Abel Regresa/);
     assert.match(texto, /Salió y volvió a entrar/);
@@ -605,19 +609,20 @@ if (PARTES.has('C')) {
     const ancho = await pagina.evaluate(() => document.documentElement.scrollWidth);
     assert.ok(ancho <= 390, `sin scroll horizontal (${ancho})`);
     await pagina.screenshot({ path: join(CAPTURAS, 'xecador-para-revisar-secuencia.png'), fullPage: true });
-    // «Revisada» con nota.
-    await pagina.$$eval(`${fila} button`, (bs) => bs.find((b) => b.textContent === 'Revisada').click());
+    // «Listo» con nota (Abel no tiene más que esa alerta ese día).
+    await pagina.$$eval(`${fila} .inc-acciones button`, (bs) => bs.find((b) => b.textContent === 'Listo').click());
     await pagina.waitForSelector('#dlg-revisada[open]', ESPERA);
-    assert.match(await pagina.$eval('#rv-texto', (el) => el.textContent), /Salió y volvió a entrar/);
+    assert.match(await pagina.$eval('#rv-texto', (el) => el.textContent), /Abel Regresa, .*: 1 cosa queda revisada/);
     await pagina.type('#rv-nota', 'Fue a dejar a su hijo; lo autorizó el gerente');
     await pagina.click('#rv-confirmar');
-    await pagina.waitForFunction((sel) => !document.querySelector(sel), ESPERA, fila);
+    await pagina.waitForFunction((sel) => !document.querySelector(sel), ESPERA, linea);
     assert.strictEqual((await q1(`SELECT nota FROM xecador_revisiones_secuencia WHERE ancla = $1`, [`c:${ABEL_S1}`]))?.nota,
       'Fue a dejar a su hijo; lo autorizó el gerente');
-    // «Ver día» de la de Hugo: el día de la alerta.
+    // «Editar a mano» en la tarjeta de Hugo: el día de la alerta.
     const [hugo] = await alertasDe(HUGO);
     if (hugo) {
-      await pagina.$$eval(`#ch-revisar [data-alerta="${hugo.motivo}|${hugo.ancla}"] button`, (bs) => bs.find((b) => b.textContent === 'Ver día').click());
+      await pagina.$$eval(`#ch-revisar .incidencia:has([data-alerta="${hugo.motivo}|${hugo.ancla}"]) .inc-acciones button`,
+        (bs) => bs.find((b) => b.textContent === 'Editar a mano').click());
       await pagina.waitForFunction((f) => document.getElementById('ch-fecha').value === f, ESPERA, hugo.fecha);
     }
     await ctx.close();

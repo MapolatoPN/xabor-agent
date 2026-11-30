@@ -532,19 +532,21 @@ if (PARTES.has('C')) {
     await ctx.close();
   });
 
-  await t('C12. el panel: «Para revisar» dice por qué no hay foto', async () => {
+  // Desde la Fase 2 (30-nov-2026), las que solo no traen foto van al resumen
+  // de su semana en «Para resolver», con cuántas por motivo.
+  await t('C12. el panel: «Para resolver» dice por qué no hay foto', async () => {
     const ctx = await navegador.createBrowserContext();
     const pagina = await ctx.newPage();
     await pagina.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await pagina.setCookie({ name: 'xabor_sesion', value: COOKIE, url: servidor.base });
     await pagina.goto(servidor.base + '/personal', { waitUntil: 'networkidle0' });
     const etiquetas = await pagina.evaluate(async () => {
-      const r = await fetch('/api/personal/checador/revisar', { credentials: 'same-origin' }).then((x) => x.json());
-      pintarRevisar(r.checadas || [], []);
-      return [...document.querySelectorAll('#ch-revisar .fila')].map((f) => f.innerText);
+      const r = await fetch('/api/personal/checador/incidencias', { credentials: 'same-origin' }).then((x) => x.json());
+      pintarIncidencias(r);
+      return [...document.querySelectorAll('#ch-revisar .incidencia')].map((f) => f.innerText);
     });
     const todo = etiquetas.join('\n');
-    for (const t of ['Sin foto: la tablet no tiene permiso de cámara', 'Sin foto: la cámara no encendió a tiempo', 'Sin foto: la foto llegó dañada']) {
+    for (const t of ['la tablet no tiene permiso de cámara', 'la cámara no encendió a tiempo', 'la foto llegó dañada']) {
       assert.ok(todo.includes(t), `falta «${t}»`);
     }
     await ctx.close();

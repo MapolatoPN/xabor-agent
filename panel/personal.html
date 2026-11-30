@@ -127,6 +127,18 @@
   /* Solo un dato (la red de la tablet): no es una alarma. */
   .etq.gris { background:#F1F3F5; color:#4B5563; }
   .fila .correcciones { flex-basis:100%; display:grid; gap:4px; border-top:1px dashed var(--line); padding-top:6px; margin-top:2px; }
+
+  /* Para resolver (Fase 2): una tarjeta por persona y día. */
+  .fila.incidencia { display:grid; gap:8px; align-items:start; }
+  .inc-cab { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
+  .inc-cab .cuando { min-width:0; color:var(--sub); font-weight:700; }
+  .inc-lineas { list-style:none; margin:0; padding:0; display:grid; gap:6px; }
+  .inc-lineas li { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:center; }
+  .inc-lineas .det { flex:1 1 200px; font-size:14px; }
+  .inc-sugerencia { margin:0; background:#FFF7ED; border:1px solid #FDBA74; border-radius:10px; padding:8px 10px;
+                    font-weight:700; color:#9A3412; overflow-wrap:anywhere; }
+  .inc-acciones { display:flex; flex-wrap:wrap; gap:8px; }
+  .fila.incidencia .inc-acciones .btn { min-height:44px; }
   .fila .correcciones div { font-size:13px; color:var(--sub); overflow-wrap:anywhere; }
   .fila .original { flex-basis:100%; font-size:13px; color:var(--sub); }
   /* Exportar el registro (Parte B6): empleado arriba, las dos fechas lado a lado. */
@@ -271,19 +283,15 @@
   <!-- Checador: avisos, checadas del día, tablets y configuración -->
   <section id="checador" class="oculto">
     <nav class="atajos" aria-label="Ir a una sección del checador">
-      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-revisar-bloque')">Revisar pendientes</button>
+      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-revisar-bloque')">Para resolver</button>
       <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-horas-bloque')">Ver semana</button>
       <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-exportar-bloque')">Descargar reportes</button>
       <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-tablets-bloque')">Configurar tablet</button>
     </nav>
-    <div class="bloque oculto" id="ch-avisos-bloque">
-      <div class="bloque-cab"><h2>Avisos</h2></div>
-      <div class="lista" id="ch-avisos"></div>
-    </div>
     <div class="bloque oculto" id="ch-sin-pin"></div>
     <div class="bloque oculto" id="ch-revisar-bloque">
-      <div class="bloque-cab"><h2>Para revisar</h2></div>
-      <p class="pista-bloque">Abre el día para corregir una checada. Si el registro es correcto, márcalo como revisado con una nota. Las horas pendientes se muestran por separado hasta resolverlas.</p>
+      <div class="bloque-cab"><h2>Para resolver</h2><span class="etq amarilla" id="ch-resolver-cuenta"></span></div>
+      <p class="pista-bloque">Una tarjeta por persona y día. «Sí, corregir» aplica el arreglo que se propone; «Editar a mano» abre el día; «Listo» lo da por bueno. Nada se borra: queda quién lo hizo y cuándo.</p>
       <div class="lista" id="ch-revisar"></div>
     </div>
     <div class="bloque">
@@ -534,14 +542,14 @@
 <!-- Marcar revisada (Parte B3) -->
 <dialog id="dlg-revisada" aria-labelledby="rv-titulo">
   <form id="form-revisada" method="dialog" novalidate>
-    <h2 id="rv-titulo">Marcar como revisada</h2>
+    <h2 id="rv-titulo">Marcar como listo</h2>
     <div class="pista" id="rv-texto"></div>
     <label for="rv-nota">Nota</label>
     <textarea id="rv-nota" maxlength="300" placeholder="Opcional: qué se encontró"></textarea>
     <div class="error" id="rv-error" role="alert"></div>
     <div class="acciones">
       <button class="btn sec" type="button" id="rv-cancelar">Cancelar</button>
-      <button class="btn" type="submit" id="rv-confirmar">Revisada</button>
+      <button class="btn" type="submit" id="rv-confirmar">Listo</button>
     </div>
   </form>
 </dialog>
@@ -660,7 +668,6 @@ const ALERTA_SECUENCIA = {
   turno_largo: 'Turno de más de 12 h', reentrada: 'Salió y volvió a entrar', sin_entrada: 'Sin entrada',
   fin_sin_inicio: 'Fin de descanso sin inicio',
 };
-let REVISANDO = null;   // checada (o alerta de secuencia) que se va a marcar como revisada
 
 function aviso(texto) {
   const el = $('aviso');
@@ -1481,31 +1488,31 @@ function mostrarPestana(cual) {
 // ── Checador: avisos, checadas, tablets y configuración ───────────────────
 const CH = '/api/personal/checador';
 
-// Los avisos pendientes también se cuentan en la pestaña, para que se vean
-// desde Empleados.
+// Lo que hay por resolver también se cuenta en la pestaña, para que se vea
+// desde Empleados. Es el mismo número que «Para resolver» (Fase 2): días,
+// semanas sin foto y avisos generales; antes contaba solo los avisos.
 function pintarCuentaAvisos(n) {
   const etq = $('tab-avisos');
   etq.textContent = n ? String(n) : '';
   etq.classList.toggle('oculto', !n);
 }
 async function actualizarAvisosPestana() {
-  const r = await api(CH + '/avisos');
-  if (r.ok) pintarCuentaAvisos((r.datos.avisos || []).length);
+  const r = await api(CH + '/incidencias');
+  if (r.ok) pintarCuentaAvisos(r.datos.total || 0);
 }
 
 async function cargarChecador() {
   const turno = ++TURNO_CHEC;
   if (!$('ch-fecha').value) $('ch-fecha').value = hoyLocal();
   $('ch-url').textContent = location.origin + '/checador';
-  const [avisos, checadas, tablets, config, revisar] = await Promise.all([
-    api(CH + '/avisos'), api(CH + '/checadas?fecha=' + encodeURIComponent($('ch-fecha').value)),
-    api(CH + '/dispositivos'), api(CH + '/config'), api(CH + '/revisar'),
+  const [incidencias, checadas, tablets, config] = await Promise.all([
+    api(CH + '/incidencias'), api(CH + '/checadas?fecha=' + encodeURIComponent($('ch-fecha').value)),
+    api(CH + '/dispositivos'), api(CH + '/config'),
   ]);
   if (turno !== TURNO_CHEC) return;
-  const mala = [avisos, checadas, tablets, config, revisar].find((r) => !r.ok);
+  const mala = [incidencias, checadas, tablets, config].find((r) => !r.ok);
   if (mala) return manejarError(mala, 'cargar el checador');
-  pintarAvisos(avisos.datos.avisos || []);
-  pintarRevisar(revisar.datos.checadas || [], revisar.datos.secuencia || []);
+  pintarIncidencias(incidencias.datos);
   pintarSinPin();
   pintarChecadas(checadas.datos.checadas || [], checadas.datos.agregadas || []);
   pintarTablets(tablets.datos.dispositivos || []);
@@ -1928,40 +1935,6 @@ function textoAviso(a) {
   return a.tipo;
 }
 
-function pintarAvisos(avisos) {
-  pintarCuentaAvisos(avisos.length);
-  $('ch-avisos-bloque').classList.toggle('oculto', !avisos.length);
-  const cont = $('ch-avisos');
-  cont.replaceChildren();
-  for (const a of avisos) {
-    const fila = document.createElement('div');
-    fila.className = 'fila aviso';
-    fila.dataset.id = String(a.id);
-    fila.dataset.tipo = a.tipo;
-    const cuando = document.createElement('span');
-    cuando.className = 'cuando';
-    cuando.textContent = fechaHoraLocal(a.created_at);
-    const det = document.createElement('span');
-    det.className = 'det';
-    det.textContent = textoAviso(a);
-    fila.append(cuando, det);
-    // Un turno sin cerrar se arregla agregando la salida que faltó.
-    if (a.tipo === 'turno_sin_cerrar' && a.empleado_id) {
-      const d = a.detalle || {};
-      fila.append(boton('Agregar salida', 'btn', () => abrirAgregar({ empleado_id: a.empleado_id, tipo: 'salida',
-        contexto: `#${a.numero_empleado} ${a.empleado}: su última checada fue ${ACCION_CHECADA[d.ultima] || d.ultima || '?'}, ${fechaHoraLocal(d.ultima_hora)}. Escribe a qué hora salió.` })));
-    }
-    fila.append(boton('Atendido', 'btn sec', () => atenderAviso(a.id)));
-    cont.append(fila);
-  }
-}
-
-async function atenderAviso(id) {
-  const r = await api(`${CH}/avisos/${encodeURIComponent(id)}/atender`, { method: 'POST', body: '{}' });
-  if (!r.ok) return manejarError(r, 'marcar el aviso');
-  await cargarChecador();
-}
-
 // Una corrección en palabras: «5 nov 9:10 a. m. · Admin: cambió a Salida 7:30 p. m. · «se le olvidó»».
 function textoCorreccion(r) {
   const que = r.accion === 'modificar' ? `cambió a ${ACCION_CHECADA[r.tipo] || r.tipo}, ${fechaHoraLocal(r.hora)}`
@@ -2085,69 +2058,177 @@ function verDia(fecha) {
   cargarChecador().then(() => $('ch-checadas').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 }
 
-function pintarRevisar(lista, secuencia = []) {
-  $('ch-revisar-bloque').classList.toggle('oculto', !lista.length && !secuencia.length);
-  const cont = $('ch-revisar');
-  cont.replaceChildren();
-  // Primero lo más reciente, mezclando checadas raras y turnos que no cuadran.
-  const filas = [
-    ...lista.map((c) => ({ orden: c.hora_oficial, c })),
-    ...secuencia.map((a) => ({ orden: a.hora, a })),
-  ].sort((x, y) => new Date(y.orden) - new Date(x.orden));
-  for (const { c, a } of filas) {
-    if (a) { cont.append(filaAlerta(a)); continue; }
-    const fila = document.createElement('div');
-    fila.className = 'fila aviso';
-    fila.dataset.id = String(c.id);
-    const cuando = document.createElement('span');
-    cuando.className = 'cuando';
-    cuando.textContent = fechaHoraLocal(c.hora_oficial);
-    const que = document.createElement('span');
-    que.className = 'que';
-    que.textContent = ACCION_CHECADA[c.tipo] || c.tipo;
-    fila.append(cuando, que);
-    if (c.origen === 'sin_conexion') fila.append(etiqueta('Sin conexión', 'azul'));
-    for (const m of c.motivos || []) fila.append(etiqueta(m === 'sin_foto' ? textoSinFoto(c.foto_motivo) : (MOTIVO_REVISION[m] || m), 'amarilla'));
-    const det = document.createElement('span');
-    det.className = 'det';
-    const partes = [`#${c.numero_empleado} ${c.empleado}`, c.sucursal, `tablet «${c.dispositivo}»`];
-    if (c.hora_dispositivo && (c.motivos || []).includes('reloj_desfasado')) partes.push(`el reloj de la tablet marcaba ${fechaHoraLocal(c.hora_dispositivo)}`);
-    for (const m of c.informativos || []) fila.append(etiqueta(MOTIVO_REVISION[m] || m, 'gris'));
-    if (c.ip && (c.informativos || []).includes('ip_distinta')) partes.push(`desde ${c.ip}`);
-    det.textContent = partes.join(' · ');
-    fila.append(det);
-    fila.append(boton('Ver día', 'btn sec', () => verDia(c.fecha)));
-    fila.append(boton('Revisada', 'btn sec', () => abrirRevisada(c)));
-    cont.append(fila);
-  }
-}
+// ── Para resolver (Fase 2, 30-nov-2026): una tarjeta por persona y día ─────
+// Lo calcula el servidor (/incidencias): las checadas raras, los turnos que no
+// cuadran y los avisos de un empleado en un día son UNA tarjeta. Las que solo
+// no traen foto van en un resumen por semana; los avisos que no son de nadie
+// (una tablet en pausa), aparte. Cada tarjeta: «Sí, corregir» si hay un
+// arreglo claro, «Editar a mano» (el día de siempre) y «Listo» / «Está bien
+// así» (queda revisado, con quién, cuándo y una nota). Nada se borra.
+let LISTO = null;   // lo que se va a marcar «Listo»: { dia } | { semana } del diálogo abierto
+const NOMBRE_DIA = (fecha) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(fecha || ''));
+  if (!m) return String(fecha || '');
+  const iso = ((new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay() + 6) % 7);
+  return `${DIAS[iso].toLowerCase()} ${fechaCorta(fecha)}`;
+};
+const conteo = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 
-function filaAlerta(a) {
-  const fila = document.createElement('div');
-  fila.className = 'fila aviso';
-  fila.dataset.alerta = `${a.motivo}|${a.ancla}`;
-  const cuando = document.createElement('span');
-  cuando.className = 'cuando';
-  cuando.textContent = fechaHoraLocal(a.hora);
-  const que = document.createElement('span');
-  que.className = 'que';
-  que.textContent = `#${a.numero_empleado} ${a.empleado}`;
+function lineaIncidencia(datos, etiquetas, texto) {
+  const li = document.createElement('li');
+  for (const [k, v] of Object.entries(datos)) li.dataset[k] = String(v);
+  for (const [t, clase] of etiquetas) li.append(etiqueta(t, clase));
   const det = document.createElement('span');
   det.className = 'det';
-  det.textContent = detalleAlerta(a);
-  fila.append(cuando, que, etiqueta(ALERTA_SECUENCIA[a.motivo] || a.motivo, 'amarilla'), det);
-  fila.append(boton('Ver día', 'btn sec', () => verDia(a.fecha)));
-  fila.append(boton('Revisada', 'btn sec', () => abrirRevisada(a)));
-  return fila;
+  det.textContent = texto;
+  li.append(det);
+  return li;
 }
 
-function abrirRevisada(c) {
-  REVISANDO = c;
-  $('rv-texto').textContent = c.ancla
-    ? `#${c.numero_empleado} ${c.empleado} · ${ALERTA_SECUENCIA[c.motivo] || c.motivo}: ${detalleAlerta(c)} `
-      + 'Si falta o sobra una checada, corrígela desde «Ver día» y la alerta se quita sola. Márcala revisada solo si lo que pasó es real.'
-    : `#${c.numero_empleado} ${c.empleado} · ${ACCION_CHECADA[c.tipo] || c.tipo}, ${fechaHoraLocal(c.hora_oficial)}. `
-      + 'Si la hora o el tipo no son correctos, corrígela desde «Ver día»: marcarla revisada no la cambia.';
+function tarjetaDia(d) {
+  const t = document.createElement('div');
+  t.className = 'fila aviso incidencia';
+  t.dataset.dia = d.clave;
+  const cab = document.createElement('div');
+  cab.className = 'inc-cab';
+  const que = document.createElement('span');
+  que.className = 'que';
+  que.textContent = `#${d.numero_empleado} ${d.empleado}`;
+  const cuando = document.createElement('span');
+  cuando.className = 'cuando';
+  cuando.textContent = NOMBRE_DIA(d.fecha);
+  cab.append(que, cuando);
+  const lineas = document.createElement('ul');
+  lineas.className = 'inc-lineas';
+  for (const a of d.secuencia) {
+    lineas.append(lineaIncidencia({ alerta: `${a.motivo}|${a.ancla}` }, [[ALERTA_SECUENCIA[a.motivo] || a.motivo, 'amarilla']], detalleAlerta(a)));
+  }
+  for (const c of d.checadas) {
+    const etqs = (c.motivos || []).map((m) => [m === 'sin_foto' ? textoSinFoto(c.foto_motivo) : (MOTIVO_REVISION[m] || m), 'amarilla']);
+    for (const m of c.informativos || []) etqs.push([MOTIVO_REVISION[m] || m, 'gris']);
+    if (c.origen === 'sin_conexion') etqs.push(['Sin conexión', 'azul']);
+    const partes = [`${ACCION_CHECADA[c.tipo] || c.tipo} ${fechaHoraLocal(c.hora_oficial)}`, c.sucursal, `tablet «${c.dispositivo}»`];
+    if (c.hora_dispositivo && (c.motivos || []).includes('reloj_desfasado')) partes.push(`el reloj de la tablet marcaba ${fechaHoraLocal(c.hora_dispositivo)}`);
+    if (c.ip && (c.informativos || []).includes('ip_distinta')) partes.push(`desde ${c.ip}`);
+    lineas.append(lineaIncidencia({ id: c.id }, etqs, partes.join(' · ')));
+  }
+  for (const a of d.avisos) lineas.append(lineaIncidencia({ aviso: a.id }, [['Aviso', 'amarilla']], textoAviso(a)));
+  t.append(cab, lineas);
+  const acciones = document.createElement('div');
+  acciones.className = 'inc-acciones';
+  if (d.sugerencia) {
+    const s = document.createElement('p');
+    s.className = 'inc-sugerencia';
+    s.textContent = `¿Lo corrijo? ${d.sugerencia.texto}.`;
+    t.append(s);
+    acciones.append(boton('Sí, corregir', 'btn', (ev) => arreglarIncidencia(d, ev.currentTarget)));
+  }
+  acciones.append(boton('Editar a mano', 'btn sec', () => verDia(d.fecha)));
+  // Un turno que quedó sin salida (y sin arreglo claro): agregar la salida que faltó.
+  const sinSalida = !d.sugerencia && (d.secuencia.some((a) => a.motivo === 'sin_salida') || d.avisos.some((a) => a.tipo === 'turno_sin_cerrar'));
+  if (sinSalida) {
+    const ultima = d.secuencia.find((a) => a.motivo === 'sin_salida')?.eventos.at(-1);
+    acciones.append(boton('Agregar salida', 'btn sec', () => abrirAgregar({ empleado_id: d.empleado_id, tipo: 'salida',
+      contexto: `#${d.numero_empleado} ${d.empleado}: ${ultima ? `lo último que checó fue ${ACCION_CHECADA[ultima.tipo] || ultima.tipo}, ${fechaHoraLocal(ultima.hora)}` : `no registró su salida el ${NOMBRE_DIA(d.fecha)}`}. Escribe a qué hora salió.` })));
+  }
+  acciones.append(boton(d.sugerencia ? 'Está bien así' : 'Listo', 'btn sec', () => abrirListo({ dia: d })));
+  t.append(acciones);
+  return t;
+}
+
+function tarjetaSinFoto(s) {
+  const t = document.createElement('div');
+  t.className = 'fila incidencia';
+  t.dataset.semana = s.semana;
+  const cab = document.createElement('div');
+  cab.className = 'inc-cab';
+  const que = document.createElement('span');
+  que.className = 'que';
+  que.textContent = `Sin foto: ${conteo(s.total, 'checada', 'checadas')}`;
+  const cuando = document.createElement('span');
+  cuando.className = 'cuando';
+  cuando.textContent = `semana del ${NOMBRE_DIA(s.semana)}`;
+  cab.append(que, cuando);
+  const lineas = document.createElement('ul');
+  lineas.className = 'inc-lineas';
+  const motivos = Object.entries(s.por_motivo || {}).sort((a, b) => b[1] - a[1])
+    .map(([m, n]) => `${n} ${m === 'sin_dato' ? 'sin motivo guardado (de antes, o de una tablet sin actualizar)' : MOTIVO_FOTO[m] || m}`);
+  lineas.append(lineaIncidencia({}, [], `Por qué: ${enLista(motivos)}.`));
+  const quienes = Object.entries(s.por_empleado || {}).sort((a, b) => b[1] - a[1]).map(([q, n]) => `${q} (${n})`);
+  lineas.append(lineaIncidencia({}, [], `De quién: ${enLista(quienes)}.`));
+  const acciones = document.createElement('div');
+  acciones.className = 'inc-acciones';
+  acciones.append(boton('Listo', 'btn sec', () => abrirListo({ semana: s })));
+  t.append(cab, lineas, acciones);
+  return t;
+}
+
+function tarjetaGeneral(a) {
+  const t = document.createElement('div');
+  t.className = 'fila aviso incidencia';
+  t.dataset.aviso = String(a.id);
+  t.dataset.tipo = a.tipo;
+  const cab = document.createElement('div');
+  cab.className = 'inc-cab';
+  const cuando = document.createElement('span');
+  cuando.className = 'cuando';
+  cuando.textContent = fechaHoraLocal(a.created_at);
+  cab.append(cuando);
+  const lineas = document.createElement('ul');
+  lineas.className = 'inc-lineas';
+  lineas.append(lineaIncidencia({ aviso: a.id }, [['Aviso', 'amarilla']], textoAviso(a)));
+  const acciones = document.createElement('div');
+  acciones.className = 'inc-acciones';
+  acciones.append(boton('Listo', 'btn sec', (ev) => atenderAviso(a.id, ev.currentTarget)));
+  t.append(cab, lineas, acciones);
+  return t;
+}
+
+function pintarIncidencias(r) {
+  const total = r.total || 0;
+  pintarCuentaAvisos(total);
+  $('ch-revisar-bloque').classList.toggle('oculto', !total);
+  $('ch-resolver-cuenta').textContent = total ? `${conteo(total, 'pendiente', 'pendientes')}` : '';
+  const cont = $('ch-revisar');
+  cont.replaceChildren();
+  for (const a of r.generales || []) cont.append(tarjetaGeneral(a));
+  for (const d of r.dias || []) cont.append(tarjetaDia(d));
+  for (const s of r.sin_foto || []) cont.append(tarjetaSinFoto(s));
+}
+
+async function arreglarIncidencia(d, btn) {
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const r = await api(CH + '/incidencias/arreglar', { method: 'POST',
+      body: JSON.stringify({ empleado_id: d.empleado_id, fecha: d.fecha, tipo: d.sugerencia.tipo }) });
+    if (r.datos?.codigo === 'ARREGLO_YA_NO_APLICA') { aviso('Ese día ya cambió: lo vuelvo a cargar'); return cargarChecador(); }
+    if (!r.ok) return manejarError(r, 'corregir el día');
+    aviso(`Corregido: ${d.empleado}, ${NOMBRE_DIA(d.fecha)}`);
+    await cargarChecador();
+  } finally { btn.disabled = false; }
+}
+
+async function atenderAviso(id, btn) {
+  if (btn?.disabled) return;
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api(`${CH}/avisos/${encodeURIComponent(id)}/atender`, { method: 'POST', body: '{}' });
+    if (!r.ok) return manejarError(r, 'marcar el aviso');
+    await cargarChecador();
+  } finally { if (btn) btn.disabled = false; }
+}
+
+function abrirListo(obj) {
+  LISTO = obj;
+  if (obj.dia) {
+    const d = obj.dia;
+    const cuantas = d.checadas.length + d.secuencia.length + d.avisos.length;
+    $('rv-texto').textContent = `#${d.numero_empleado} ${d.empleado}, ${NOMBRE_DIA(d.fecha)}: ${conteo(cuantas, 'cosa queda revisada tal como está', 'cosas quedan revisadas tal como están')}. `
+      + 'Si falta o sobra una checada, mejor corrígela con «Editar a mano»: el cálculo de horas usa lo corregido.';
+  } else {
+    $('rv-texto').textContent = `${conteo(obj.semana.total, 'checada sin foto queda revisada', 'checadas sin foto quedan revisadas')} (semana del ${NOMBRE_DIA(obj.semana.semana)}). Las checadas no cambian.`;
+  }
   $('rv-nota').value = '';
   $('rv-error').textContent = '';
   $('dlg-revisada').showModal();
@@ -2155,28 +2236,28 @@ function abrirRevisada(c) {
 
 async function confirmarRevisada(ev) {
   ev.preventDefault();
-  if (!REVISANDO) return;
+  if (!LISTO) return;
   const btn = $('rv-confirmar');
   if (btn.disabled) return;
   btn.disabled = true;
   try {
     const nota = $('rv-nota').value.trim() || null;
-    const r = REVISANDO.ancla
-      ? await api(CH + '/revisiones-secuencia', { method: 'POST', body: JSON.stringify({ motivo: REVISANDO.motivo, ancla: REVISANDO.ancla, nota }) })
-      : await api(CH + '/revisiones', { method: 'POST', body: JSON.stringify({ checada_id: REVISANDO.id, nota }) });
-    if (r.datos?.codigo === 'ALERTA_YA_NO_ESTA') {
+    const r = LISTO.dia
+      ? await api(CH + '/incidencias/listo', { method: 'POST', body: JSON.stringify({ empleado_id: LISTO.dia.empleado_id, fecha: LISTO.dia.fecha, nota }) })
+      : await api(CH + '/incidencias/sin-foto/listo', { method: 'POST', body: JSON.stringify({ semana: LISTO.semana.semana, nota }) });
+    if (r.datos?.codigo === 'DIA_SIN_PENDIENTES' || r.datos?.codigo === 'SEMANA_SIN_PENDIENTES') {
       $('dlg-revisada').close();
-      aviso('Esa alerta ya no está: quizá ya se corrigió');
+      aviso('Ya no había nada pendiente ahí: quizá ya se corrigió');
       await cargarChecador();
       return;
     }
-    if (!r.ok && r.datos?.codigo !== 'YA_REVISADA') {
+    if (!r.ok) {
       if (r.status === 401 || (r.datos?.codigo && String(r.datos.codigo).startsWith('modulo_'))) { $('dlg-revisada').close(); return manejarError(r); }
-      $('rv-error').textContent = textoDeError(r, 'marcarla como revisada');
+      $('rv-error').textContent = textoDeError(r, 'marcarlo como listo');
       return;
     }
     $('dlg-revisada').close();
-    aviso('Marcada como revisada');
+    aviso('Listo');
     await cargarChecador();
   } finally {
     btn.disabled = false;
@@ -2466,7 +2547,7 @@ $('aj-cancelar').addEventListener('click', () => $('dlg-ajuste').close());
 $('dlg-ajuste').addEventListener('close', () => { AJUSTE = null; });
 $('form-revisada').addEventListener('submit', confirmarRevisada);
 $('rv-cancelar').addEventListener('click', () => $('dlg-revisada').close());
-$('dlg-revisada').addEventListener('close', () => { REVISANDO = null; });
+$('dlg-revisada').addEventListener('close', () => { LISTO = null; });
 $('form-corr').addEventListener('submit', guardarCorreccion);
 $('corr-cancelar').addEventListener('click', () => $('dlg-corr').close());
 $('dlg-corr').addEventListener('close', () => { CORR = null; });

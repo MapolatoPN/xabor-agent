@@ -7,6 +7,8 @@ on:
       - 'src/services/checador*.js'
       - 'src/services/horas*.js'
       - 'src/services/horarioTablet.js'
+      - 'src/services/incidencias*.js'
+      - 'scripts/reporte-incidencias-personal.mjs'
       - 'src/services/semanaEmpleado.js'
       - 'src/services/periodosLaborales.js'
       - 'panel/personal*'
@@ -90,3 +92,4 @@ jobs:
           node test/fase-personal-calendario.mjs
           node test/fase-personal-prenomina.mjs
           node test/fase-personal-vacaciones-auto.mjs
+          node test/fase-personal-incidencias.mjs

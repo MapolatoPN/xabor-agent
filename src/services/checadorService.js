@@ -886,7 +886,7 @@ export async function listarParaRevisar(negocioId, { dias = 31 } = {}) {
   const n = diasRevisar(dias);
   const { rows } = await pool.query(
     `SELECT c.id, c.tipo, c.hora_oficial, c.hora_dispositivo, c.origen, c.revision, c.foto, c.foto_motivo, host(c.ip) AS ip, c.sincronizada_at,
-            e.numero_empleado, e.nombre AS empleado, s.nombre AS sucursal, d.nombre AS dispositivo,
+            c.empleado_id, e.numero_empleado, e.nombre AS empleado, s.nombre AS sucursal, d.nombre AS dispositivo,
             to_char(c.hora_oficial AT TIME ZONE '${zonaPersonal()}', 'YYYY-MM-DD') AS fecha
        FROM xecador_checadas c
        JOIN xecador_empleados e ON e.id = c.empleado_id AND e.negocio_id = c.negocio_id

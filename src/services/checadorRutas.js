@@ -25,6 +25,7 @@ import * as C from './checadorService.js';
 import { corregir } from './correccionesService.js';
 import { exportarCsv, exportarPdf } from './exportacionService.js';
 import { horasDeSemana, exportarHorasCsv, guardarAjusteDia } from './horasService.js';
+import * as I from './incidenciasService.js';
 
 const PAGINA = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'panel', 'checador.html');
 const sinCache = (res) => res.set('Cache-Control', 'no-store');
@@ -193,6 +194,27 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
       motivo: b.motivo, base: b.base,
     }, { actorId: req.usuarioId });
     res.status(201).json({ ajuste });
+  }));
+
+  // Fase 2 del rediseño (30-nov-2026): «Para resolver», una tarjeta por persona
+  // y día (incidenciasService.js). «Sí, corregir» es una corrección normal y
+  // «Listo» son las revisiones de siempre: nada se borra ni se cambia.
+  app.get(`${P}/incidencias`, ...puertas, manejar(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const dias = req.query.dias === undefined ? 31 : Number(req.query.dias);
+    res.json(await I.listarIncidencias(req.negocioId, { dias }));
+  }));
+  app.post(`${P}/incidencias/arreglar`, ...puertas, manejar(async (req, res) => {
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    res.status(201).json(await I.arreglarDia(req.negocioId, { empleado_id: b.empleado_id, fecha: b.fecha, tipo: b.tipo }, { actorId: req.usuarioId }));
+  }));
+  app.post(`${P}/incidencias/listo`, ...puertas, manejar(async (req, res) => {
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    res.status(201).json(await I.marcarDiaListo(req.negocioId, { empleado_id: b.empleado_id, fecha: b.fecha, nota: b.nota }, { actorId: req.usuarioId }));
+  }));
+  app.post(`${P}/incidencias/sin-foto/listo`, ...puertas, manejar(async (req, res) => {
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    res.status(201).json(await I.marcarSinFotoListo(req.negocioId, { semana: b.semana, nota: b.nota }, { actorId: req.usuarioId }));
   }));
 
   app.get(`${P}/avisos`, ...puertas, manejar(async (req, res) => {

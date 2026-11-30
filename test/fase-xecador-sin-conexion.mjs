@@ -654,19 +654,24 @@ if (PARTES.has('C')) {
     assert.match(texto, /el reloj de la tablet marcaba/);
     assert.match(await textoDe(pagina, '#ch-checadas'), /sin conexión/i);
     if (PARTES.has('B')) {
-      const avisos = await textoDe(pagina, '#ch-avisos');
+      // Desde la Fase 2 (30-nov-2026) los avisos van en «Para resolver»; los que no son de nadie, en su propia tarjeta.
+      const avisos = await textoDe(pagina, '#ch-revisar');
       assert.match(avisos, /con un PIN que no es de nadie en este negocio \(tablet «Solo PIN»/);
       assert.match(avisos, /con un PIN que tienen dos empleados/);
     }
     assert.ok(await pagina.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'sin scroll horizontal a 390 px');
     await pagina.screenshot({ path: join(CAPTURAS, 'xecador-para-revisar.png'), fullPage: true });
-    const n0 = await pagina.$$eval('#ch-revisar .fila', (f) => f.length);
-    const id = await pagina.$eval('#ch-revisar .fila', (f) => f.dataset.id);
-    await pagina.evaluate(() => [...document.querySelectorAll('#ch-revisar .fila')][0].querySelectorAll('button')[1].click());
+    // «Listo» en la primera tarjeta de un día que trae una checada marcada.
+    const n0 = await pagina.$$eval('#ch-revisar .incidencia', (f) => f.length);
+    const id = await pagina.$eval('#ch-revisar .incidencia[data-dia] li[data-id]', (li) => li.dataset.id);
+    await pagina.evaluate(() => {
+      const t = document.querySelector('#ch-revisar .incidencia[data-dia] li[data-id]').closest('.incidencia');
+      [...t.querySelectorAll('.inc-acciones button')].find((b) => b.textContent === 'Listo' || b.textContent === 'Está bien así').click();
+    });
     await pagina.waitForSelector('#dlg-revisada[open]', ESPERA);
     await pagina.type('#rv-nota', 'Revisado en el piloto');
     await pagina.click('#rv-confirmar');
-    await pagina.waitForFunction((n) => document.querySelectorAll('#ch-revisar .fila').length === n - 1, ESPERA, n0);
+    await pagina.waitForFunction((n) => document.querySelectorAll('#ch-revisar .incidencia').length === n - 1, ESPERA, n0);
     assert.deepStrictEqual(await q1(`SELECT nota FROM xecador_revisiones WHERE checada_id = $1`, [id]), { nota: 'Revisado en el piloto' });
     await ctx.close();
   });
