@@ -416,3 +416,42 @@ Las copias históricas cerradas permanecen intactas. Un cambio en el cálculo qu
 ### Despliegue y recuperación
 
 El predeploy ejecuta la 171 después de la 170. Es aditiva e idempotente; no configura sueldos ni prepara nóminas reales. Con historial, la reversa SQL se detiene sin borrarlo; se puede revertir el código conservando estas tablas y el lector del calendario 170. Pruebas en `test/fase-personal-prenomina.mjs`: dinero, permisos, concurrencia, preparación/cierre, cambios de sueldo, CSV, inmutabilidad, vigencias y operación a 390/1280 px. Las imágenes y datos de prueba son sintéticos.
+
+## Vacaciones por aniversario (migración 173)
+
+En **Ausencias → Días de vacaciones → Asignación por aniversario**, el administrador puede pedir que el sistema sume los días de vacaciones de un empleado en cada aniversario. Nace **apagada para cada empleado**: la migración no crea políticas ni abona días a nadie. El número es 173 y no 172 porque la 172 está reservada para otra entrega (`172_asistente_preguntas`).
+
+### Activar, pausar y reactivar
+
+- Para activar hay que confirmar la antigüedad reconocida, el saldo inicial y que se trata de trabajo continuo. El diálogo dice de qué empleado es.
+- El primer año automático debe tener su aniversario pendiente (hoy o después) y al menos un año de servicio. El diálogo sugiere el primer aniversario que todavía no pasa. Los años anteriores se quedan en el saldo manual: el sistema no vuelve a abonarlos.
+- Si ya hay días capturados a mano en el primer año automático o después, la activación se detiene (`SALDO_INICIAL_PENDIENTE`) para no duplicarlos.
+- Un ingreso el 29 de febrero exige elegir el criterio para los años sin ese día (28 de febrero o 1 de marzo).
+- Cada guardado crea una versión nueva de la política (solo inserción). Pausar es guardar una versión apagada; reactivar es guardar otra encendida.
+- Una baja detiene las asignaciones. Después de un reingreso hay que revisar y guardar la política otra vez antes de que vuelva a asignar.
+
+### Qué se suma y cuándo
+
+- Días por año de servicio: 12, 14, 16, 18 y 20 del año 1 al 5; 22 del año 6 al 10; luego 2 más por cada 5 años (LFT art. 76, reforma 2023; [tabla de PROFEDET](https://www.profedet.gob.mx/micrositio/index.php/vacaciones)).
+- Cada asignación es un movimiento más en `xecador_vacaciones_movimientos`, así que el saldo se lee igual que antes. Su origen queda en `xecador_vacaciones_automaticas`.
+- **Traslado:** si la política lo pide, el saldo disponible de años anteriores pasa al año en curso con un cargo y un abono auditados. Los días no caducan. Las vacaciones ya aprobadas conservan su reserva; si se cancelan, esos días se trasladan en la siguiente revisión.
+- Una revisión automática corre un minuto después de arrancar el servidor y luego cada 15 minutos. Respeta el negocio activo, el módulo Personal y la zona horaria de cada negocio. Un candado por empleado evita duplicados entre dos revisiones simultáneas.
+- Con la política activa, agregar días a mano a un año automático pide confirmar que son **adicionales**; quedan marcados así y no cuentan como el saldo manual que detendría una asignación.
+
+### Nada se omite en silencio
+
+El diálogo enseña, en ámbar, cada aniversario ya cumplido que no tiene su asignación automática:
+
+- **Ya tenía días capturados a mano** ese año: no se sumó otra asignación. Hay que revisar que el saldo de ese año esté completo.
+- **Cayó con la asignación en pausa:** si le tocaban días, se capturan a mano. Si ese año ya tiene días a mano, deja de aparecer.
+- **Faltan días por asignar:** se suman en la siguiente revisión, o con «Actualizar saldo automático ahora».
+
+La regla que decide qué se asigna y la que decide qué se enseña es la misma función (`clasificarAniversarios`, en `vacacionesPersonalDatos.js`).
+
+### Publicación y reversa
+
+- El predeploy `predeploy-173-personal-vacaciones-automaticas.mjs` corre después de la 171. Es aditivo e idempotente (se probó dos veces seguidas sobre una base nueva).
+- Pausa general sin desplegar: `XABOR_VACACIONES_AUTOMATICAS=false`. Detiene asignaciones y traslados nuevos; las consultas y los saldos siguen.
+- La API nunca acepta una fecha del cliente. El parámetro `fecha` de `reconciliarVacaciones` es solo para pruebas internas.
+- La reversa SQL (`173_..._down.sql`) se niega si ya hay alguna política o asignación. Con historial, se revierte el código y se conservan las tablas.
+- Pruebas: `test/fase-personal-vacaciones-auto.mjs` (puerto 4798). Cubre tabla de días, 29 de febrero, duplicados, concurrencia, traslados, reservas, pausa, baja y reingreso, inmutabilidad, el ciclo real del trabajo, pendientes visibles y el diálogo a 390 px. Los datos son sintéticos.

@@ -6,7 +6,8 @@ import puppeteer from 'puppeteer';
 import { pool,actualizarModulosNegocioSuperadmin } from '../src/services/database.js';
 import * as P from '../src/services/personalService.js';
 import { reconciliarVacaciones,ejecutarVacacionesAutomaticas } from '../src/services/vacacionesPersonal.js';
-import { diasPorAntiguedad,aniversario } from '../src/services/vacacionesPersonalDatos.js';
+import { diasPorAntiguedad,aniversario,clasificarAniversarios } from '../src/services/vacacionesPersonalDatos.js';
+import { periodosLaborales } from '../src/services/periodosLaborales.js';
 import { crearTokenSesion } from '../src/services/session.js';
 import { arrancarServidor } from './lib-servidor.mjs';
 const db=new URL(process.env.DATABASE_URL||'postgres://x@nadie/no');
@@ -26,7 +27,7 @@ for(const [i,nombre] of ['Ana Torres','Beto García','Carla Ruiz'].entries()){
 }
 const [ana,beto,carla]=empleados,A='/api/personal/vacaciones/automaticas',V='/api/personal/vacaciones';
 const cookie=id=>'xabor_sesion='+encodeURIComponent(crearTokenSesion({usuarioId:id,negocioId:nid,rol:id===staff?'staff':'admin'}));
-let politica,solicitud;
+let politica,solicitud,elena;
 try{
  server=await arrancarServidor({PORT:'4798'},{timeoutMs:30000});
  const api=async(path,body,actor=uid)=>{const r=await fetch(server.base+path,{method:body?'POST':'GET',headers:{Cookie:cookie(actor),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});const texto=await r.text();let datos;try{datos=JSON.parse(texto);}catch{datos=texto;}return {status:r.status,datos,texto};};
@@ -88,7 +89,7 @@ try{
  });
  await t('13. política e historial no se reescriben y la reversa protege lo registrado',async()=>{
   for(const table of ['xecador_vacaciones_politicas','xecador_vacaciones_automaticas'])for(const sql of [`UPDATE ${table} SET empleado_id=empleado_id`,`DELETE FROM ${table}`,`TRUNCATE ${table} CASCADE`])await assert.rejects(pool.query(sql),e=>e.code==='P0001');
-  await assert.rejects(pool.query(readFileSync(new URL('../migrations/172_personal_vacaciones_automaticas_down.sql',import.meta.url),'utf8')),/Hay política/);
+  await assert.rejects(pool.query(readFileSync(new URL('../migrations/173_personal_vacaciones_automaticas_down.sql',import.meta.url),'utf8')),/Hay política/);
  });
  await t('14. el ciclo real del trabajo automático corre sin errores ni servicios externos',async()=>{
   const r=await ejecutarVacacionesAutomaticas();assert.equal(r.errores,0);assert(r.procesados>=2);
@@ -104,6 +105,44 @@ try{
  await t('16. pausar, capturar un año y reactivar no duplica la asignación',async()=>{
   assert.equal((await mover(ana,2029,12)).status,201);const p=(await api(A+'/'+ana.id)).datos.politica;
   const r=await api(A,cuerpo({base:p.id}));assert.equal(r.datos.codigo,'SALDO_INICIAL_PENDIENTE');assert.equal((await api(A+'/'+ana.id)).datos.politica.activa,false);
+ });
+ await t('17. cada aniversario cumplido queda asignado o a la vista como pendiente',async()=>{
+  const per=periodosLaborales({fecha_ingreso:'2024-03-10',estatus:'activo'},[]),b={antiguedad_desde:'2024-03-10',bisiesto:null};
+  const pol=[{...b,id:1,activa:true,desde:'2026-06-01',primer_anio:2027},{...b,id:2,activa:false,desde:'2028-01-15',primer_anio:2027},{...b,id:3,activa:true,desde:'2029-06-01',primer_anio:2030}];
+  const estados=m=>clasificarAniversarios({politicas:pol,periodos:per,asignados:new Set([2027]),manuales:new Set(m),hasta:'2031-01-01'}).map(a=>`${a.anio}:${a.estado}:${a.dias}`);
+  assert.deepEqual(estados([2029]),['2027:asignado:16','2028:pausa:18','2029:capturado:20','2030:por_asignar:22']);
+  assert.equal(estados([2029,2030]).at(-1),'2030:manual:22');
+  assert.deepEqual(clasificarAniversarios({politicas:[{...b,id:9,activa:false,desde:'2026-01-01',primer_anio:2027}],periodos:per,asignados:new Set(),manuales:new Set(),hasta:'2031-01-01'}),[],'una política que nunca se activó no deja pendientes');
+ });
+ await t('18. un aniversario con saldo manual no se suma y queda a la vista',async()=>{
+  elena=await P.crearEmpleado(nid,{numero:4,nombre:'Elena Prueba',fecha_ingreso:'2025-01-01'},{actorId:uid});
+  assert.equal((await mover(elena,2026,10)).status,201);
+  await pool.query(`INSERT INTO xecador_vacaciones_politicas(negocio_id,empleado_id,clave,firma,activa,desde,antiguedad_desde,primer_anio,trasladar,motivo,creado_por)
+   VALUES($1,$2,$3,$4,true,'2025-06-01','2025-01-01',2026,false,'Política previa de prueba',$5)`,[nid,elena.id,randomUUID(),'a'.repeat(64),uid]);
+  assert.equal((await reconciliarVacaciones(nid,elena.id,{fecha:'2026-11-30'})).creados,0);assert.equal((await saldo(elena,2026)).asignados,10);
+  const p=(await api(A+'/'+elena.id)).datos,pend=p.pendientes.find(a=>a.anio===2026);assert.equal(p.nombre,'Elena Prueba');
+  assert.deepEqual(pend&&[pend.estado,pend.dias,pend.fecha],['manual',12,'2026-01-01']);
+ });
+ await t('19. el diálogo dice de quién es, muestra lo pendiente y no lo pisa una respuesta tardía',async()=>{
+  const page=await browser.newPage(),errores=[];page.on('pageerror',e=>errores.push(e.message));
+  await page.setCookie({name:'xabor_sesion',value:encodeURIComponent(crearTokenSesion({usuarioId:uid,negocioId:nid,rol:'admin'})),url:server.base});
+  await page.setViewport({width:390,height:900});await page.goto(server.base+'/personal.html',{waitUntil:'networkidle0'});await page.click('#tab-ausencias');await page.click('#au-vacaciones');await page.waitForSelector('#op-saldo[open]');
+  await page.select('#op-saldo-empleado',elena.id);await page.click('#op-saldo-automaticas');await page.waitForFunction(()=>!document.querySelector('#va-guardar').disabled);
+  assert.equal(await page.$eval('#va-empleado',el=>el.textContent),'Elena Prueba');
+  assert.match(await page.$eval('#va-pendientes .alerta',el=>el.textContent),/no se sumaron 12 días porque 2026 ya tenía días capturados a mano/);
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  await page.screenshot({path:resolve('informes/personal-vacaciones-auto/pendiente-390.png'),fullPage:true});
+  // Escape también vuelve a leer el saldo de atrás.
+  const leido=page.waitForRequest(r=>r.url().includes('/api/personal/vacaciones/saldo?'),{timeout:5000});await page.keyboard.press('Escape');await leido;
+  assert.equal(await page.$eval('#va-dialog',el=>el.open),false);
+  // Una actualización lenta de Elena no cierra el diálogo que ya es de Ana.
+  await page.evaluate(()=>{const original=window.api;window.api=async(ruta,op)=>{if(String(ruta).endsWith('/actualizar'))await new Promise(r=>setTimeout(r,1500));return original(ruta,op);};});
+  await page.click('#op-saldo-automaticas');await page.waitForFunction(()=>!document.querySelector('#va-actualizar').disabled);
+  await page.click('#va-actualizar');await page.keyboard.press('Escape');
+  await page.select('#op-saldo-empleado',ana.id);await page.click('#op-saldo-automaticas');await page.waitForFunction(()=>!document.querySelector('#va-guardar').disabled);
+  await new Promise(r=>setTimeout(r,2500));
+  assert.equal(await page.$eval('#va-dialog',el=>el.open),true,'la respuesta tardía de Elena cerró el diálogo de Ana');
+  assert.equal(await page.$eval('#va-empleado',el=>el.textContent),'Ana Torres');assert.deepEqual(errores,[]);await page.close();
  });
 }finally{if(browser)await browser.close();if(server)server.detener();await pool.end();}
 console.log(`Vacaciones automáticas: ${pasadas} pasadas, ${fallidas} fallidas`);if(fallidas)process.exitCode=1;

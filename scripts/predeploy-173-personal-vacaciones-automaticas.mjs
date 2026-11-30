@@ -5,8 +5,8 @@ const host=new URL(process.env.DATABASE_URL).hostname;
 const db=new pg.Client({connectionString:process.env.DATABASE_URL,ssl:['localhost','127.0.0.1','::1'].includes(host)?false:{rejectUnauthorized:false}});
 try{
  await db.connect();await db.query('BEGIN');await db.query("SET LOCAL lock_timeout='3s'");
- await db.query("SELECT pg_advisory_xact_lock(hashtextextended('personal-vacaciones-172',0))");
- await db.query(await readFile(new URL('../migrations/172_personal_vacaciones_automaticas.sql',import.meta.url),'utf8'));
- await db.query('COMMIT');console.log('[predeploy-172] Asignaciones y traslado de vacaciones listos, sin políticas activadas.');
+ await db.query("SELECT pg_advisory_xact_lock(hashtextextended('personal-vacaciones-173',0))");
+ await db.query(await readFile(new URL('../migrations/173_personal_vacaciones_automaticas.sql',import.meta.url),'utf8'));
+ await db.query('COMMIT');console.log('[predeploy-173] Asignaciones y traslado de vacaciones listos, sin políticas activadas.');
 }catch(e){await db.query('ROLLBACK').catch(()=>{});console.error(e.message);process.exitCode=1;}
 finally{await db.end();}

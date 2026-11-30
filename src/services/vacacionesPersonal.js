@@ -3,12 +3,12 @@ import { pool } from './database.js';
 import { saldoVacaciones } from './ausenciasPersonal.js';
 import { exigirId,exigirFecha,exigirMotivo,exigirBase,fallar,transaccion } from './personalOperacionComun.js';
 import { zonaPersonal,conZonaPersonal } from './contextoPersonal.js';
-import { periodosLaborales,empleadoEnFecha } from './periodosLaborales.js';
-import { politicaVacaciones,proximoAniversario,aniversario,diasPorAntiguedad,automatizacionVacacionesHabilitada } from './vacacionesPersonalDatos.js';
+import { periodosLaborales } from './periodosLaborales.js';
+import { politicaVacaciones,proximoAniversario,aniversario,automatizacionVacacionesHabilitada,clasificarAniversarios,historialAniversarios } from './vacacionesPersonalDatos.js';
 const hoy=()=>new Intl.DateTimeFormat('en-CA',{timeZone:zonaPersonal()}).format(new Date());
 const hash=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 async function empleado(q,nid,eid,bloquear=false){
- const {rows:[e]}=await q.query(`SELECT id,estatus,fecha_ingreso::text,baja_fecha::text FROM xecador_empleados WHERE negocio_id=$1 AND id=$2 ${bloquear?'FOR UPDATE':''}`,[nid,eid]);
+ const {rows:[e]}=await q.query(`SELECT id,nombre,estatus,fecha_ingreso::text,baja_fecha::text FROM xecador_empleados WHERE negocio_id=$1 AND id=$2 ${bloquear?'FOR UPDATE':''}`,[nid,eid]);
  if(!e)fallar('Empleado no encontrado','EMPLEADO_NO_ENCONTRADO',404);return e;
 }
 async function historia(q,nid,eid){return (await q.query(`SELECT id,tipo,cambios,created_at,to_char(created_at AT TIME ZONE $3,'YYYY-MM-DD') AS fecha
@@ -17,7 +17,9 @@ const necesitaRevision=(e,p,h)=>e.estatus!=='activo'?'El empleado está de baja'
 export async function leerPoliticaVacaciones(nid,eid){
  exigirId(nid);exigirId(eid);const e=await empleado(pool,nid,eid),p=await politicaVacaciones(pool,nid,eid),h=await historia(pool,nid,eid);
  const {rows:eventos}=await pool.query(`SELECT tipo,fecha::text,anio_origen,anio_destino,dias,created_at FROM xecador_vacaciones_automaticas WHERE negocio_id=$1 AND empleado_id=$2 ORDER BY id DESC LIMIT 30`,[nid,eid]);
- return {politica:p,fecha_ingreso:e.fecha_ingreso,hoy:hoy(),habilitada:automatizacionVacacionesHabilitada(),proximo:proximoAniversario(p,hoy()),requiere_revision:p?necesitaRevision(e,p,h):null,eventos};
+ const {politicas,asignados,manuales}=await historialAniversarios(pool,nid,eid);
+ const pendientes=clasificarAniversarios({politicas,periodos:periodosLaborales(e,h),asignados,manuales,hasta:hoy()}).filter(a=>!['asignado','capturado'].includes(a.estado));
+ return {politica:p,fecha_ingreso:e.fecha_ingreso,nombre:e.nombre,hoy:hoy(),habilitada:automatizacionVacacionesHabilitada(),proximo:proximoAniversario(p,hoy()),requiere_revision:p?necesitaRevision(e,p,h):null,eventos,pendientes};
 }
 export async function guardarPoliticaVacaciones(nid,b,{actorId}={}){
  exigirId(nid);exigirId(actorId);const eid=exigirId(b?.empleado_id),clave=exigirId(b.clave),base=exigirBase(b.base),antiguedad=exigirFecha(b.antiguedad_desde),motivo=exigirMotivo(b.motivo),primer=Number(b.primer_anio);
@@ -59,22 +61,15 @@ export async function reconciliarVacaciones(nid,eid,{fecha=hoy()}={}){
   if(!disponible)return {creados:0};
   const e=await empleado(q,nid,eid,true),p=await politicaVacaciones(q,nid,eid),h=await historia(q,nid,eid);
   if(!p?.activa||necesitaRevision(e,p,h)||p.desde>fecha)return {creados:0,requiere_revision:p?necesitaRevision(e,p,h):null};
-  const {rows:politicas}=await q.query('SELECT *,desde::text,antiguedad_desde::text FROM xecador_vacaciones_politicas WHERE negocio_id=$1 AND empleado_id=$2 ORDER BY id',[nid,eid]);
+  const {politicas,asignados,manuales}=await historialAniversarios(q,nid,eid);
   const periodos=periodosLaborales(e,h),anioActual=Number(fecha.slice(0,4));let creados=0;
-  for(const politica of politicas){
-   if(!politica.activa)continue;
-   for(let anio=politica.primer_anio;anio<=anioActual;anio++){
-    const dia=aniversario(politica.antiguedad_desde,anio,politica.bisiesto),anos=anio-Number(politica.antiguedad_desde.slice(0,4));
-    if(!dia||dia>fecha||dia<politica.desde||anos<1||!empleadoEnFecha(dia,periodos))continue;
-    if(politicas.filter(x=>x.desde<=dia).at(-1)?.id!==politica.id)continue;
-    const {rows:[hecho]}=await q.query("SELECT id FROM xecador_vacaciones_automaticas WHERE negocio_id=$1 AND empleado_id=$2 AND anio_destino=$3 AND tipo='aniversario'",[nid,eid,anio]);if(hecho)continue;
-    const {rows:[manual]}=await q.query(`SELECT 1 FROM xecador_vacaciones_movimientos m WHERE m.negocio_id=$1 AND m.empleado_id=$2 AND m.anio=$3 AND m.dias>0
-     AND NOT EXISTS(SELECT 1 FROM xecador_vacaciones_automaticas a WHERE a.negocio_id=m.negocio_id AND a.abono=m.clave) LIMIT 1`,[nid,eid,anio]);
-    if(manual)continue; // No sumar una segunda asignación sobre un saldo manual.
-    const dias=diasPorAntiguedad(anos),abono=await movimiento(q,nid,eid,politica,anio,dias,`Asignación automática: aniversario ${anos}, política ${politica.id}`);
-    await q.query(`INSERT INTO xecador_vacaciones_automaticas(negocio_id,empleado_id,politica_id,tipo,fecha,anio_destino,dias,abono)
-     VALUES($1,$2,$3,'aniversario',$4,$5,$6,$7)`,[nid,eid,politica.id,dia,anio,dias,abono]);creados++;
-   }
+  // Un año con días capturados a mano no recibe otra asignación: queda como
+  // pendiente visible («manual») en leerPoliticaVacaciones, no se omite en silencio.
+  for(const a of clasificarAniversarios({politicas,periodos,asignados,manuales,hasta:fecha})){
+   if(a.estado!=='por_asignar')continue;
+   const politica=politicas.find(x=>x.id===a.politica_id),abono=await movimiento(q,nid,eid,politica,a.anio,a.dias,`Asignación automática: aniversario ${a.anos}, política ${politica.id}`);
+   await q.query(`INSERT INTO xecador_vacaciones_automaticas(negocio_id,empleado_id,politica_id,tipo,fecha,anio_destino,dias,abono)
+    VALUES($1,$2,$3,'aniversario',$4,$5,$6,$7)`,[nid,eid,politica.id,a.fecha,a.anio,a.dias,abono]);creados++;
   }
   if(p.trasladar&&anioActual>=p.primer_anio){
    const {rows:anios}=await q.query('SELECT DISTINCT anio FROM xecador_vacaciones_movimientos WHERE negocio_id=$1 AND empleado_id=$2 AND anio<$3 ORDER BY anio',[nid,eid,anioActual]);
