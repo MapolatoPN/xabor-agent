@@ -146,7 +146,13 @@ button:disabled { background: var(--color-border-strong); color: var(--color-tex
     <div id="error"></div>
     <button id="btn-login" onclick="login()">Entrar</button>
     <button class="enlace-olvide" id="btn-olvide" onclick="mostrarOlvide()">¿Olvidaste tu contraseña?</button>
+    <!-- Solo en un aparato dado de alta (177): regresa a «¿Quién eres?». -->
+    <button class="enlace-olvide hidden" id="btn-con-pin" type="button">Entrar con PIN</button>
   </div>
+
+  <!-- «¿Quién eres?»: nombre + PIN. Lo pinta entrar-con-pin.js solo si este
+       navegador es un aparato dado de alta y no hay sesión (177). -->
+  <div id="paso-pin" class="hidden"></div>
 
   <!-- Paso alterno: pedir el enlace de recuperación. La respuesta es la
        misma exista o no la cuenta — esta pantalla nunca confirma si un
@@ -360,5 +366,8 @@ document.getElementById('password').addEventListener('keydown', e => { if (e.key
 document.getElementById('email').addEventListener('keydown', e => { if (e.key === 'Enter') login(); });
 document.getElementById('email-olvide').addEventListener('keydown', e => { if (e.key === 'Enter') pedirEnlace(); });
 </script>
+<!-- Entrar con PIN en un aparato dado de alta (177). Huella = sha256 del
+     archivo; fase-entrar-con-pin la exige. -->
+<script src="/entrar-con-pin.js?v=d89ae684"></script>
 </body>
 </html>

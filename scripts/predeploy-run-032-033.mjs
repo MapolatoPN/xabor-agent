@@ -399,6 +399,9 @@ const SCRIPTS = [
   // antes). Va antes del binario: la pantalla de Usuarios las escribe. Va
   // después de la 173 porque se publicó después; no dependen una de la otra.
   '176-permisos-por-persona',
+  // 177 (30-nov-2026): aparatos dados de alta para entrar con PIN (Fase 2 de
+  // usuarios). Aditiva: una tabla nueva, nace vacía. No depende de la 176.
+  '177-aparatos-pin',
 ];
 
 for (const nombre of CHECKS) {

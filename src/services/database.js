@@ -5866,6 +5866,7 @@ export async function obtenerUsuariosDeNegocio(negocioId) {
   try {
     const { rows } = await pool.query(
       `SELECT u.id, u.nombre, u.email, un.rol, un.activo, u.created_at,
+              (u.pin_hash IS NOT NULL) AS tiene_pin,
               to_jsonb(un)->>'perfil' AS perfil,
               to_jsonb(un)->'permisos_agregados' AS permisos_agregados,
               to_jsonb(un)->'permisos_quitados' AS permisos_quitados
