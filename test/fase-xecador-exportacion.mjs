@@ -302,7 +302,7 @@ if (PARTES.has('A')) {
       evR('salida', '2026-11-03T23:00:00Z')])[0][6], '', 'lo ya revisado no se repite');
     const rep = repR([evR('entrada', '2026-11-03T15:00:00Z'), evR('salida', '2026-11-03T23:00:00Z')], { nombre: '=HYPERLINK("x")' });
     const texto = F.csvResumen(rep);
-    assert.strictEqual(texto.split('\r\n')[0], 'Fecha,Día,Núm.,Empleado,Entrada,Descanso,Salida,Horas trabajadas,Observaciones');
+    assert.strictEqual(texto.split('\r\n')[0], 'Fecha,Día,Núm.,Empleado,Entrada,Descanso,Salida,Tiempo efectivo (sin descansos),Observaciones');
     assert.deepStrictEqual(leerCsv(texto)[1], ['03/11/2026', 'martes', '7', `'=HYPERLINK("x")`, '09:00', '', '17:00', '8:00', '']);
     assert.ok(texto.endsWith('\r\n') && !texto.startsWith('\ufeff'));
     assert.strictEqual(F.nombreArchivo(rep, 'csv', { resumen: true }), 'resumen-jornada_2026-11-02_2026-11-08_empleado-7.csv');
@@ -431,7 +431,7 @@ if (PARTES.has('B')) {
     assert.strictEqual(sr['Registrado el'], '2026-10-31 10:00:00', 'llegó al servidor al sincronizar');
     assert.strictEqual(de(`CH-${ANA_E3}`)['Fuera de orden'], 'Sí', 'dos entradas seguidas');
     assert.strictEqual(de(`CH-${ANA_E1}`)['Fuera de orden'], 'No');
-    assert.ok(csvAna.filter((f) => f.Registro !== 'Corrección').every((f) => f['Aceptación de la semana'] === 'No solicitada'),
+    assert.ok(csvAna.filter((f) => f.Registro !== 'Corrección').every((f) => f['Aceptación de la semana'] === 'Sin respuesta'),
       'sin aceptación semanal todavía (Parte B5): nunca «Aceptada»');
   });
 
@@ -483,7 +483,7 @@ if (PARTES.has('B')) {
     const texto = await textoPdf(r.buf);
     for (const esperado of ['Registro de jornada', 'Tacos Exporta', '#1 Ana Exporta', 'Cocina', 'Ingreso: jue 15 ene 2026',
       'Periodo: del lun 26 oct 2026 al mié 4 nov 2026', 'Generado:', 'por Admin N', F.VERSION, 'Desde jue 1 oct 2026 · Diurna',
-      'Semana del lun 26 oct 2026 al dom 1 nov 2026 · Aceptación del empleado: No solicitada',
+      'Semana del lun 26 oct 2026 al dom 1 nov 2026 · Aceptación del empleado: Sin respuesta',
       'Semana del lun 2 nov 2026 al dom 8 nov 2026', 'ANULADA', 'Checó por error, no le tocaba', 'Corregida',
       'Original de la tablet: Salida 2026-10-27 17:00:00', 'Salió más tarde, lo confirmó el gerente', `CO-${COR_S1.id}`,
       'Registrada sin conexión', 'Reloj de la tablet: 2026-10-31 08:10:00', 'Para revisar: Reloj de la tablet desfasado, Sin foto',
@@ -581,7 +581,7 @@ if (PARTES.has('B')) {
     assert.strictEqual(r.h.get('content-disposition'), 'attachment; filename="resumen-jornada_2026-10-26_2026-11-04_empleado-1.csv"');
     assert.match(r.h.get('content-type'), /^text\/csv; charset=utf-8/i);
     assert.strictEqual(r.h.get('cache-control'), 'private, no-store');
-    assert.ok(r.texto.startsWith('\ufeffFecha,Día,Núm.,Empleado,Entrada,Descanso,Salida,Horas trabajadas,Observaciones\r\n'));
+    assert.ok(r.texto.startsWith('\ufeffFecha,Día,Núm.,Empleado,Entrada,Descanso,Salida,Tiempo efectivo (sin descansos),Observaciones\r\n'));
     assert.deepStrictEqual(filasResumen(r.texto), [
       ['27/10/2026', 'martes', '1', 'Ana Exporta', '09:00', '', '17:30', '8:30', 'Corregida por el administrador'],
       ['31/10/2026', 'sábado', '1', 'Ana Exporta', '08:00', '', '', '', 'Sin salida'],

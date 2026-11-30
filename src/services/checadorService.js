@@ -1,3 +1,4 @@
+import { zonaPersonal, hoyPersonalSql } from './contextoPersonal.js';
 // XECADOR · Checador — Parte B1 (migración 129).
 //
 // Lo que pasa en la tablet de la sucursal y lo que el administrador ve de ella:
@@ -52,8 +53,6 @@ export const TABLET_PAUSA_MS = 60 * 1000;
 const CODIGO_VIGENCIA_MIN = 30;
 const TICKET_SEGUNDOS = 120;
 const FOTO_MAX_BYTES = 150 * 1024;
-const ZONA = 'America/Matamoros';
-const HOY_SQL = `(NOW() AT TIME ZONE '${ZONA}')::date`;
 
 function exigirNegocio(negocioId) {
   if (typeof negocioId !== 'string' || !UUID_RE.test(negocioId.trim())) {
@@ -324,7 +323,7 @@ function paseSinConexion(d, pase) {
   try { p = JSON.parse(Buffer.from(String(pase || '').split('.')[0], 'base64url').toString('utf8')); } catch { p = null; }
   return p && typeof p === 'object' && p.n === d.negocio_id && UUID_RE.test(p.e || '') ? { e: p.e, verificado: false } : null;
 }
-function leerPase(d, pase) {
+export function leerPase(d, pase) {
   const p = abrirPase(d, pase);
   if (!p || !(p.x > Date.now())) {
     fallar('Se acabó el tiempo para confirmar. Vuelve a escribir tu PIN.', 'PASE_INVALIDO', 401);
@@ -640,14 +639,14 @@ export async function listarChecadas(negocioId, { fecha } = {}) {
     `SELECT c.id, c.tipo, c.hora_oficial, c.hora_dispositivo, c.foto, c.origen, c.revision, host(c.ip) AS ip, c.sincronizada_at,
             ROUND(EXTRACT(EPOCH FROM (c.hora_dispositivo - c.hora_oficial)))::int AS desfase_segundos,
             e.id AS empleado_id, e.numero_empleado, e.nombre AS empleado, s.nombre AS sucursal, d.nombre AS dispositivo,
-            to_char(COALESCE($2::date, ${HOY_SQL}), 'YYYY-MM-DD') AS fecha
+            to_char(COALESCE($2::date, ${hoyPersonalSql()}), 'YYYY-MM-DD') AS fecha
        FROM xecador_checadas c
        JOIN xecador_empleados e ON e.id = c.empleado_id AND e.negocio_id = c.negocio_id
        JOIN sucursales s ON s.id = c.sucursal_id AND s.negocio_id = c.negocio_id
        JOIN xecador_dispositivos d ON d.id = c.dispositivo_id AND d.negocio_id = c.negocio_id
-      WHERE c.negocio_id = $1 AND (c.hora_oficial AT TIME ZONE '${ZONA}')::date = COALESCE($2::date, ${HOY_SQL})
+      WHERE c.negocio_id = $1 AND (c.hora_oficial AT TIME ZONE '${zonaPersonal()}')::date = COALESCE($2::date, ${hoyPersonalSql()})
       ORDER BY c.hora_oficial, c.id`, [nid, fecha || null]);
-  const { rows: [h] } = await pool.query(`SELECT to_char(COALESCE($1::date, ${HOY_SQL}), 'YYYY-MM-DD') AS fecha`, [fecha || null]);
+  const { rows: [h] } = await pool.query(`SELECT to_char(COALESCE($1::date, ${hoyPersonalSql()}), 'YYYY-MM-DD') AS fecha`, [fecha || null]);
   const originales = rows.map(({ fecha: _f, ...c }) => ({ ...c, id: Number(c.id) }));
   const { checadas, agregadas } = await correccionesDelDia(nid, h.fecha, originales);
   return { fecha: h.fecha, checadas, agregadas };
@@ -845,7 +844,7 @@ export async function listarParaRevisar(negocioId, { dias = 31 } = {}) {
   const { rows } = await pool.query(
     `SELECT c.id, c.tipo, c.hora_oficial, c.hora_dispositivo, c.origen, c.revision, c.foto, host(c.ip) AS ip, c.sincronizada_at,
             e.numero_empleado, e.nombre AS empleado, s.nombre AS sucursal, d.nombre AS dispositivo,
-            to_char(c.hora_oficial AT TIME ZONE '${ZONA}', 'YYYY-MM-DD') AS fecha
+            to_char(c.hora_oficial AT TIME ZONE '${zonaPersonal()}', 'YYYY-MM-DD') AS fecha
        FROM xecador_checadas c
        JOIN xecador_empleados e ON e.id = c.empleado_id AND e.negocio_id = c.negocio_id
        JOIN sucursales s ON s.id = c.sucursal_id AND s.negocio_id = c.negocio_id
@@ -867,7 +866,7 @@ export async function listarParaRevisar(negocioId, { dias = 31 } = {}) {
 // con una nota (migración 133). Ver alertasSecuencia.js.
 const ANCLA_RE = /^[ca]:[1-9]\d{0,17}$/;
 const claveDe = (r) => (r.checada_id ? `c:${r.checada_id}` : `a:${r.correccion_id}`);
-const fechaLocal = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+const fechaLocal = (t) => new Intl.DateTimeFormat('en-CA', { timeZone: zonaPersonal(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
 
 function agruparPorEmpleado(linea) {
   const por = new Map();

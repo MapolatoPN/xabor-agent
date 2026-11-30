@@ -34,8 +34,8 @@
 -->
 <style>
   :root {
-    --bg:#0f172a; --sup:#1e293b; --card:#1f2937; --line:#374151; --texto:#f9fafb; --sub:#94a3b8;
-    --ok:#10b981; --accent:#f97316; --rojo:#ef4444; --amarillo:#fcd34d;
+    --bg:#F8F9FA; --sup:#FFFFFF; --card:#FFFFFF; --line:#E9ECEF; --texto:#1A1D23; --sub:#6B7280;
+    --ok:#10B981; --accent:#FF6B35; --rojo:#DC2626; --amarillo:#92400E;
   }
   * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,sans-serif;
       -webkit-tap-highlight-color:transparent; -webkit-user-select:none; user-select:none; }
@@ -50,8 +50,8 @@
   header .donde { color:var(--sub); font-size:14px; text-align:right; overflow-wrap:anywhere; }
   #reloj { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; }
 
-  main { flex:1; display:flex; align-items:center; justify-content:center; padding:16px; overflow:auto; }
-  .pantalla { width:min(460px, 100%); display:flex; flex-direction:column; gap:14px; align-items:stretch; text-align:center; }
+  main { flex:1; display:flex; align-items:flex-start; justify-content:center; padding:16px; overflow:auto; min-height:0; }
+  .pantalla { margin-block:auto; width:min(460px, 100%); display:flex; flex-direction:column; gap:14px; align-items:stretch; text-align:center; }
   h1 { font-size:24px; line-height:1.25; }
   .sub { color:var(--sub); font-size:16px; line-height:1.45; }
 
@@ -110,11 +110,21 @@
   .resultado.mal { color:var(--rojo); }
   .mensaje { font-size:20px; font-weight:700; line-height:1.4; }
 
-  #barra-red { background:#3a1414; color:#fca5a5; text-align:center; padding:8px 12px; font-size:14px; font-weight:700; }
-  #pendientes { display:inline-block; margin-left:8px; background:#3a2e0b; color:var(--amarillo); border-radius:99px;
+  #barra-red { background:#FEF2F2; color:#B91C1C; text-align:center; padding:8px 12px; font-size:14px; font-weight:700; }
+  #pendientes { display:inline-block; margin-left:8px; background:#FFFBEB; color:var(--amarillo); border-radius:99px;
                 padding:2px 10px; font-size:13px; font-weight:800; }
-  .aviso-sin-red { background:#3a2e0b; border:1px solid #7c5f10; color:var(--amarillo); border-radius:14px; padding:12px;
+  .aviso-sin-red { background:#FFFBEB; border:1px solid #FCD34D; color:var(--amarillo); border-radius:14px; padding:12px;
                    font-size:16px; font-weight:700; line-height:1.4; }
+
+  .tecla { background:#fff; box-shadow:0 1px 3px #00000008; }
+  .btn { border-radius:12px; font-weight:700; }
+  .btn.sec { background:#F1F3F5; }
+  .semana-nav { display:flex; gap:10px; justify-content:space-between; }
+  #p-semana { gap:14px; max-width:700px; align-items:stretch; }
+  .semana-dia { padding:10px 12px; border:1px solid var(--line); border-radius:10px; font-size:16px; }
+  #semana-dias { display:grid; gap:6px; }
+  #semana-correcciones { text-align:left; line-height:1.6; font-size:15px; }
+  #p-semana textarea { user-select:text; -webkit-user-select:text; width:100%; min-height:70px; padding:12px; font:inherit; border:1px solid var(--line); border-radius:10px; }
 </style>
 </head>
 <body>
@@ -163,6 +173,7 @@
     <video id="camara" class="oculto" autoplay playsinline muted></video>
     <p class="nota-foto oculto" id="c-nota-foto">Al confirmar se toma una foto.</p>
     <div class="acciones" id="c-acciones"></div>
+    <button class="btn sec" id="c-semana" type="button">Revisar mi semana anterior</button>
     <button class="btn sec" id="c-cancelar" type="button">No soy yo / Cancelar</button>
     <p class="mensaje" id="c-error" role="alert"></p>
   </section>
@@ -176,6 +187,18 @@
     <button class="btn sec" id="s-cancelar" type="button">Cancelar</button>
   </section>
 
+  <section id="p-semana" class="pantalla oculto">
+    <h1>Mi semana</h1><p class="sub" id="semana-titulo"></p>
+    <div class="semana-nav"><button class="btn sec" id="semana-anterior" type="button" aria-label="Semana anterior">‹ Anterior</button><button class="btn sec" id="semana-siguiente" type="button" aria-label="Semana siguiente">Siguiente ›</button></div>
+    <div id="semana-dias"></div><p class="sub" id="semana-total"></p>
+    <details id="semana-correcciones"><summary>Correcciones de la semana</summary><div id="semana-cambios"></div></details>
+    <label for="semana-comentario">Si algo está mal, cuéntanos qué hay que corregir.</label>
+    <textarea id="semana-comentario" maxlength="500" placeholder="Tu comentario"></textarea>
+    <p id="semana-error" role="alert"></p>
+    <button type="button" class="btn" id="semana-aceptar">Estoy de acuerdo</button>
+    <button type="button" class="btn sec" id="semana-rechazar">Pedir una corrección</button>
+    <button type="button" class="btn sec" id="semana-volver">Volver al inicio</button>
+  </section>
   <!-- Resultado -->
   <section id="p-resultado" class="pantalla oculto">
     <div class="resultado" id="r-icono"></div>
@@ -186,9 +209,10 @@
 
 <script>
 'use strict';
+let SEMANA_EMPLEADO = null;
 const $ = (id) => document.getElementById(id);
 const CLAVE_TOKEN = 'xecador_tablet_token';
-const ZONA = 'America/Matamoros';
+let ZONA = leerLocal('xecador_zona') || 'America/Matamoros';
 const ESPERA_MAXIMA_MS = 15000;
 const INACTIVIDAD_MS = 30000;
 const ACCION = { entrada: 'Entrada', salida: 'Salida', inicio_descanso: 'Inicio de descanso', fin_descanso: 'Fin de descanso' };
@@ -252,6 +276,8 @@ async function api(ruta, { metodo = 'GET', cuerpo } = {}) {
     if (TOKEN) headers.Authorization = 'Bearer ' + TOKEN;
     const r = await fetch(ruta, { method: metodo, headers, credentials: 'omit', cache: 'no-store',
       body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo), signal: corte.signal });
+    const zona = r.headers.get('X-Xabor-Timezone');
+    if (zona) { ZONA = zona; guardarLocal('xecador_zona', zona); }
     const datos = await r.json().catch(() => ({}));
     if (typeof datos?.ref === 'string') tomarReferencia(datos.ref);
     $('barra-red').classList.add('oculto');
@@ -265,7 +291,7 @@ async function api(ruta, { metodo = 'GET', cuerpo } = {}) {
 }
 
 // ── Pantallas ──────────────────────────────────────────────────────────────
-const PANTALLAS = ['p-cargando', 'p-vincular', 'p-bloqueado', 'p-pin', 'p-confirmar', 'p-sin-conexion', 'p-resultado'];
+const PANTALLAS = ['p-cargando', 'p-vincular', 'p-bloqueado', 'p-pin', 'p-confirmar', 'p-sin-conexion', 'p-resultado', 'p-semana'];
 function mostrar(id) {
   for (const p of PANTALLAS) $(p).classList.toggle('oculto', p !== id);
   document.body.dataset.pantalla = id;
@@ -273,6 +299,7 @@ function mostrar(id) {
 
 // Olvida todo lo de la persona anterior: PIN, nombre y pase.
 function limpiarPersona() {
+  SEMANA_EMPLEADO=null; for(const id of ['semana-titulo','semana-total','semana-error']) $(id).textContent=''; if ($('semana-comentario')) { $('semana-comentario').value=''; $('semana-dias').replaceChildren(); $('semana-cambios').replaceChildren(); }
   PIN = ''; PASE = null; CLAVE = null; ACCION_EN_CURSO = null; SIN = null;
   $('s-acciones').replaceChildren();
   $('c-hola').textContent = ''; $('c-ultima').textContent = ''; $('c-acciones').replaceChildren(); $('c-error').textContent = '';
@@ -288,7 +315,7 @@ function alInicio() {
 
 function vigilarInactividad() {
   clearTimeout(temporizador);
-  temporizador = setTimeout(alInicio, INACTIVIDAD_MS);
+  temporizador = setTimeout(alInicio, document.body.dataset.pantalla === 'p-semana' ? 110000 : INACTIVIDAD_MS);
 }
 
 function pintarCampo(id, valor, vacio, oculto = false) {
@@ -507,6 +534,70 @@ function errorDeTablet(r) {
   return false;
 }
 
+async function abrirMiSemana(semana) {
+  if (ENVIANDO || !PASE) return;
+  ENVIANDO=true;
+  const paseActual=PASE;
+  apagarCamara(); $('c-semana').disabled=true;
+  try {
+    const r=await api('/api/checador/semana',{metodo:'POST',cuerpo:{pase:PASE,...(semana ? {semana} : {})}});
+    if (PASE !== paseActual) return;
+    if (!r.ok) return resultado(false,textoError(r,'consultar tu semana'));
+    SEMANA_EMPLEADO=r.datos;
+    const e=r.datos.empleado, h=m=>Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
+    const diaLegible = f => new Date(f+'T12:00:00Z').toLocaleDateString('es-MX',{timeZone:'UTC',weekday:'short',day:'numeric',month:'short'});
+    $('semana-titulo').textContent=e.nombre+' · '+diaLegible(r.datos.semana.lunes)+' al '+diaLegible(r.datos.semana.domingo);
+    const hoy=new Intl.DateTimeFormat('en-CA',{timeZone:ZONA}).format(new Date());
+    const dow=new Date(hoy+'T12:00:00Z').getUTCDay() || 7;
+    const ultima=new Date(Date.parse(hoy+'T12:00:00Z')+(1-dow-7)*86400000).toISOString().slice(0,10);
+    $('semana-siguiente').disabled=r.datos.semana.lunes>=ultima;
+    $('semana-dias').replaceChildren();
+    for(const d of e.dias) {
+      const div=document.createElement('div');div.className='semana-dia';
+      const categoria = {permiso:'Permiso',vacaciones:'Vacaciones',incapacidad:'Incapacidad',otro:'Falta justificada'};
+      const estado=d.empleado===false?'No laboraba':d.falta?(d.justificada?(categoria[d.ajustes.falta?.categoria] || 'Falta justificada'):'Sin checadas'):d.pendientes?'Pendiente de revisión':!d.jornada && !d.turnos.length?'Descanso':d.festivo && !d.turnos.length?'Descanso obligatorio':h(d.trabajado)+' h computables';
+      div.textContent=diaLegible(d.fecha)+' · '+estado;
+      $('semana-dias').append(div);
+    }
+    $('semana-total').textContent='Total: '+h(e.totales.trabajado)+' h computables. El descanso se paga. '+(e.totales.pendientes?'Hay horas por revisar.':'');
+    $('semana-cambios').replaceChildren();
+    for(const ev of r.datos.correcciones) {
+      const p=document.createElement('p');
+      const fecha = v => v ? new Date(v).toLocaleString('es-MX',{timeZone:ZONA,day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}) : 'Agregada';
+      p.textContent=(ACCION[ev.original.tipo] || 'Checada')+' · Original: '+fecha(ev.original.hora)+' · Ahora: '+(ev.efectivo.anulada?'Anulada':fecha(ev.efectivo.hora))
+        +' · '+[...(ev.agregada?[ev.agregada]:[]),...ev.correcciones].map(c=>(c.motivo || '')+' — '+(c.autor || 'Administrador')+(c.created_at ? ' · '+fecha(c.created_at) : '')).join('; ');
+      $('semana-cambios').append(p);
+    }
+    $('semana-correcciones').open = r.datos.correcciones.length > 0;
+    if(!r.datos.correcciones.length) $('semana-cambios').textContent='Sin correcciones.';
+    $('semana-comentario').value=''; $('semana-error').textContent='';
+    $('semana-aceptar').disabled=!!(e.totales.pendientes || e.totales.incompletos || e.avisos.includes('sin_jornada'));
+    mostrar('p-semana');vigilarInactividad();
+  } finally { ENVIANDO=false; $('c-semana').disabled=false; }
+}
+$('c-semana').addEventListener('click',()=>abrirMiSemana());
+function moverMiSemana(dias) {
+ if(!SEMANA_EMPLEADO || ENVIANDO) return;
+ const fecha=new Date(Date.parse(SEMANA_EMPLEADO.semana.lunes+'T12:00:00Z')+dias*86400000).toISOString().slice(0,10);
+ abrirMiSemana(fecha);
+}
+$('semana-anterior').addEventListener('click',()=>moverMiSemana(-7));
+$('semana-siguiente').addEventListener('click',()=>moverMiSemana(7));
+$('semana-volver').addEventListener('click',alInicio);
+async function responderMiSemana(decision) {
+  if (!SEMANA_EMPLEADO || ENVIANDO) return;
+  ENVIANDO=true;
+  const paseActual=PASE;
+  try {
+    const r=await api('/api/checador/semana/responder',{metodo:'POST',cuerpo:{pase:PASE,semana:SEMANA_EMPLEADO.semana.lunes,huella:SEMANA_EMPLEADO.empleado.huella,decision,comentario:$('semana-comentario').value}});
+    if(PASE !== paseActual) return;
+    if(!r.ok) { $('semana-error').textContent=textoError(r,'responder');return; }
+    SEMANA_EMPLEADO=null;
+    resultado(true,decision==='aceptada'?'Semana aceptada':'Solicitud de corrección enviada','Tu respuesta quedó registrada.');
+  } finally { ENVIANDO=false; }
+}
+$('semana-aceptar').addEventListener('click',()=>responderMiSemana('aceptada'));
+$('semana-rechazar').addEventListener('click',()=>responderMiSemana('en_desacuerdo'));
 $('c-cancelar').addEventListener('click', alInicio);
 $('s-cancelar').addEventListener('click', alInicio);
 
@@ -719,6 +810,13 @@ setInterval(async () => {
 }, 60000);
 
 arrancar();
+</script>
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/checador-sw.js', { scope: '/checador' }).catch(() => {
+    console.warn('La pantalla aún no está disponible para reiniciar sin conexión.');
+  });
+}
 </script>
 </body>
 </html>

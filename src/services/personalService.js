@@ -1,3 +1,4 @@
+import { zonaPersonal, hoyPersonalSql } from './contextoPersonal.js';
 // XECADOR · Personal — directorio de empleados con número.
 //
 // El expediente del módulo de asistencia dentro de Xabor: quién trabaja en el
@@ -70,7 +71,6 @@ const COLUMNAS = `id, numero_empleado, nombre, puesto, telefono, estatus,
 
 // Fecha de hoy en la zona de los negocios (America/Matamoros), para defaults y
 // límites de fechas.
-const HOY_SQL = `(NOW() AT TIME ZONE 'America/Matamoros')::date`;
 
 export const TIPOS_BAJA = ['renuncia', 'despido', 'termino_contrato', 'otro'];
 export const TIPOS_JORNADA = ['diurna', 'nocturna', 'mixta'];
@@ -460,7 +460,7 @@ export async function darDeBajaEmpleado(negocioId, empleadoId, { fecha, tipo, mo
   const f = fechaOpcional(fecha, 'Fecha de baja', 'FECHA_BAJA_INVALIDA');
   return enTransaccion(async (client) => {
     const { rows: [actual] } = await client.query(
-      `SELECT estatus, to_char(fecha_ingreso, 'YYYY-MM-DD') AS fecha_ingreso, to_char(${HOY_SQL}, 'YYYY-MM-DD') AS hoy
+      `SELECT estatus, to_char(fecha_ingreso, 'YYYY-MM-DD') AS fecha_ingreso, to_char(${hoyPersonalSql()}, 'YYYY-MM-DD') AS hoy
          FROM xecador_empleados WHERE id = $1 AND negocio_id = $2 FOR UPDATE`, [eid, nid]);
     if (!actual) fallar('Empleado no encontrado', 'EMPLEADO_NO_ENCONTRADO', 404);
     if (actual.estatus !== 'activo') fallar('Ese empleado ya está dado de baja', 'EMPLEADO_YA_DE_BAJA', 409);
@@ -594,8 +594,8 @@ export async function listarEmpleados(negocioId, { incluirBajas = false } = {}) 
               (SELECT COUNT(*)::int FROM xecador_jornada_dias d WHERE d.jornada_id = j.id) AS dias
          FROM xecador_jornadas j
         WHERE j.negocio_id = $1
-        ORDER BY j.empleado_id, (j.vigente_desde <= ${HOY_SQL}) DESC,
-                 CASE WHEN j.vigente_desde <= ${HOY_SQL} THEN j.vigente_desde END DESC NULLS LAST,
+        ORDER BY j.empleado_id, (j.vigente_desde <= ${hoyPersonalSql()}) DESC,
+                 CASE WHEN j.vigente_desde <= ${hoyPersonalSql()} THEN j.vigente_desde END DESC NULLS LAST,
                  j.vigente_desde ASC, j.id DESC`, [nid]),
   ]);
   const nombreSucursal = new Map(sucursales.map((s) => [s.id, s.nombre]));
@@ -694,7 +694,7 @@ export async function asignarJornada(negocioId, empleadoId, datos, { actorId = n
   const j = validarJornada(datos);
   return enTransaccion(async (client) => {
     const { rows: [e] } = await client.query(
-      `SELECT estatus, to_char(${HOY_SQL}, 'YYYY-MM-DD') AS hoy
+      `SELECT estatus, to_char(${hoyPersonalSql()}, 'YYYY-MM-DD') AS hoy
          FROM xecador_empleados WHERE id = $1 AND negocio_id = $2 FOR UPDATE`, [eid, nid]);
     if (!e) fallar('Empleado no encontrado', 'EMPLEADO_NO_ENCONTRADO', 404);
     if (e.estatus !== 'activo') fallar('Ese empleado está dado de baja: reactívalo para cambiar su jornada', 'EMPLEADO_DE_BAJA', 409);
@@ -722,7 +722,7 @@ export async function obtenerJornadas(negocioId, empleadoId) {
   const nid = exigirNegocio(negocioId);
   const eid = exigirEmpleadoId(empleadoId);
   const { rows: [e] } = await pool.query(
-    `SELECT to_char(${HOY_SQL}, 'YYYY-MM-DD') AS hoy FROM xecador_empleados WHERE id = $1 AND negocio_id = $2`, [eid, nid]);
+    `SELECT to_char(${hoyPersonalSql()}, 'YYYY-MM-DD') AS hoy FROM xecador_empleados WHERE id = $1 AND negocio_id = $2`, [eid, nid]);
   if (!e) fallar('Empleado no encontrado', 'EMPLEADO_NO_ENCONTRADO', 404);
   const versiones = await versionesJornada(pool, nid, eid);
   // Vienen de la más reciente a la más antigua (y, en el mismo día, la última

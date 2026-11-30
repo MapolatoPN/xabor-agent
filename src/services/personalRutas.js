@@ -30,6 +30,9 @@ import {
   usuarioPuedeAdministrarPersonalPropio, listarSucursales, asignarJornada, obtenerJornadas, asignarPin,
 } from './personalService.js';
 import { registrarRutasChecador } from './checadorRutas.js';
+import { conZonaPersonal, zonaPersonal } from './contextoPersonal.js';
+import { pool } from './database.js';
+import { TZ_DEFAULT } from './zonaHoraria.js';
 import { configurarNotificador } from './checadorService.js';
 
 /**
@@ -39,7 +42,13 @@ import { configurarNotificador } from './checadorService.js';
  */
 const manejar = (fn) => async (req, res) => {
   try {
-    await fn(req, res);
+    if (!req.negocioId) return await fn(req, res);
+    const { rows } = await pool.query("SELECT valor FROM configuracion WHERE negocio_id=$1 AND clave='timezone'", [req.negocioId]);
+    await conZonaPersonal(rows[0]?.valor?.trim() || TZ_DEFAULT, async () => {
+      res.set('X-Xabor-Timezone', zonaPersonal());
+      res.set('Cache-Control', 'private, no-store');
+      await fn(req, res);
+    });
   } catch (e) {
     if (e instanceof PersonalError) {
       return res.status(e.http || 400).json({ ...(e.extra || {}), error: e.message, codigo: e.codigo });

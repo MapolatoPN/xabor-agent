@@ -79,7 +79,7 @@ const pgFalla = async (codigo, fn, restriccion) => {
   try { await fn(); }
   catch (e) {
     assert.strictEqual(e.code, codigo, `esperaba SQLSTATE ${codigo} y vino ${e.code}: ${e.message}`);
-    if (restriccion) assert.strictEqual(e.constraint, restriccion, `restricción ${e.constraint}`);
+    if (restriccion) assert.ok([].concat(restriccion).includes(e.constraint), `restricción ${e.constraint}`);
     return e;
   }
   assert.fail(`la base aceptó lo que debía rechazar (${codigo})`);
@@ -330,7 +330,7 @@ if (PARTES.has('A')) {
     // SET NULL que nunca podría aplicarse.
     // 23001 = restrict_violation (ON DELETE RESTRICT), con el nombre de la llave.
     await pgFalla('23001', () => pool.query(`DELETE FROM usuarios WHERE id = $1`, [autor]),
-      'xecador_numeros_empleado_creado_por_fkey');
+      ['xecador_numeros_empleado_creado_por_fkey','xecador_empleado_eventos_actor_fkey']);
     assert.deepStrictEqual(await q1(NUMERO_70, [A]), antes, 'número, negocio, empleado, autor y fecha intactos');
     // Lo que corresponde en Xabor: desactivarlo.
     await pool.query(`UPDATE usuarios SET activo = false WHERE id = $1`, [autor]);
@@ -376,7 +376,9 @@ if (PARTES.has('A')) {
     const hay = async (tabla) => (await q1(`SELECT to_regclass($1) IS NOT NULL AS hay`, [`public.${tabla}`])).hay;
     const conTodo = 'xecador_jornada_dias, xecador_jornadas, xecador_revisiones, xecador_correcciones, xecador_checada_fotos, xecador_checadas, xecador_avisos'
       + ((await hay('xecador_revisiones_secuencia')) ? ', xecador_revisiones_secuencia' : '')
-      + ((await hay('xecador_ajustes_dia')) ? ', xecador_ajustes_dia' : '');
+      + ((await hay('xecador_ajustes_dia')) ? ', xecador_ajustes_dia' : '')
+      + ((await hay('xecador_caras')) ? ', xecador_caras' : '')
+      + ((await hay('xecador_aceptaciones')) ? ', xecador_aceptaciones' : '');
     for (const sql of [`TRUNCATE ${conTodo}, xecador_empleado_eventos, xecador_empleados, xecador_numeros_empleado`,
       `TRUNCATE TABLE ONLY xecador_numeros_empleado, xecador_empleados, xecador_empleado_eventos, ${conTodo} RESTART IDENTITY`]) {
       const e = await pgFalla('P0001', () => pool.query(sql));

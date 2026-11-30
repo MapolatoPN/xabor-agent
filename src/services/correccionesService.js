@@ -1,3 +1,4 @@
+import { zonaPersonal } from './contextoPersonal.js';
 // XECADOR · Correcciones de checadas — Parte B2 (migración 130).
 //
 // Una corrección es un EVENTO NUEVO que apunta a lo que corrige, con motivo
@@ -24,7 +25,6 @@ import { TIPOS_CHECADA, estadoTurno, turnoEnCurso } from './turnoChecador.js';
 
 const fallar = (mensaje, codigo, http) => { throw new PersonalError(mensaje, codigo, http); };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ZONA = 'America/Matamoros';
 export const ACCIONES_CORRECCION = ['agregar', 'modificar', 'anular', 'restaurar'];
 const DIA_MS = 864e5;
 
@@ -173,7 +173,7 @@ export function fueraDeOrden(registros, previa = null) {
 export async function correccionesDelDia(negocioId, fecha, originales) {
   const nid = exigirNegocio(negocioId);
   const { rows: [v] } = await pool.query(
-    `SELECT ($1::date::timestamp AT TIME ZONE '${ZONA}') AS desde, (($1::date + 1)::timestamp AT TIME ZONE '${ZONA}') AS hasta`, [fecha]);
+    `SELECT ($1::date::timestamp AT TIME ZONE '${zonaPersonal()}') AS desde, (($1::date + 1)::timestamp AT TIME ZONE '${zonaPersonal()}') AS hasta`, [fecha]);
   // Las correcciones de las checadas del día, y las agregadas de ese día.
   const correcciones = await correccionesDe(pool, nid, { checadas: originales.map((c) => c.id), agregadas: [] });
   const porChecada = new Map();
@@ -236,7 +236,7 @@ async function horaLocal(q, valor) {
     fallar('Esa fecha u hora no existe', 'HORA_INVALIDA');
   }
   const { rows: [r] } = await q.query(
-    `SELECT ($1::timestamp AT TIME ZONE '${ZONA}') AS hora, (($1::timestamp AT TIME ZONE '${ZONA}') > NOW() + interval '1 minute') AS futura`,
+    `SELECT ($1::timestamp AT TIME ZONE '${zonaPersonal()}') AS hora, (($1::timestamp AT TIME ZONE '${zonaPersonal()}') > NOW() + interval '1 minute') AS futura`,
     [`${fecha} ${hm}:00`]);
   if (r.futura) fallar('No se puede registrar una hora que todavía no llega', 'HORA_FUTURA');
   return r.hora;

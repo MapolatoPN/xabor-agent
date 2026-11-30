@@ -1,3 +1,6 @@
+import { huellaSemana, estadoAceptacion } from './aceptacionPersonal.js';
+import { zonaPersonal } from './contextoPersonal.js';
+import { periodosLaborales } from './periodosLaborales.js';
 // XECADOR · Horas y faltas de la semana — Parte B4 (datos).
 //
 // Junta lo que necesita horasChecador.js (que no toca la base): los turnos de
@@ -51,7 +54,7 @@ async function enTransaccion(fn) {
 
 const publicaAjuste = (a) => ({
   id: Number(a.id), fecha: a.fecha, tipo: a.tipo, minutos: a.minutos === null ? null : Number(a.minutos),
-  justificada: a.justificada, motivo: a.motivo, autor: a.autor ?? null, created_at: a.created_at,
+  justificada: a.justificada, categoria: a.categoria || null, motivo: a.motivo, autor: a.autor ?? null, created_at: a.created_at,
 });
 
 /**
@@ -72,12 +75,10 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
             to_char(e.baja_fecha, 'YYYY-MM-DD') AS baja_fecha, s.nombre AS sucursal
        FROM xecador_empleados e LEFT JOIN sucursales s ON s.id = e.sucursal_id AND s.negocio_id = e.negocio_id
       WHERE e.negocio_id = $1
-        AND (e.id = ANY($4::uuid[])
-             OR ((e.fecha_ingreso IS NULL OR e.fecha_ingreso <= $3::date)
-                 AND (e.estatus = 'activo' OR (e.baja_fecha IS NOT NULL AND e.baja_fecha > $2::date))))
-      ORDER BY e.numero_empleado`, [nid, lunes, domingo, [...conChecadas.keys()]]);
+        AND (e.id = ANY($3::uuid[]) OR e.fecha_ingreso IS NULL OR e.fecha_ingreso <= $2::date)
+      ORDER BY e.numero_empleado`, [nid, domingo, [...conChecadas.keys()]]);
   const ids = empleados.map((e) => e.id);
-  const [{ rows: jornadas }, { rows: ajustes }] = await Promise.all([
+  const [{ rows: jornadas }, { rows: ajustes }, { rows: historia }, { rows: aceptaciones }] = await Promise.all([
     pool.query(
       `SELECT j.id, j.empleado_id, j.tipo, to_char(j.vigente_desde, 'YYYY-MM-DD') AS vigente_desde,
               COALESCE(json_agg(json_build_object('dia', d.dia, 'entrada', to_char(d.entrada, 'HH24:MI'),
@@ -88,15 +89,22 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
         GROUP BY j.id
         ORDER BY j.empleado_id, j.vigente_desde, j.id`, [nid, ids, domingo]),
     pool.query(
-      `SELECT a.id, a.empleado_id, to_char(a.fecha, 'YYYY-MM-DD') AS fecha, a.tipo, a.minutos, a.justificada, a.motivo,
+      `SELECT a.id, a.empleado_id, to_char(a.fecha, 'YYYY-MM-DD') AS fecha, a.tipo, a.minutos, a.justificada, a.categoria, a.motivo,
               a.created_at, u.nombre AS autor
          FROM xecador_ajustes_dia a LEFT JOIN usuarios u ON u.id = a.creado_por
         WHERE a.negocio_id = $1 AND a.empleado_id = ANY($2::uuid[]) AND a.fecha BETWEEN $3::date AND $4::date
         ORDER BY a.id`, [nid, ids, lunes, domingo]),
+    pool.query(`SELECT empleado_id, tipo, cambios,
+      to_char(created_at AT TIME ZONE $3, 'YYYY-MM-DD') AS fecha
+      FROM xecador_empleado_eventos WHERE negocio_id=$1 AND empleado_id=ANY($2::uuid[])
+      AND tipo IN ('baja','reactivacion') ORDER BY id`, [nid, ids, zonaPersonal()]),
+    pool.query(`SELECT DISTINCT ON (empleado_id) * FROM xecador_aceptaciones
+      WHERE negocio_id=$1 AND empleado_id=ANY($2::uuid[]) AND semana=$3::date
+      ORDER BY empleado_id,id DESC`,[nid,ids,lunes]),
   ]);
 
   return {
-    semana: { lunes, domingo }, generado: reporte.generado.at, maximo_semanal_horas: maximoSemanalHoras(lunes),
+    semana: { lunes, domingo }, timezone: zonaPersonal(), generado: reporte.generado.at, maximo_semanal_horas: maximoSemanalHoras(lunes),
     empleados: empleados.map((e) => {
       const emp = conChecadas.get(e.id);
       const h = horasDeLaSemana({
@@ -104,10 +112,13 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
         turnos: emp ? turnosCrudos(emp, reporte) : [],
         jornadas: jornadas.filter((j) => j.empleado_id === e.id),
         ajustes: ajustes.filter((a) => a.empleado_id === e.id).map(publicaAjuste),
+        periodos: periodosLaborales(e, historia.filter(ev => ev.empleado_id === e.id)),
         fechaIngreso: e.fecha_ingreso, bajaFecha: e.baja_fecha, ahora: reporte.generado.at,
       });
-      return { id: e.id, numero: e.numero_empleado, nombre: e.nombre, sucursal: e.sucursal, estatus: e.estatus, ...h };
-    }),
+      const huella = huellaSemana({semana:lunes, timezone:zonaPersonal(), empleado:{id:e.id,numero:e.numero_empleado,nombre:e.nombre},
+        horas:h, registro:emp?.eventos || [], jornadas:jornadas.filter(j=>j.empleado_id===e.id)});
+      return { huella, aceptacion:estadoAceptacion(aceptaciones.find(a=>a.empleado_id===e.id),huella), id: e.id, numero: e.numero_empleado, nombre: e.nombre, sucursal: e.sucursal, estatus: e.estatus, ...h };
+    }).filter(e => conChecadas.has(e.id) || e.dias.some(d => d.empleado)),
   };
 }
 
@@ -157,6 +168,8 @@ export async function guardarAjusteDia(negocioId, datos, { actorId = null } = {}
     justificada = b.justificada;
   }
   const motivo = motivoValido(b.motivo);
+  const categoria = b.tipo === 'falta' && b.justificada ? (b.categoria || 'otro') : null;
+  if (categoria && !['permiso','vacaciones','incapacidad','otro'].includes(categoria)) fallar('Elige el motivo de la incidencia','CATEGORIA_INVALIDA');
   let base = null;
   if (b.base !== undefined && b.base !== null) {
     if (!Number.isSafeInteger(b.base) || b.base < 1) fallar('Referencia no válida', 'BASE_INVALIDA');
@@ -176,11 +189,11 @@ export async function guardarAjusteDia(negocioId, datos, { actorId = null } = {}
       fallar('Otra persona cambió este día mientras lo revisabas. Vuelve a cargar la semana para ver su cambio.', 'AJUSTE_CAMBIO', 409);
     }
     const { rows: [r] } = await client.query(
-      `INSERT INTO xecador_ajustes_dia (negocio_id, empleado_id, fecha, tipo, minutos, justificada, motivo, creado_por)
-       VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8)
-       RETURNING id, to_char(fecha, 'YYYY-MM-DD') AS fecha, tipo, minutos, justificada, motivo, created_at,
+      `INSERT INTO xecador_ajustes_dia (negocio_id, empleado_id, fecha, tipo, minutos, justificada, motivo, creado_por, categoria)
+       VALUES ($1, $2, $3::date, $4, $5, $6, $7, $8, $9)
+       RETURNING id, to_char(fecha, 'YYYY-MM-DD') AS fecha, tipo, minutos, justificada, categoria, motivo, created_at,
                  (SELECT nombre FROM usuarios WHERE id = $8) AS autor`,
-      [nid, empleadoId, fecha, b.tipo, minutos, justificada, motivo, actorId]);
+      [nid, empleadoId, fecha, b.tipo, minutos, justificada, motivo, actorId, categoria]);
     return publicaAjuste(r);
   });
 }

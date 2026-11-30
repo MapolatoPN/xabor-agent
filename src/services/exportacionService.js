@@ -1,3 +1,4 @@
+import { zonaPersonal } from './contextoPersonal.js';
 // XECADOR · Exportación del registro de jornada — Parte B6.
 //
 // Reporte por empleado (o de todos, en CSV) y por periodo, con TODOS los
@@ -42,7 +43,6 @@ const folioDeClave = (k) => (k.startsWith('c:') ? `CH-${k.slice(2)}` : `AG-${k.s
 
 const fallar = (mensaje, codigo, http) => { throw new PersonalError(mensaje, codigo, http); };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ZONA = FORMATO.ZONA;
 const DIA_MS = 864e5;
 
 // Un año en CSV; tres meses en PDF (un PDF más largo pesa y tarda sin
@@ -99,7 +99,7 @@ export async function reporteRegistro(negocioId, { desde, hasta, empleadoId = nu
     fallar('Empleado no encontrado', 'EMPLEADO_NO_ENCONTRADO', 404);
   }
   const { rows: [base] } = await pool.query(
-    `SELECT ($2::date::timestamp AT TIME ZONE '${ZONA}') AS inicio, (($3::date + 1)::timestamp AT TIME ZONE '${ZONA}') AS fin,
+    `SELECT ($2::date::timestamp AT TIME ZONE '${zonaPersonal()}') AS inicio, (($3::date + 1)::timestamp AT TIME ZONE '${zonaPersonal()}') AS fin,
             NOW() AS ahora, (SELECT nombre FROM negocios WHERE id = $1) AS negocio,
             (SELECT nombre FROM usuarios WHERE id = $4::uuid) AS autor`,
     [nid, periodo.desde, periodo.hasta, actorId && UUID_RE.test(actorId) ? actorId : null]);
@@ -218,11 +218,22 @@ export async function reporteRegistro(negocioId, { desde, hasta, empleadoId = nu
  * El CSV (con BOM para que Excel lea los acentos) y su nombre de archivo.
  * `vista`: 'completo' (el registro, por omisi\u00f3n) o 'resumen' (un rengl\u00f3n por turno).
  */
+async function incluirAceptaciones(negocioId,reporte) {
+  const {rows}=await pool.query(`SELECT DISTINCT semana::text AS semana FROM xecador_aceptaciones
+    WHERE negocio_id=$1 AND semana <= $3::date AND semana+6 >= $2::date`,[negocioId,reporte.periodo.desde,reporte.periodo.hasta]);
+  const actuales=new Map();
+  for(const row of rows) {
+    const {horasDeSemana}=await import('./horasService.js');
+    actuales.set(row.semana,await horasDeSemana(negocioId,{semana:row.semana}));
+  }
+  for(const e of reporte.empleados) e.semanas=e.semanas.map(s=>({...s,aceptacion:actuales.get(s.lunes)?.empleados.find(x=>x.id===e.id)?.aceptacion.estado || 'sin_respuesta'}));
+}
 export async function exportarCsv(negocioId, { vista, ...opciones } = {}) {
   const v = vista === undefined || vista === '' ? 'completo' : vista;
   if (v !== 'completo' && v !== 'resumen') fallar('La vista del CSV va como \u00abresumen\u00bb o \u00abcompleto\u00bb', 'VISTA_INVALIDA');
   const resumen = v === 'resumen';
   const reporte = await reporteRegistro(negocioId, { ...opciones, maxDias: DIAS_MAX_CSV, conContexto: resumen });
+  if (!resumen) await incluirAceptaciones(negocioId,reporte);
   return {
     nombre: FORMATO.nombreArchivo(reporte, 'csv', { resumen }),
     contenido: `\ufeff${resumen ? FORMATO.csvResumen(reporte) : FORMATO.csv(reporte)}`,
@@ -233,6 +244,7 @@ export async function exportarCsv(negocioId, { vista, ...opciones } = {}) {
 export async function exportarPdf(negocioId, opciones = {}) {
   if (!opciones.empleadoId) fallar('Elige un empleado para el PDF (el CSV puede ser de todos)', 'EMPLEADO_REQUERIDO');
   const reporte = await reporteRegistro(negocioId, { ...opciones, maxDias: DIAS_MAX_PDF });
+  await incluirAceptaciones(negocioId,reporte);
   return { nombre: FORMATO.nombreArchivo(reporte, 'pdf'), contenido: await htmlAPdf(FORMATO.html(reporte)) };
 }
 

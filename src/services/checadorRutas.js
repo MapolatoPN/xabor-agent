@@ -1,3 +1,4 @@
+import { semanaParaEmpleado, responderSemana } from './semanaEmpleado.js';
 // XECADOR · Checador — rutas (Parte B1).
 //
 // Dos superficies:
@@ -115,7 +116,7 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const correccion = await corregir(req.negocioId, {
       accion: b.accion, checada_id: b.checada_id, correccion_id: b.correccion_id, empleado_id: b.empleado_id,
-      tipo: b.tipo, hora: b.hora, motivo: b.motivo, base: b.base,
+      tipo: b.tipo, hora: b.hora, motivo: b.motivo, categoria: b.categoria, base: b.base,
     }, { actorId: req.usuarioId });
     res.status(201).json({ correccion });
   }));
@@ -180,7 +181,7 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
   app.post(`${P}/ajustes-dia`, ...puertas, manejar(async (req, res) => {
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const ajuste = await guardarAjusteDia(req.negocioId, {
-      empleado_id: b.empleado_id, fecha: b.fecha, tipo: b.tipo, minutos: b.minutos, justificada: b.justificada,
+      empleado_id: b.empleado_id, fecha: b.fecha, tipo: b.tipo, minutos: b.minutos, justificada: b.justificada, categoria: b.categoria,
       motivo: b.motivo, base: b.base,
     }, { actorId: req.usuarioId });
     res.status(201).json({ ajuste });
@@ -217,6 +218,12 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
     const r = await C.identificar(req.dispositivo, req.body);
     sinCache(res);
     res.json(r);
+  }));
+  app.post('/api/checador/semana', ...conTablet, manejar(async (req,res) => {
+    sinCache(res); res.json(await semanaParaEmpleado(req.dispositivo,req.body));
+  }));
+  app.post('/api/checador/semana/responder', ...conTablet, manejar(async (req,res) => {
+    sinCache(res); res.status(201).json(await responderSemana(req.dispositivo,req.body));
   }));
   app.post('/api/checador/checar', ...conTablet, manejar(async (req, res) => {
     const r = await C.checar(req.dispositivo, req.body, { ip: req.ip });

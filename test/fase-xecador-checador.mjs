@@ -886,7 +886,7 @@ if (PARTES.has('C')) {
     assert.strictEqual(await textoDe(pagina, '#c-hola'), '');
     // La tablet no guarda nada de los empleados (ni nombres ni números).
     const guardado = await pagina.evaluate(() => Object.keys(localStorage).sort());
-    assert.deepStrictEqual(guardado.filter((k) => !['xecador_tablet_token', 'xecador_llave', 'xecador_foto'].includes(k)), []);
+    assert.deepStrictEqual(guardado.filter((k) => !['xecador_tablet_token', 'xecador_llave', 'xecador_foto', 'xecador_zona'].includes(k)), []);
     await ctx.close();
   });
 
