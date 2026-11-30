@@ -712,6 +712,9 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
 .vk-hero .pos-card-value { font-size: 2rem; }
 .vk-sub { margin-top: 6px; font-size: 0.78rem; color: var(--color-text-secondary); }
 .vk-sub b { font-weight: 700; color: var(--color-text-primary); white-space: nowrap; }
+/* Ingreso real del negocio: venta − descuentos, sin los envíos (son del repartidor). */
+.vk-ingreso { margin-top: 2px; }
+.vk-ingreso b { color: #047857; }
 .vk-canales-fila { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .vk-canal-label { font-size: 0.75rem; color: var(--color-text-secondary); }
 .vk-canal-valor { font-size: 1.25rem; font-weight: 800; color: var(--color-text-primary); letter-spacing: -0.02em; white-space: nowrap; }
@@ -729,6 +732,7 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
 .vd-linea { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
 .vd-linea span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .vd-total { font-weight: 800; border-top: 1px solid var(--color-border); margin-top: 3px; padding-top: 6px; }
+.vd-ingreso { font-weight: 800; color: #047857; border-top: 1px solid var(--color-border); margin-top: 3px; padding-top: 6px; }
 .vd-fuera { color: var(--color-text-secondary); border-top: 1px dashed var(--color-border-strong); margin-top: 6px; padding-top: 6px; }
 .vd-notas { color: var(--color-text-muted); font-size: 0.76rem; margin-top: 6px; line-height: 1.45; }
 /* Análisis del periodo (Reportes → Ventas): ventas por día, promedio por día
@@ -2425,7 +2429,7 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
            incluye; los pedidos por canal juntos. Los id los llena cargarVentas. -->
       <div class="vk-env" data-tarjetas-ventas>
         <div class="vk">
-          <div class="pos-card vk-hero"><div class="pos-card-label">Total ventas</div><div class="pos-card-value" id="pos-total-val">$0</div><div class="vk-sub">Incluye <b id="pos-envios">$0</b> de envíos cobrados</div></div>
+          <div class="pos-card vk-hero"><div class="pos-card-label">Total ventas</div><div class="pos-card-value" id="pos-total-val">$0</div><div class="vk-sub">Incluye <b id="pos-envios">$0</b> de envíos cobrados</div><div class="vk-sub vk-ingreso">Ingreso real del negocio: <b id="pos-ingreso">$0</b></div></div>
           <div class="pos-card"><div class="pos-card-label">Pedidos</div><div class="pos-card-value" id="pos-pedidos">0</div></div>
           <div class="pos-card"><div class="pos-card-label">Ticket promedio</div><div class="pos-card-value" id="pos-promedio">$0</div></div>
           <div class="pos-card vk-canales"><div class="pos-card-label">Pedidos por canal</div>
@@ -11704,7 +11708,8 @@ function pintarDesgloseVentas(data) {
     <div class="vd-titulo">Cómo se forma el total ${rango ? `<span class="vd-rango">· ${esc(rango)}</span>` : ''}</div>
     ${linea('Venta bruta', pesosCorte(d.venta_bruta))}
     ${linea('− Descuentos', '−' + pesosCorte(d.descuentos))}
-    ${linea('+ Envíos cobrados', '+' + pesosCorte(d.envios_cobrados))}
+    ${linea('= Ingreso real del negocio', pesosCorte(d.ingreso_negocio), 'vd-ingreso')}
+    ${linea('+ Envíos cobrados (del repartidor)', '+' + pesosCorte(d.envios_cobrados))}
     ${linea('= Venta neta', pesosCorte(d.venta_neta), 'vd-total')}
     ${linea(`Cancelados excluidos (${Number(cancelados.num) || 0})`, pesosCorte(cancelados.total), 'vd-fuera')}
     ${notas.length ? `<div class="vd-notas">${notas.map(esc).join('<br>')}</div>` : ''}`;
@@ -12197,6 +12202,8 @@ async function cargarVentas(filtro = { periodo: 'hoy' }, opciones = {}) {
   const posRestaurante = document.getElementById('pos-restaurante');
   if (posRestaurante) posRestaurante.textContent = cuentaVentas(resumen.restaurante);
   document.getElementById('pos-envios').textContent     = pesosCorte(resumen.total_envios);
+  const posIngreso = document.getElementById('pos-ingreso');
+  if (posIngreso) posIngreso.textContent = pesosCorte(resumen.ingreso_negocio);
   pintarDesgloseVentas(ventasReporte);
   pintarAnalisisVentas(ventasReporte);
   pintarPaginasVentas(error ? null : data.paginacion);

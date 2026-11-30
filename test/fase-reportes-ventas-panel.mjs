@@ -195,6 +195,7 @@ page.on('pageerror', e => erroresPagina.push(e.message));
 
 const leer = (pg = page) => pg.evaluate(() => ({
   total: document.getElementById('pos-total-val').textContent,
+  ingreso: document.getElementById('pos-ingreso')?.textContent ?? null,
   pedidos: document.getElementById('pos-pedidos').textContent,
   filas: [...document.querySelectorAll('#ventas-body tr')].map(tr => [...tr.children].map(td => td.innerText.trim())),
   desglose: [...document.querySelectorAll('#ventas-desglose .vd-linea')].map(l => [...l.children].map(s => s.textContent.trim())),
@@ -260,11 +261,16 @@ try {
   await t('P3. el desglose trae bruta, descuentos, envíos, neta y cancelados, y cuadra', async () => {
     const v = await leer();
     const et = v.desglose.map(l => l[0]);
-    for (const e of ['Venta bruta', '− Descuentos', '+ Envíos cobrados', '= Venta neta', 'Cancelados excluidos (1)']) {
-      assert(et.includes(e), `falta «${e}»: ${et}`);
-    }
+    const ETIQUETAS = ['Venta bruta', '− Descuentos', '= Ingreso real del negocio', '+ Envíos cobrados (del repartidor)', '= Venta neta', 'Cancelados excluidos (1)'];
+    assert(JSON.stringify(et) === JSON.stringify(ETIQUETAS), `renglones u orden: ${et}`);
     const m = Object.fromEntries(v.desglose.map(l => [l[0], centavos(l[1])]));
-    assert(m['Venta bruta'] - Math.abs(m['− Descuentos']) + m['+ Envíos cobrados'] === m['= Venta neta'], `no cuadra: ${JSON.stringify(m)}`);
+    const envios = m['+ Envíos cobrados (del repartidor)'];
+    assert(m['Venta bruta'] - Math.abs(m['− Descuentos']) + envios === m['= Venta neta'], `no cuadra: ${JSON.stringify(m)}`);
+    // Ingreso real: bruta − descuentos, sin los $50 de envío de la tienda.
+    assert(m['Venta bruta'] - Math.abs(m['− Descuentos']) === m['= Ingreso real del negocio'], `ingreso ≠ bruta − descuentos: ${JSON.stringify(m)}`);
+    assert(m['= Ingreso real del negocio'] + envios === m['= Venta neta'], `ingreso + envíos ≠ venta neta: ${JSON.stringify(m)}`);
+    assert(m['= Ingreso real del negocio'] === 97590 && envios === 5000, `ingreso: ${JSON.stringify(m)}`);
+    assert(v.ingreso === '$975.90', `la tarjeta grande no dice el ingreso real: ${v.ingreso}`);
     assert(m['Cancelados excluidos (1)'] === 20000, `cancelados: ${m['Cancelados excluidos (1)']}`);
     assert(/\$1,056\.10/.test(v.desglose.find(l => l[0] === 'Venta bruta')[1]), `formato con miles: ${v.desglose[0]}`);
     assert(/01\/10\/2026 al 31\/10\/2026/.test(v.titulo), `rango: ${v.titulo}`);
@@ -319,7 +325,7 @@ try {
     await page.evaluate(() => cargarVentas({ desde: '2026-13-01' }));
     await page.waitForFunction(() => /Fechas inválidas/.test(document.getElementById('ventas-body').innerText));
     const v = await leer();
-    assert(v.total === '$0.00' && v.pedidos === '0' && v.desglose.length === 0, `quedó: ${JSON.stringify(v).slice(0, 200)}`);
+    assert(v.total === '$0.00' && v.ingreso === '$0.00' && v.pedidos === '0' && v.desglose.length === 0, `quedó: ${JSON.stringify(v).slice(0, 200)}`);
     assert(v.analisis === '' && v.paginas === '', `quedaron gráficas o páginas: ${v.analisis.slice(0, 80)} | ${v.paginas}`);
   });
 

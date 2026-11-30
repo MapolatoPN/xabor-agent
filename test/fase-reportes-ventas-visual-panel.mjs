@@ -64,7 +64,7 @@ const CUENTAS = new Map(MESEROS.map((m, j) => [m.cuenta, { mesero_id: `m${j}`, m
 // Con GRANDES encendido la tarjeta recibe cifras de siete dígitos.
 let GRANDES = false;
 let pidioConsejero = 0;
-const RESUMEN_GRANDE = { total_ventas: 8888888.88, num_pedidos: 12345, promedio: 9999.99, domicilios: 1234, recoger: 5678, restaurante: 5433, total_envios: 123456.78 };
+const RESUMEN_GRANDE = { total_ventas: 8888888.88, num_pedidos: 12345, promedio: 9999.99, domicilios: 1234, recoger: 5678, restaurante: 5433, total_envios: 123456.78, ingreso_negocio: 8765432.1 };
 const params = (query) => Object.fromEntries(new URLSearchParams(query));
 const listaSucursales = () => [{ ...SUC.a, actual: true }, { ...SUC.b, actual: false }];
 function responder(url, query) {
@@ -150,7 +150,8 @@ async function recargarVentas(page) {
 const medirTarjetas = (page) => page.evaluate(() => {
   const caja = document.querySelector('[data-tarjetas-ventas]');
   const g = caja.getBoundingClientRect();
-  const valores = [...caja.querySelectorAll('.pos-card-value, .vk-canal-valor')];
+  // #pos-ingreso: el ingreso real va en la tarjeta del total y tampoco se corta.
+  const valores = [...caja.querySelectorAll('.pos-card-value, .vk-canal-valor, #pos-ingreso')];
   const total = document.getElementById('pos-total-val');
   return {
     pagina: document.documentElement.scrollWidth, vista: document.documentElement.clientWidth,
@@ -160,6 +161,7 @@ const medirTarjetas = (page) => page.evaluate(() => {
       || v.closest('.pos-card').getBoundingClientRect().right > g.right + 1).map((v) => `${v.id}=${v.textContent}`),
     total: parseFloat(getComputedStyle(total).fontSize),
     otras: Math.max(...valores.filter((v) => v !== total).map((v) => parseFloat(getComputedStyle(v).fontSize))),
+    ingresoVisible: (() => { const e = document.getElementById('pos-ingreso'); const r = e && e.getBoundingClientRect(); return !!(r && r.width > 0 && r.height > 0); })(),
   };
 });
 // Una palabra partida entre dos renglones tiene dos rectángulos.
@@ -195,6 +197,7 @@ try {
         assert(!m.cortados.length, `${cuales}: a ${s.ancho}px (caja de ${m.caja}px, ${m.columnas} columnas) se cortan: ${m.cortados.join(', ')}`);
         assert(m.pagina <= m.vista, `${cuales}: a ${s.ancho}px la página se desplaza de lado (${m.pagina} > ${m.vista})`);
         assert(m.columnas === esperadas, `${cuales}: a ${s.ancho}px (caja de ${m.caja}px) hay ${m.columnas} columnas, no ${esperadas}`);
+        assert(m.ingresoVisible, `${cuales}: a ${s.ancho}px no se ve el ingreso real del negocio`);
         assert(m.total >= 24 && m.total > m.otras, `${cuales}: a ${s.ancho}px el total mide ${m.total}px y el mayor de los demás ${m.otras}px`);
         if (cuales === 'del servidor') vistos.push(`${s.ancho}:${m.caja}/${m.columnas}`);
       }
@@ -240,7 +243,7 @@ try {
     }));
     assert(v.total === '$8,888,888.88' && v.promedio === '$9,999.99', `montos: ${v.total} / ${v.promedio}`);
     assert(v.pedidos === '12,345' && v.domicilios === '1,234' && v.recoger === '5,678' && v.restaurante === '5,433', `conteos: ${JSON.stringify(v)}`);
-    assert(v.hero === 'Total ventas $8,888,888.88 Incluye $123,456.78 de envíos cobrados', `tarjeta del total: «${v.hero}»`);
+    assert(v.hero === 'Total ventas $8,888,888.88 Incluye $123,456.78 de envíos cobrados Ingreso real del negocio: $8,765,432.10', `tarjeta del total: «${v.hero}»`);
     assert(JSON.stringify(v.etiquetas) === JSON.stringify(['Total ventas', 'Pedidos', 'Ticket promedio', 'Pedidos por canal', 'A domicilio', 'Para recoger', 'Restaurante']), `etiquetas: ${v.etiquetas}`);
     assert(!v.etiquetas.some((x) => /\p{Extended_Pictographic}/u.test(x)), 'una etiqueta trae emoji');
     await p.close();
