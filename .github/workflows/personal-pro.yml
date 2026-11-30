@@ -75,3 +75,4 @@ jobs:
         run: |
           node test/fase-personal-pro.mjs
           node test/fase-personal-periodos-cierre.mjs
+          node test/fase-personal-asistencia.mjs

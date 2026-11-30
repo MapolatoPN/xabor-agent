@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Empleados · Xecador</title>
 <link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/personal-asistencia.css?v=1">
 <!--
   Xecador · directorio de empleados (primer entregable).
 
@@ -294,6 +295,7 @@
       <p class="pista-bloque">Horas computables = tiempo dentro del horario + extra autorizada. El descanso se paga. Las horas pendientes de revisión se muestran aparte. Abre un empleado para ver cada día.</p>
       <div class="barra"><input type="search" id="hs-buscar" aria-label="Buscar en la semana" placeholder="Buscar empleado en esta semana"><label class="bajas"><input type="checkbox" id="hs-incidencias"> Solo con incidencias</label></div>
       <div class="indicadores" id="hs-resumen" aria-live="polite"></div>
+      <div id="hs-asistencia"></div>
       <p class="pista-bloque">El empleado puede revisar la semana anterior y responder desde la tablet con su PIN. Si cambias un registro, se le pide revisarlo de nuevo.</p>
       <div class="lista" id="hs-lista"></div>
       <div id="hs-cierre" style="margin-top:18px"></div>
@@ -1531,9 +1533,13 @@ async function cargarHoras() {
   $('hs-semana').textContent = `${fechaCorta(lunes)} – ${fechaCorta(sumarDiasLocal(lunes, 6))}`;
   $('hs-siguiente').disabled = lunes >= lunesLocal(hoyLocal());
   $('hs-error').textContent = '';
+  HORAS_REPORTE=null;HORAS_EMPLEADOS=[];
+  for(const id of ['hs-lista','hs-cierre','hs-resumen'])$(id).replaceChildren();
+  window.XaborAsistenciaSemanal?.cargando();
   const r = await api(`${CH}/horas?semana=${encodeURIComponent(lunes)}`);
   if (turno !== TURNO_HS) return;
   if (!r.ok) {
+    window.XaborAsistenciaSemanal?.limpiar();
     if (r.status === 401 || r.status === 403 || String(r.datos?.codigo || '').startsWith('modulo_')) return manejarError(r, 'cargar las horas');
     $('hs-lista').replaceChildren();
     $('hs-error').textContent = textoDeError(r, 'cargar las horas');
@@ -1563,6 +1569,7 @@ function pintarHoras(empleados) {
   const cont = $('hs-lista');
   cont.replaceChildren();
   if (!empleados.length) {
+    window.XaborAsistenciaSemanal?.actualizar([],HORAS_REPORTE);
     const v = document.createElement('div');
     v.className = 'pista-bloque';
     v.textContent = 'Nadie trabajaba en el negocio esa semana.';
@@ -1570,8 +1577,9 @@ function pintarHoras(empleados) {
     return;
   }
   const buscar=plano($('hs-buscar').value.trim());
-  const conIncidencias=e=>e.totales.pendientes || e.totales.incompletos || e.totales.faltas || e.totales.retardos || e.avisos.length || ['en_desacuerdo','requiere_nueva_aceptacion'].includes(e.aceptacion?.estado);
-  const visibles=empleados.filter(e=>(!buscar || plano(e.nombre).includes(buscar) || String(e.numero).includes(buscar)) && (!$('hs-incidencias').checked || conIncidencias(e)));
+  const conIncidencias=e=>e.totales.pendientes || e.totales.incompletos || e.totales.faltas || e.totales.retardos || e.avisos.length || ['en_desacuerdo','requiere_nueva_aceptacion'].includes(e.aceptacion?.estado) || window.XaborAsistenciaSemanal?.conIncidencias(e,HORAS_REPORTE);
+  let visibles=empleados.filter(e=>(!buscar || plano(e.nombre).includes(buscar) || String(e.numero).includes(buscar)) && (!$('hs-incidencias').checked || conIncidencias(e)));
+  visibles=window.XaborAsistenciaSemanal?.actualizar(visibles,HORAS_REPORTE) || visibles;
   for (const e of visibles) cont.append(tarjetaHoras(e));
   if(!visibles.length) { const p=document.createElement('p'); p.className='pista-bloque';p.textContent='No hay empleados con esos filtros.';cont.append(p); }
 }
@@ -2485,5 +2493,6 @@ $('dlg-pin').addEventListener('close', olvidarPin);
 })();
 </script>
 <script src="/personal-operacion.js?v=168"></script>
+<script type="module" src="/personal-asistencia.js?v=1"></script>
 </body>
 </html>

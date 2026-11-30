@@ -296,7 +296,9 @@ El reconocimiento facial sigue en su rama separada. Esta entrega conserva el PIN
 
 Resultado del candidato: **223 pruebas aprobadas** (211 de las siete suites anteriores y 12 de Personal Pro), con Node 22.23.5, PostgreSQL local y Chromium. Predeploy 167 aplicado dos veces, reversa sin datos y reaplicación correctos; reversa con respuestas existentes rechazada sin pérdida. Capturas locales en informes/personal-pro/. Base de publicación verificada: 740545ee, rama feat/asistente-m3-encabezado; volver a comprobarla antes de publicar.
 
-## Ausencias por periodo y cierre semanal (candidato, migración 168)
+## Ausencias por periodo y cierre semanal (migración 168)
+
+Publicado con el PR 22, commit `3d51d488`.
 
 ### Solicitar y resolver un periodo
 
@@ -333,3 +335,27 @@ Para revertir se vuelve al binario anterior y se conservan las tablas nuevas. El
 La suite `test/fase-personal-periodos-cierre.mjs` valida permisos, periodos, saldos, cruces de año, concurrencia, copias del cierre, aislamiento entre negocios, reversa con datos y operación real con Chromium a 390 y 1280 px. Se ejecutan además las ocho suites anteriores. Capturas locales en `informes/personal-periodos/`.
 
 Resultado local: **246 pruebas aprobadas**, 223 anteriores y 23 nuevas, con Node 22.23.5 y PostgreSQL 18. Migración 168 aplicada dos veces, reversa vacía y reaplicación correctas; la reversa con datos se rechaza sin pérdida. La preparación de todas las migraciones desde una base vacía también pasó. El workflow `personal-pro.yml` repite las nueve suites de forma secuencial en PostgreSQL desechable, sin secretos de producción ni acceso externo desde los procesos de prueba.
+
+## Gráfico semanal de asistencia
+
+En **Checador → Horas de la semana**, la matriz **Asistencia de la semana** muestra un empleado por fila y los siete días de lunes a domingo. Comparte la semana, la búsqueda y el filtro de incidencias del reporte. El selector Mostrar filtra tanto el gráfico como las tarjetas de horas. No necesita migración ni consultas adicionales: interpreta el reporte de horas existente.
+
+- **✓ Jornada completa**: todas las horas programadas se cubrieron dentro del horario, sin retardo, salida anticipada ni registros pendientes.
+- **! Retardo o parcial**: asistió, pero llegó tarde, salió antes o no cubrió la jornada. La extra fuera del horario no sustituye las horas que faltaron dentro de él.
+- **× Falta**: el cálculo vigente marca falta sin justificar, después de terminar la jornada.
+- **P, V, I, J**: permiso, vacaciones, incapacidad u otra justificación. Se muestran aparte y no cuentan como asistencia ni falta sin justificar.
+- **! Por revisar, con borde punteado**: checadas pendientes, turno incompleto, jornada faltante o checada durante una ausencia aprobada.
+- **— Descanso / no laboraba**, **· Programado**, **◷ En turno**: no se convierten en faltas por estar vacíos. La zona del negocio y los turnos nocturnos siguen las reglas del reporte.
+
+**Semana cumplida** se muestra cuando terminó la semana y todas las jornadas tuvieron asistencia completa. Las semanas con ausencias justificadas tienen su propio estado. El balance cuenta días con asistencia cerrada, separa las justificaciones y avisa si hay un turno abierto. La aceptación del empleado y el cierre administrativo siguen siendo procesos distintos.
+
+Tocar una casilla muestra horario, entradas y salidas, horas, motivo y acceso a las checadas del día. Tocar el nombre abre las horas de esa persona. En celular cada empleado ocupa una tarjeta con sus siete días en una fila. Los símbolos, etiquetas accesibles y detalles acompañan al color.
+
+Al cambiar de semana se limpian los datos anteriores; una respuesta tardía no sustituye la semana nueva. Un fallo de conexión muestra el error y no conserva un gráfico o cierre de otra semana. La suite `fase-personal-asistencia.mjs` verifica 16 casos, incluidos datos reales de API, reglas de clasificación, filtros, lectura del detalle, 390/1280 px, respuestas fuera de orden y textos con HTML. Capturas en `informes/personal-asistencia/`.
+
+### Pendientes para completar la oferta Pro
+
+1. Prenómina: convertir las horas e incidencias revisadas en un resumen de importes y descuentos con reglas configuradas por el negocio.
+2. Vacaciones automáticas: antigüedad, reglas de acumulación y traslado de saldos. En la versión publicada los saldos se capturan manualmente por año.
+3. Validación e integración del reconocimiento facial, que permanece en una rama separada; la operación publicada usa PIN y foto opcional.
+4. Piloto de operación real con empleados, turnos nocturnos, correcciones y cierre semanal para confirmar que el flujo se entiende sin asistencia técnica.
