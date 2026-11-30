@@ -6,6 +6,7 @@
 <title>Empleados · Xecador</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/personal-asistencia.css?v=1">
+<link rel="stylesheet" href="/personal-calendario.css?v=170">
 <!--
   Xecador · directorio de empleados (primer entregable).
 
@@ -88,10 +89,12 @@
   .etq { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.4px; padding:3px 8px;
          border-radius:99px; background:#FEF2F2; color:#B91C1C; margin-left:6px; vertical-align:middle; }
   /* Pestañas: Empleados | Checador */
-  .pestanas { display:flex; gap:8px; margin-bottom:14px; border-bottom:1px solid var(--line); }
+  .pestanas { display:flex; gap:8px; margin-bottom:14px; border-bottom:1px solid var(--line); overflow-x:auto; }
   .pestanas button { background:none; border:none; color:var(--sub); font-size:16px; font-weight:800; padding:10px 6px;
                      min-height:44px; cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-1px; }
   .pestanas button[aria-selected="true"] { color:var(--texto); border-bottom-color:var(--accent); }
+  .pestanas button { flex-shrink:0; }
+  @media(max-width:480px){.pestanas{gap:4px}.pestanas button{font-size:14px;padding:10px 4px}}
   .etq.num { background:var(--accent); color:#fff; }
 
   /* Checador */
@@ -238,6 +241,7 @@
 
   <nav id="pestanas" class="pestanas oculto" role="tablist" aria-label="Secciones">
     <button type="button" role="tab" id="tab-empleados" aria-selected="true">Empleados</button>
+    <button type="button" role="tab" id="tab-turnos" aria-selected="false">Turnos</button>
     <button type="button" role="tab" id="tab-ausencias" aria-selected="false">Ausencias</button>
     <button type="button" role="tab" id="tab-checador" aria-selected="false">Checador <span id="tab-avisos" class="etq num oculto"></span></button>
   </nav>
@@ -252,6 +256,7 @@
     <div class="lista" id="lista"></div>
   </section>
 
+  <section id="turnos" class="oculto"></section>
   <section id="ausencias" class="oculto">
     <div class="bloque">
       <div class="bloque-cab"><div><h2>Permisos y vacaciones</h2><p class="pista-bloque">Registra un periodo completo y revisa las solicitudes de tu equipo.</p></div>
@@ -674,6 +679,7 @@ function mostrarEstado(titulo, detalle, { reintentar = null } = {}) {
   $('directorio').classList.add('oculto');
   $('checador').classList.add('oculto');
   $('ausencias').classList.add('oculto');
+  $('turnos').classList.add('oculto');
   $('pestanas').classList.add('oculto');
 }
 
@@ -767,6 +773,7 @@ function tarjeta(e) {
   det.className = 'det';
   const partes = [];
   if (e.puesto) partes.push(document.createTextNode(e.puesto));
+  if(e.usa_calendario)partes.push(document.createTextNode('Turnos por fecha en el calendario'));
   if (e.telefono) {
     const a = document.createElement('a');
     a.href = 'tel:' + String(e.telefono).replace(/[^\d+]/g, '');
@@ -1447,11 +1454,14 @@ function mostrarPestana(cual) {
   $('tab-empleados').setAttribute('aria-selected', String(cual === 'empleados'));
   $('tab-checador').setAttribute('aria-selected', String(cual === 'checador'));
   $('tab-ausencias').setAttribute('aria-selected', String(cual === 'ausencias'));
+  $('tab-turnos').setAttribute('aria-selected', String(cual === 'turnos'));
+  $('turnos').classList.toggle('oculto', cual !== 'turnos');
   $('ausencias').classList.toggle('oculto', cual !== 'ausencias');
   $('directorio').classList.toggle('oculto', cual !== 'empleados');
   $('checador').classList.toggle('oculto', cual !== 'checador');
   if (cual === 'checador') cargarChecador();
   else if(cual === 'ausencias') return window.XaborPersonalOperacion?.abrir();
+  else if(cual === 'turnos') return window.XaborCalendario?.abrir();
   else cargar();
 }
 
@@ -1645,6 +1655,7 @@ function filaDiaHoras(e, d) {
   det.className = 'det';
   const partes = [];
   if (d.jornada && d.empleado !== false) partes.push(`Jornada ${d.jornada.entrada}–${d.jornada.salida}`);
+  if(d.calendario)partes.push(d.calendario.accion==='descanso'?'Descanso del calendario':'Turno del calendario');
   for (const tu of d.turnos) {
     partes.push(`${tu.entrada ? horaLocal(tu.entrada) : '¿?'} a ${tu.salida ? horaLocal(tu.salida) : d.en_curso ? 'en turno' : '¿?'}`);
   }
@@ -2493,6 +2504,7 @@ $('dlg-pin').addEventListener('close', olvidarPin);
 })();
 </script>
 <script src="/personal-operacion.js?v=168"></script>
+<script src="/personal-calendario.js?v=170"></script>
 <script type="module" src="/personal-asistencia.js?v=1"></script>
 </body>
 </html>

@@ -379,6 +379,7 @@ const SCRIPTS = [
   // NULL en las corridas con la lista de revisiones. Va antes del binario: la
   // revisión de la mañana la escribe (aparte; si falla, la corrida sigue).
   '169-asistente-revisiones',
+  '170-personal-calendario',
 ];
 
 for (const nombre of CHECKS) {
