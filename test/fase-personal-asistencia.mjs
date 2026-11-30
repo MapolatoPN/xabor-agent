@@ -104,6 +104,7 @@ try{
   for(const [indice,label] of [[0,'Semana cumplida'],[1,'Con faltas'],[2,'Con incidencias'],[3,'Con ausencia justificada'],[4,'Por revisar'],[5,'Por revisar'],[6,'Con incidencias']])assert.match(await page.$eval(fila(empleados[indice].id),e=>e.textContent),new RegExp(label));
   assert.equal(await page.$eval(fila(empleados[3].id)+' [data-fecha="2026-11-04"] b',e=>e.textContent),'P');
   assert.equal((await page.$$eval('#as-contadores strong',els=>els.map(e=>e.textContent))).join(','),'1,1,2');
+  assert.equal(await page.$$eval('#as-matriz .as-fila',filas=>filas.every(f=>f.scrollWidth<=f.clientWidth)),true,'las columnas caben dentro del gráfico en escritorio');
   await (await page.$('.asistencia')).screenshot({path:resolve(capturas,'semana-1280.png')});
  });
  await t('10. filtros y búsqueda se aplican al gráfico y a las tarjetas del mismo reporte',async()=>{
