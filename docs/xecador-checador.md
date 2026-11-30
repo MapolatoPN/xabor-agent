@@ -754,6 +754,8 @@ El botón «Capturar sueldos» de Equipo abre una tabla con todo el personal act
 - Solo se mandan los renglones nuevos o cambiados. Una tarifa acordada se conserva.
 - Si un renglón falla, los demás se guardan y la tabla dice cuántos quedaron. Reintentar usa la misma clave y no duplica.
 
+En Cambiar sueldo y en Capturar sueldos, el aviso de error se quita en cuanto se corrige algo; al guardar se revisa de nuevo. La nota de cada renglón («Sin conexión», «Guardado») se queda.
+
 ### Pruebas
 
 `test/fase-personal-ficha.mjs` (puerto 4791; con `SOLO_MODELO=1` corre solo los casos del modelo). Cubre:

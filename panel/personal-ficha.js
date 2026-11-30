@@ -457,6 +457,8 @@ $('su-otra').addEventListener('change', () => { pintarTarifaSu(); if ($('su-otra
 $('su-desde').addEventListener('change', () => textoDesde('su-desde', 'su-desde-texto'));
 $('su-cancelar').addEventListener('click', () => $('dlg-sueldo').close());
 $('dlg-sueldo').addEventListener('close', () => { turnoSu++; });
+// El aviso es de lo que se intentó guardar: en cuanto se corrige algo, se quita. Al guardar se revisa de nuevo.
+$('su-form').addEventListener('input', () => { $('su-error').textContent = ''; });
 $('su-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   if (!SU || $('su-guardar').disabled) return;
@@ -545,6 +547,8 @@ async function capturarSueldos() {
 $('ss-desde').addEventListener('change', () => textoDesde('ss-desde', 'ss-desde-texto'));
 $('ss-cancelar').addEventListener('click', () => $('dlg-sueldos').close());
 $('dlg-sueldos').addEventListener('close', () => { turnoSs++; });
+// Igual que en Cambiar sueldo; la nota de cada renglón («Sin conexión», «Guardado») se queda.
+$('ss-form').addEventListener('input', () => { $('ss-error').textContent = ''; });
 $('ss-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   if ($('ss-guardar').disabled) return;

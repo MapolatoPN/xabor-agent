@@ -303,6 +303,7 @@ try{
   await page.click('#su-guardar');assert.equal(await page.$eval('#su-error',x=>x.textContent),'Escribe el motivo del cambio.');
   await page.click('#su-otra');assert.equal(await page.$eval('#su-hora',x=>x.classList.contains('oculto')),false);
   await page.type('#su-hora','70');await page.type('#su-motivo','Aumento acordado');
+  assert.equal(await page.$eval('#su-error',x=>x.textContent),'','el aviso se quita al corregir');
   await (await page.$('#dlg-sueldo')).screenshot({path:resolve(capturas,'cambiar-sueldo-1280.png')});
   await page.click('#su-guardar');await page.waitForFunction(()=>!document.querySelector('#dlg-sueldo').open);await esperaFicha();
   await page.waitForFunction(()=>document.querySelector('#fi-sueldo-cuerpo').innerText.includes('$3,000.00'));
@@ -339,6 +340,7 @@ try{
   assert.equal(await page.$eval('#ss-error',x=>x.textContent),'Revisa el renglón marcado: no se guardó nada.');
   assert.equal((await sueldos(luis)).length,0);
   await page.$eval(fila(sofia.id),x=>{x.value='';});await page.type(fila(sofia.id),'2200');
+  assert.equal(await page.$eval('#ss-error',x=>x.textContent),'','el aviso se quita al corregir el renglón');
   await (await page.$('#dlg-sueldos')).screenshot({path:resolve(capturas,'capturar-sueldos-1280.png')});
   await page.click('#ss-guardar');await page.waitForFunction(()=>!document.querySelector('#dlg-sueldos').open,{timeout:10000});
   assert.match(await page.$eval('#aviso',x=>x.textContent),/Se guardaron 2 sueldos/);
