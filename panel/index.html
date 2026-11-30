@@ -1445,6 +1445,10 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
      Corte. Huella = sha256 del archivo; fase-restaurante-bitacora-cambios la exige. -->
 <script src="/bitacora-cuentas.js?v=70253a1f"></script>
 <script src="/usuarios-permisos.js?v=9d44e3f7"></script>
+<!-- Entrar con PIN (177): «Cambiar de usuario» de la cabecera y los aparatos
+     de Configuración › Usuarios. Huella = sha256 del archivo;
+     fase-entrar-con-pin la exige. -->
+<script src="/entrar-con-pin.js?v=d89ae684"></script>
 <!-- Asistente del restaurante (Fase 4): su pestaña en Reportes. Ya no va en
      la campanita, que es para atender clientes. Huella = sha256 del archivo;
      fase-asistente-f4-panel la exige. -->
@@ -1477,6 +1481,9 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
   <!-- Avisos (🔔 con los que faltan por ver): lo pinta avisos-panel.js solo
        para el administrador y con avisos_panel_v1 encendida. -->
   <button class="header-btn" id="btn-avisos" type="button" hidden></button>
+  <!-- «Cambiar de usuario»: lo pinta entrar-con-pin.js solo en un aparato dado
+       de alta de esta sucursal (177). -->
+  <button class="header-btn" id="btn-cambiar-usuario" type="button" hidden></button>
   <button class="header-btn" id="btn-sucursal" type="button" hidden></button>
   <button class="header-btn danger" onclick="cerrarSesion()">🔒<span class="btn-label"> Salir</span></button>
 </header>
@@ -3272,6 +3279,8 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
           <div style="color:#aaa;text-align:center;padding:40px;">Cargando usuarios...</div>
         </div>
       </div>
+      <!-- Aparatos para entrar con PIN (177): lo pinta entrar-con-pin.js. -->
+      <div id="usr-aparatos"></div>
 
       <!-- Modal clave para autorizar -->
       <div id="usr-pin-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:9999;align-items:center;justify-content:center;">
@@ -12959,17 +12968,23 @@ async function cargarUsuarios() {
     // operador viven en usuarios-permisos.js.
     const UP = window.XaborUsuariosPermisos;
     if (UP) await UP.recordar(usuarios);
+    // Entrar con PIN (177): acceso al panel, PIN de entrada y aparatos viven en
+    // entrar-con-pin.js.
+    const EP = window.XaborEntrarConPin;
+    if (EP) EP.pintarAparatos();
     cont.innerHTML = usuarios.map(u => `
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid #f0ede6;flex-wrap:wrap;">
         <div>
           <div style="font-weight:700;font-size:0.92rem;">${escaparHTML(u.nombre)} ${u.activo ? '' : '<span style="color:#ef4444;font-size:0.75rem;font-weight:600;">(inactivo)</span>'}</div>
-          <div style="color:#888;font-size:0.8rem;">${u.rol === 'mesero' ? 'Mesero o cajera · acceso por PIN' : escaparHTML(u.email || '') + (u.rol === 'admin' ? ' · Administrador' : ' · Operador')} · alta ${new Date(u.created_at).toLocaleDateString('es-MX')}</div>
+          <div style="color:#888;font-size:0.8rem;">${u.rol === 'mesero' ? 'Mesero o cajera · acceso por PIN' : (u.email ? escaparHTML(u.email) + ' · ' : '') + (u.rol === 'admin' ? 'Administrador' : 'Operador')} · alta ${new Date(u.created_at).toLocaleDateString('es-MX')}</div>
           ${UP ? UP.linea(u) : ''}
           ${usrLineaPin(u)}
+          ${EP ? EP.linea(u) : ''}
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
           ${UP ? UP.boton(u) : ''}
           ${usrBotonesPin(u)}
+          ${EP ? EP.boton(u) : ''}
           <button onclick="toggleUsuarioEstado('${u.id}', ${!u.activo})"
             style="padding:6px 14px;border-radius:8px;border:1px solid ${u.activo ? '#ef4444' : '#22c55e'};background:#fff;color:${u.activo ? '#ef4444' : '#22c55e'};cursor:pointer;font-size:0.8rem;font-weight:700;">
             ${u.activo ? 'Desactivar' : 'Activar'}

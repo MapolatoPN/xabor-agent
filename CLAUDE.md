@@ -156,6 +156,20 @@ El token se genera como `hash(contraseña)`. El middleware `requireAdmin` compar
 > `test/fase-permisos-por-persona.mjs` barre todas las rutas de
 > administrador como Encargado.
 >
+> **Entrar con PIN (Fase 2, migración 177).** En un aparato dado de alta
+> (cookie `xabor_aparato`; en `aparatos_pin` solo su sha256), `/login`
+> muestra «¿Quién eres?» y el staff entra con su nombre y su PIN; el
+> administrador sigue con correo. La sesión lleva `apa` (el aparato) en el
+> token y `sesionDeAparatoValida()` (`src/services/aparatosPin.js`) la
+> exige en TODO punto que lee la membresía de una sesión del panel (HTTP y
+> WebSocket): una lectura nueva de membresía sin esa revisión rompe
+> `test/fase-entrar-con-pin.mjs`. No cambia de sucursal ni abre Superadmin.
+> «Cambiar de usuario» cierra la sesión anterior solo tras el PIN bueno.
+> Intentos por persona en la MISMA llave que la estación de meseros. Un
+> «Mesero o cajera» con «Dar acceso al panel» pasa a `staff` y sale de
+> `/mesero`. Rutas en `aparatosPinRutas.js`; operación y reversa en
+> `docs/entrar-con-pin.md`.
+>
 > **Portal del repartidor** (`/api/repartidor/*` salvo las ofertas): solo para
 > un negocio activo con el módulo «repartidores» encendido; apagarlo cierra
 > también los tokens ya emitidos. Una suite que use el portal debe encender

@@ -42,6 +42,10 @@ export function registrarRutasSuperadmin2fa(app, { leerCookieSesion }) {
       if (payload.sop === true) {
         return res.status(403).json({ error: 'Estás en una sesión de soporte — sal de soporte para usar la consola de Superadmin' });
       }
+      // Estación de meseros o PIN de aparato (177): sesiones operativas.
+      if (payload.est === true || payload.apa) {
+        return res.status(403).json({ error: 'La sesión operativa no permite usar la consola de Superadmin' });
+      }
       if (!(await esSuperadmin(payload.usuarioId, { iat: payload.iat }))) {
         return res.status(403).json({ error: 'Acceso exclusivo del propietario de la plataforma' });
       }

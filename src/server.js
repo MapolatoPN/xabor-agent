@@ -207,6 +207,10 @@ import { permisosEfectivos, permisoDeRuta, perfilDe, PERMISO_EVENTO_WS, normaliz
 import { verifyPasswordAsync } from './services/password.js';
 import { tomarLugares, limpiarLlave, purgarLimitesVencidos } from './services/limitesPersistentes.js';
 import { cerrarSesion, cargarSesionesRevocadas, purgarSesionesRevocadas } from './services/sesionesRevocadas.js';
+// Fase 2 de usuarios (177): entrar con PIN en aparatos dados de alta. Toda
+// puerta que valida una sesión del panel llama a sesionDeAparatoValida.
+import { sesionDeAparatoValida, aparatoDeLaPeticion } from './services/aparatosPin.js';
+import { registrarRutasAparatosPin } from './services/aparatosPinRutas.js';
 import { sesion2faVigente } from './services/superadmin2fa.js';
 import { registrarRutasSuperadmin2fa } from './services/superadmin2faRutas.js';
 import { contextoSuperadmin } from './services/contextoSuperadmin.js';
@@ -465,6 +469,12 @@ function requireSesionNegocio(rolMinimo) {
         code: 'MESERO_SIN_ACCESO_PANEL',
       });
     }
+    // Sesión abierta con PIN en un aparato (177): vale solo con la cookie de
+    // ESE aparato, mientras siga dado de alta y la persona siga siendo staff.
+    if (!(await sesionDeAparatoValida(req, payload, membresia))) {
+      limpiarCookieSesion(res);
+      return res.status(401).json({ error: 'Este aparato ya no está dado de alta: entra de nuevo', code: 'APARATO_NO_VIGENTE' });
+    }
 
     if (rolMinimo) {
       const nivelUsuario  = JERARQUIA_ROLES[membresia.rol] || 0;
@@ -485,6 +495,7 @@ function requireSesionNegocio(rolMinimo) {
     req.rol = membresia.rol;
     req.membresia = membresia;
     req.permisos = permisosEfectivos(membresia);
+    req.aparatoId = payload.apa || null;
     next();
   };
 }
@@ -603,6 +614,12 @@ function resolverNegocioSeguro(rolMinimo) {
           code: 'MESERO_SIN_ACCESO_PANEL',
         });
       }
+      // Mismo candado que en requireSesionNegocio: una sesión con PIN (177)
+      // solo vale en su aparato, vigente, y para staff.
+      if (!(await sesionDeAparatoValida(req, payload, membresia))) {
+        limpiarCookieSesion(res);
+        return res.status(401).json({ error: 'Este aparato ya no está dado de alta: entra de nuevo', code: 'APARATO_NO_VIGENTE' });
+      }
       // Permisos por persona (176): una ruta de administrador deja pasar a un
       // staff SOLO si su método + patrón exacto está en RUTAS_POR_PERMISO
       // (services/permisos.js) y esa persona tiene el permiso. Sin req.route
@@ -628,6 +645,7 @@ function resolverNegocioSeguro(rolMinimo) {
       req.negocioId = payload.negocioId;
       req.rol = membresia.rol;
       req.permisos = permisos;
+      req.aparatoId = payload.apa || null;
       req.esNegocioPorDefecto = payload.negocioId === negocioDefaultId;
       req.sesionNueva = true;
       return next();
@@ -1030,6 +1048,8 @@ async function autenticarUpgradePanel(req, upgrade) {
   // Misma revocación que en las rutas HTTP: una contraseña restablecida
   // cierra también los WebSocket abiertos con la sesión anterior.
   if (sesionAnteriorAlCambioDePassword(payload, membresia)) return rechazar(401, 'Unauthorized');
+  // Una sesión con PIN (177) solo abre el WebSocket desde su aparato vigente.
+  if (!(await sesionDeAparatoValida(req, payload, membresia))) return rechazar(401, 'Unauthorized');
   if (!(await accesoComercialBasico(payload.negocioId))) return rechazar(402, 'Payment Required');
 
   aceptar({
@@ -1046,6 +1066,8 @@ async function autenticarUpgradePanel(req, upgrade) {
       const actual = await obtenerMembresiaUsuarioNegocio(sesion.usuarioId, sesion.negocioId);
       if (!actual?.activo || !JERARQUIA_ROLES[actual.rol]) return null;
       if (sesionAnteriorAlCambioDePassword(sesion, actual)) return null;
+      // Dar de baja el aparato corta también los eventos en vivo (177).
+      if (!(await sesionDeAparatoValida(req, sesion, actual))) return null;
       if (!(await accesoComercialBasico(sesion.negocioId))) return null;
       return { rol: actual.rol, permisos: permisosEfectivos(actual) };
     },
@@ -1070,7 +1092,8 @@ async function autenticarUpgradeSuperadmin(req, upgrade) {
   const payload = verificarTokenSesion(token);
   if (!payload || !payload.usuarioId) return rechazar(401, 'Unauthorized');
 
-  if (payload.sop === true || payload.est === true) return rechazar(403, 'Forbidden');
+  // Ni soporte, ni estación de meseros, ni una sesión con PIN de aparato (177).
+  if (payload.sop === true || payload.est === true || payload.apa) return rechazar(403, 'Forbidden');
   const esSuper = await esSuperadmin(payload.usuarioId, { iat: payload.iat });
   if (!esSuper) return rechazar(403, 'Forbidden');
   // Mismo segundo factor que requireSuperadmin (144). Un fallo de la base no
@@ -1089,7 +1112,7 @@ async function autenticarUpgradeSuperadmin(req, upgrade) {
     terminalId: null,
     validarAcceso: async () => {
       const sesion = verificarTokenSesion(token);
-      if (!sesion || sesion.sop === true || sesion.est === true ||
+      if (!sesion || sesion.sop === true || sesion.est === true || sesion.apa ||
           !(await esSuperadmin(sesion.usuarioId, { iat: sesion.iat })) ||
           !(await sesion2faVigente(req, { usuarioId: sesion.usuarioId, tokenSesion: token }))) return null;
       return { rol: 'superadmin' };
@@ -1250,6 +1273,20 @@ function enviarConSesionVigente(client, mensaje, restriccion = null) {
     try { client.close(1011, 'No se pudo comprobar el acceso'); } catch { client.terminate(); }
   });
   return client.envioPendienteSesion;
+}
+
+// Revalida YA (sin esperar al reloj de 30 s ni a un evento que le toque) cada
+// socket del panel de un negocio: el que perdió el acceso se cierra con 1008.
+// Lo usan la baja de un aparato y los cambios de acceso o de PIN (177): un
+// evento de Chats no le llega a una cajera, así que no sirve de despertador.
+function revalidarSocketsNegocio(negocioId) {
+  let revisados = 0;
+  wss.clients.forEach(client => {
+    if (client.readyState !== 1 || client.tipo !== 'panel' || client.negocioId !== negocioId) return;
+    enviarConSesionVigente(client);
+    revisados++;
+  });
+  return revisados;
 }
 
 export function broadcastNegocio(negocioId, data, opciones = {}) {
@@ -2792,7 +2829,8 @@ app.post('/api/auth/negocio/logout', async (req, res) => {
 // la de la estación de meseros no cambian por aquí: tienen su propia puerta.
 app.get('/api/auth/sucursales', requireSesionNegocio(), async (req, res) => {
   try {
-    if (req.esSoporte) return res.json({ actual: req.negocioId, puedeCambiar: false, puedeAbrirSuperadmin: false, sucursales: [] });
+    // Soporte y la sesión con PIN de un aparato (177, de UNA sucursal) no cambian.
+    if (req.esSoporte || req.aparatoId) return res.json({ actual: req.negocioId, puedeCambiar: false, puedeAbrirSuperadmin: false, sucursales: [] });
     const [sucursales, puedeAbrirSuperadmin] = await Promise.all([
       sucursalesParaCambio(req.usuarioId, req.negocioId),
       esSuperadmin(req.usuarioId),
@@ -2810,6 +2848,9 @@ app.post('/api/auth/cambiar-sucursal', rateLimitMiddleware(req => `cambio-suc:${
     try {
       if (req.esSoporte) {
         return res.status(403).json({ error: 'Una sesión de soporte no cambia de sucursal: sal a Superadmin y entra a la otra', code: 'SOPORTE_NO_CAMBIA' });
+      }
+      if (req.aparatoId) {
+        return res.status(403).json({ error: 'Este aparato es de una sola sucursal: para la otra, entra con tu correo', code: 'APARATO_NO_CAMBIA' });
       }
       // Solo la sesión del panel (cookie): es la que se reemplaza.
       const tokenActual = leerCookieSesion(req);
@@ -2965,6 +3006,15 @@ app.get('/api/auth/me', requireSesionNegocio(), async (req, res) => {
   // vuelve a decidir (resolverNegocioSeguro + RUTAS_POR_PERMISO).
   respuesta.permisos = [...(req.permisos || [])];
   if (req.rol === 'staff') respuesta.perfil = perfilDe(req.membresia);
+  // Fase 2 de usuarios (177): si este navegador es un aparato dado de alta de
+  // ESTE negocio, el panel ofrece «Cambiar de usuario». entroConPin: la sesión
+  // se abrió con PIN (no muestra el cambio de sucursal).
+  const aparato = req.esSoporte ? null : await aparatoDeLaPeticion(req);
+  respuesta.aparato = aparato && aparato.negocio_id === req.negocioId ? { nombre: aparato.nombre } : null;
+  respuesta.entroConPin = !!req.aparatoId;
+  // En una caja compartida la cabecera dice quién está dentro: es lo que
+  // evita cobrar a nombre de otra persona. Solo en la sesión con PIN.
+  if (req.aparatoId) respuesta.nombre = (await obtenerUsuarioPorId(req.usuarioId))?.nombre || null;
   // El plan del panel procede del alta verificada, nunca de un parámetro del
   // navegador ni del nombre de un preset asignado a un negocio anterior.
   try {
@@ -7273,6 +7323,15 @@ app.delete('/api/admin/usuarios/:usuarioId/pin-autorizacion', requireAdminModern
   } catch (e) { manejarErrorRestaurante(res, e); }
 });
 
+// Fase 2 de usuarios (177): «¿Quién eres?» y entrar con PIN en un aparato
+// dado de alta; alta y baja de aparatos; «Mesero o cajera» ↔ personal del
+// panel; cambiar el PIN de entrada. Los intentos de PIN por persona cuentan en
+// la MISMA llave que la estación de meseros (el PIN es el mismo).
+registrarRutasAparatosPin(app, {
+  requireAdminModerno, requireModulo, leerCookieSesion, setCookieSesion, revalidarSocketsNegocio,
+  limites: { porPersona: PIN_MESERO_INTENTOS, porAparato: PIN_ESTACION_INTENTOS, ventanaMs: QUINCE_MIN_MS },
+});
+
 app.post('/api/admin/usuarios', requireAdminModerno, requireModulo('usuarios'), async (req, res) => {
   const { nombre, email, password, tipo, pin } = req.body;
   if (typeof nombre !== 'string' || !nombre.trim()) {
@@ -7373,7 +7432,7 @@ async function requireSuperadmin(req, res, next) {
     if (payload.sop === true) {
       return res.status(403).json({ error: 'Estás en una sesión de soporte — sal de soporte para usar la consola de Superadmin' });
     }
-    if (payload.est === true) return res.status(403).json({ error: 'La sesión operativa no permite usar la consola de Superadmin' });
+    if (payload.est === true || payload.apa) return res.status(403).json({ error: 'La sesión operativa no permite usar la consola de Superadmin' });
     const esSuper = await esSuperadmin(payload.usuarioId, { iat: payload.iat });
     if (!esSuper) return res.status(403).json({ error: 'Acceso exclusivo del propietario de la plataforma' });
     // Segundo factor (144): la contraseña sola ya no abre la consola. La

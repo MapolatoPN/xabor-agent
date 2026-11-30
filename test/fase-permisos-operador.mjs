@@ -45,7 +45,8 @@ const RUTAS = SERVER + '\n' + readFileSync(join(__dirname, '..', 'src', 'service
   + '\n' + readFileSync(join(__dirname, '..', 'src', 'services', 'campanasWaRutas.js'), 'utf8')
   + '\n' + readFileSync(join(__dirname, '..', 'src', 'services', 'clientesSaneamientoRutas.js'), 'utf8')
   + '\n' + readFileSync(join(__dirname, '..', 'src', 'services', 'avisoPromocionesRutas.js'), 'utf8')
-  + '\n' + readFileSync(join(__dirname, '..', 'src', 'services', 'lineasEstructuradasRutas.js'), 'utf8');
+  + '\n' + readFileSync(join(__dirname, '..', 'src', 'services', 'lineasEstructuradasRutas.js'), 'utf8')
+  + '\n' + readFileSync(join(__dirname, '..', 'src', 'services', 'aparatosPinRutas.js'), 'utf8');
 
 let pasadas = 0, fallidas = 0;
 const fallos = [];

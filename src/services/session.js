@@ -85,11 +85,16 @@ export function revocarTokenSesion(token) {
 // /api/auth/mesero/login y solo abre la operación de Restaurante, nunca el
 // panel administrativo. Va dentro del payload firmado, así que el cliente no
 // puede fabricarla ni convertir una sesión normal en una de mesero.
-export function crearTokenSesion({ usuarioId, negocioId, rol, sop, est }, duracionMs = DURACION_MS) {
+// `apa` (177): id del aparato dado de alta donde la persona entró con su PIN
+// (/api/auth/aparato/entrar). Una sesión así solo vale con la cookie de ESE
+// aparato y mientras siga dado de alta: lo revisa sesionDeAparatoValida
+// (aparatosPin.js) en cada middleware de sesión. Firmado como lo demás.
+export function crearTokenSesion({ usuarioId, negocioId, rol, sop, est, apa }, duracionMs = DURACION_MS) {
   const now = Date.now();
   const payload = { usuarioId, negocioId, rol, iat: now, exp: now + duracionMs };
   if (sop === true) payload.sop = true;
   if (est === true) payload.est = true;
+  if (typeof apa === 'string' && apa) payload.apa = apa;
   const payloadB64 = Buffer.from(JSON.stringify(payload)).toString('base64url');
   const sig = firmar(payloadB64);
   return `${payloadB64}.${sig}`;
@@ -101,10 +106,12 @@ export function crearTokenSesion({ usuarioId, negocioId, rol, sop, est }, duraci
 // (sigue caducando a las 12 h del login real) y un restablecimiento de
 // contraseña posterior al login la sigue cerrando igual
 // (sesiones_invalidas_antes se compara contra `iat`). Nunca reemite una sesión
-// de soporte ni de estación de meseros: esas tienen su propia puerta. Quién
-// puede ir a qué negocio NO se decide aquí (ver services/cambioSucursal.js).
+// de soporte ni de estación de meseros: esas tienen su propia puerta. Tampoco
+// una sesión abierta con PIN en un aparato (`apa`): el aparato es de UNA
+// sucursal. Quién puede ir a qué negocio NO se decide aquí (ver
+// services/cambioSucursal.js).
 export function reemitirTokenSesion(payload, { negocioId, rol }) {
-  if (!payload || payload.sop === true || payload.est === true) return null;
+  if (!payload || payload.sop === true || payload.est === true || payload.apa) return null;
   if (!payload.usuarioId || !payload.iat || !payload.exp || Date.now() > payload.exp) return null;
   if (typeof negocioId !== 'string' || !negocioId || typeof rol !== 'string' || !rol) return null;
   // `cs`: marca aleatoria de cada cambio. Sin ella, ir de Obispado a Acuña y

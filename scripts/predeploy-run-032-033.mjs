@@ -399,10 +399,13 @@ const SCRIPTS = [
   // antes). Va antes del binario: la pantalla de Usuarios las escribe. Va
   // después de la 173 porque se publicó después; no dependen una de la otra.
   '176-permisos-por-persona',
+  // 177 (30-nov-2026): aparatos dados de alta para entrar con PIN (Fase 2 de
+  // usuarios). Aditiva: una tabla nueva, nace vacía. No depende de la 176.
+  '177-aparatos-pin',
   // 174: checador, por qué una checada quedó «sin foto». Una columna NULL en
   // xecador_checadas. Va antes del binario: la tablet nueva manda el motivo y
   // el servidor lo escribe al registrar. Va al final porque se publicó después
-  // de la 176; no depende de ella (solo de las tablas del Xecador).
+  // de la 176 y la 177; no depende de ellas (solo de las tablas del Xecador).
   '174-xecador-foto-motivo',
 ];
 
