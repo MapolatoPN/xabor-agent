@@ -112,6 +112,7 @@
       "padre": "tab-ventas",
       "barra": "pestanas-reportes",
       "pestanas": {
+        "asistente": { "rotulo": "Asistente", "accion": "bnavTab('asistente')", "adminOnly": true, "modulo": "pos", "ruta": "reportes/asistente" },
         "ventas": { "rotulo": "Ventas", "accion": "bnavTab('ventas')", "adminOnly": true, "modulo": "pos", "ruta": "reportes", "alias": "ventas" },
         "productos": { "rotulo": "Productos", "accion": "bnavTab('productos')", "adminOnly": true, "modulo": "pos", "ruta": "reportes/productos" },
         "transacciones": { "rotulo": "Transacciones", "accion": "bnavTab('transacciones')", "adminOnly": true, "modulo": "pos", "ruta": "reportes/transacciones" },
