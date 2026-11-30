@@ -394,3 +394,25 @@ El runner ejecuta `predeploy-170-personal-calendario.mjs` después de la 169. La
 La suite `test/fase-personal-calendario.mjs` cubre concurrencia, reintentos, lotes atómicos, fechas protegidas, cruces nocturnos y de semana, vacaciones sobre turnos por fecha, integridad de semanas pasadas, aislamiento, CSV, historial, edición y copia con Chromium a 390/1280 px, respuestas tardías y modo de consulta. Se suma a las diez suites anteriores. Capturas locales en `informes/personal-calendario/`.
 
 Resultado local: **291 pruebas aprobadas**, 262 anteriores y 29 nuevas, con Node 22.23.5, PostgreSQL 18 y Chromium. Preparación de esquema desde cero, reversa vacía y reaplicación doble de la 170 verificadas. Con planeación registrada, la reversa se detiene sin borrar historia.
+
+## Prenómina semanal (migración 171)
+
+En Personal › Prenómina se elige el lunes de la semana, se configura el sueldo semanal de cada empleado y se revisan sus importes. La tarifa ordinaria por hora se captura explícitamente; no se infiere dividiendo el sueldo entre horas. Cada versión conserva vigencia, autor y motivo. Una vigencia futura no modifica semanas anteriores.
+
+La preparación requiere una semana cerrada y vigente en Checador, sueldo para todos los empleados y confirmación individual de revisión. Usa la copia aprobada del cierre y los minutos de extras autorizadas. Calcula doble y triple con centavos enteros y redondeo por concepto. Faltas, retardos, altas/bajas, domingos, descansos/festivos y vacaciones se señalan para revisar el sueldo o agregar los conceptos correspondientes, evitando descuentos y recargos automáticos sin contexto. Los descuentos requieren autorización expresa y motivo; la casilla documenta una decisión administrativa, no sustituye sus documentos de soporte. El total propuesto no puede ser negativo.
+
+Permite agregar bonos, prima dominical, descanso/festivo, prima vacacional, otros adicionales y descuentos documentados. No calcula ISR, IMSS u otras retenciones, no timbra CFDI y no ejecuta pagos. El CSV lo indica como prenómina para revisión. No debe presentarse como recibo ni como cálculo fiscal definitivo.
+
+Cada preparación guarda el cierre, la versión de cada sueldo, los conceptos, las revisiones y el total. Preparaciones y sueldos son de solo inserción. Si cambian la asistencia, el cierre o un sueldo aplicable, la versión anterior queda «Requiere revisión» y su CSV conserva los importes originales con ese aviso. Una versión sustituida también se identifica como histórica al descargarla. Las revisiones de la pantalla se limpian cuando cambia la fuente.
+
+Las mismas tres puertas de Personal protegen sueldos, preparación y exportación: administrador con sesión propia, permiso del negocio y módulo contratado. Ni la tablet, ni staff, ni soporte reciben los importes.
+
+### Vigencias de los límites de jornada
+
+Fuente: [LFT vigente, reforma DOF 01-05-2026 y transitorios segundo y cuarto](https://www.diputados.gob.mx/LeyesBiblio/pdf/LFT.pdf). El máximo semanal ordinario pasa de 48 h en 2026 a 46/44/42/40 en 2027/2028/2029/2030. Las extras dobles tienen topes de 9/9/10/11/12 h respectivamente. Desde mayo de 2026 los avisos diarios usan 4 h en hasta 4 días, y se advierte al superar 12 h totales en un día o el límite extraordinario más sus 4 h adicionales. Las semanas que cruzan una vigencia llevan aviso y bloquean la valoración automática de extras: requieren revisar su distribución administrativamente. Estos límites generan avisos, sin omitir el tiempo registrado ni reducir el sueldo.
+
+Las copias históricas cerradas permanecen intactas. Un cambio en el cálculo que afecte su huella exige revisar y cerrar otra versión; el sistema no presenta la anterior como vigente silenciosamente.
+
+### Despliegue y recuperación
+
+El predeploy ejecuta la 171 después de la 170. Es aditiva e idempotente; no configura sueldos ni prepara nóminas reales. Con historial, la reversa SQL se detiene sin borrarlo; se puede revertir el código conservando estas tablas y el lector del calendario 170. Pruebas en `test/fase-personal-prenomina.mjs`: dinero, permisos, concurrencia, preparación/cierre, cambios de sueldo, CSV, inmutabilidad, vigencias y operación a 390/1280 px. Las imágenes y datos de prueba son sintéticos.

@@ -144,7 +144,7 @@ if (PARTES.has('A')) {
     assert.strictEqual(jue([{ id: 1, fecha: '2026-11-04', tipo: 'extra', minutos: 120 }]).autorizado, 0, 'el de otro día no cuenta');
   });
 
-  await t('A6. extra de la semana: dobles hasta 9 h, triples después; avisos de más de 3 h en un día y de más de 3 días', () => {
+  await t('A6. extra de 2026: dobles hasta 9 h, triples después; máximo 4 h en 4 días desde mayo', () => {
     const fechas = ['2026-11-02', '2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06'];
     const r = H.horasDeLaSemana({
       lunes: W, jornadas: JORNADA_7_15, ahora: '2026-11-14T18:00:00Z',
@@ -153,7 +153,7 @@ if (PARTES.has('A')) {
     });
     assert.strictEqual(r.totales.autorizado, 720);
     assert.deepStrictEqual([r.totales.extra_dobles, r.totales.extra_triples], [540, 180]);
-    assert.deepStrictEqual(r.avisos, ['extra_mas_de_3_h', 'extra_mas_de_3_dias']);
+    assert.deepStrictEqual(r.avisos, ['extra_mas_de_4_dias']);
     const tres = H.horasDeLaSemana({ lunes: W, jornadas: JORNADA_7_15, ahora: '2026-11-14T18:00:00Z',
       turnos: fechas.slice(0, 3).map((f) => turno(f, '07:00', '18:00')),
       ajustes: fechas.slice(0, 3).map((f, i) => ({ id: i + 1, fecha: f, tipo: 'extra', minutos: 180 })) });

@@ -14,9 +14,8 @@
 //     retardo (7:01 con jornada de 7:00). A las 7:00:59 todavía no.
 //   · La semana va de lunes a domingo.
 // Lo que dice la Ley Federal del Trabajo (no lo decide el negocio):
-//   · La extra se paga doble hasta 9 h a la semana y triple la que pase (arts.
-//     67 y 68). Se avisa si un día pasa de 3 h de extra o si hay extra en más
-//     de 3 días de la semana (art. 66).
+//   · Límites por vigencia (DOF 01-05-2026, transitorios segundo y cuarto).
+//     Las semanas que cruzan un cambio requieren revisión administrativa.
 //   · Los días de descanso obligatorio (art. 74) no son falta y, si se
 //     trabajan, se marca. El día de elecciones no se calcula: lo fija la ley
 //     electoral.
@@ -27,15 +26,19 @@ import { local, celdaCsv } from './exportacionFormato.js';
 
 const MIN_MS = 6e4;
 const HORA_MS = 36e5;
-export const EXTRA_DOBLE_MAX_MIN = 9 * 60;
-export const EXTRA_DIA_MAX_MIN = 3 * 60;
-export const EXTRA_DIAS_MAX = 3;
 export const SIN_DESCANSO_HORAS = 6;
 // Máximo de la jornada semanal. Cada renglón rige desde su fecha: si la ley
 // baja el máximo (la reducción gradual a 40 h), se agrega un renglón aquí.
-export const MAXIMO_SEMANAL = [{ desde: '1970-01-01', horas: 48 }];
+export const MAXIMO_SEMANAL = [{ desde: '1970-01-01', horas: 48 },
+ {desde:'2027-01-01',horas:46},{desde:'2028-01-01',horas:44},
+ {desde:'2029-01-01',horas:42},{desde:'2030-01-01',horas:40}];
 
 export const maximoSemanalHoras = (lunes) => MAXIMO_SEMANAL.filter((m) => m.desde <= lunes).at(-1).horas;
+export function limitesExtra(fecha) {
+ const anio=Number(fecha.slice(0,4));
+ return {dobles:(anio>=2030?12:anio===2029?11:anio===2028?10:9)*60,
+  dia:(fecha>='2026-05-01'?4:3)*60,dias:fecha>='2026-05-01'?4:3};
+}
 
 // ── Fechas ──────────────────────────────────────────────────────────────────
 export function sumarDias(iso, n) {
@@ -187,10 +190,11 @@ export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], calendario 
   const suma = (k) => dias.reduce((s, d) => s + d[k], 0);
   const extra = suma('autorizado');
   const maximo = maximoSemanalHoras(lunes);
+  const limites=limitesExtra(lunes);
   const totales = {
     programado: suma('programado'), dentro: suma('dentro'), fuera: suma('fuera'),
     autorizado: extra, trabajado: suma('trabajado'), pendientes: suma('pendientes'),
-    extra_dobles: Math.min(extra, EXTRA_DOBLE_MAX_MIN), extra_triples: Math.max(0, extra - EXTRA_DOBLE_MAX_MIN),
+    extra_dobles: Math.min(extra, limites.dobles), extra_triples: Math.max(0, extra - limites.dobles),
     retardos: dias.filter((d) => d.retardo > 0).length, minutos_retardo: suma('retardo'),
     faltas: dias.filter((d) => d.falta && !d.justificada).length, justificadas: dias.filter((d) => d.justificada).length,
     incompletos: suma('incompletos'),
@@ -199,8 +203,12 @@ export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], calendario 
   if(dias.some(d=>d.notas.includes('asistencia_en_ausencia'))) avisos.push('asistencia_en_ausencia');
   if (totales.pendientes) avisos.push('pendiente_revision');
   if (!dias.some((d) => !d.sin_jornada) || (calendario.length&&dias.some(d=>d.empleado&&d.sin_jornada))) avisos.push('sin_jornada');
-  if (dias.some((d) => d.autorizado > EXTRA_DIA_MAX_MIN)) avisos.push('extra_mas_de_3_h');
-  if (dias.filter((d) => d.autorizado > 0).length > EXTRA_DIAS_MAX) avisos.push('extra_mas_de_3_dias');
+  if (dias.some((d) => d.autorizado > limitesExtra(d.fecha).dia)) avisos.push(lunes>='2026-05-01'?'extra_mas_de_4_h':'extra_mas_de_3_h');
+  if (dias.filter((d) => d.autorizado > 0).length > limites.dias) avisos.push(limites.dias===4?'extra_mas_de_4_dias':'extra_mas_de_3_dias');
+  if(lunes>='2026-05-01'&&extra>limites.dobles+240)avisos.push('extra_sobre_maximo');
+  if(dias.some(d=>d.fecha>='2026-05-01'&&d.dentro+d.fuera>720))avisos.push('trabajo_mas_de_12_h');
+  const domingo=sumarDias(lunes,6);
+  if(maximo!==maximoSemanalHoras(domingo)||JSON.stringify(limites)!==JSON.stringify(limitesExtra(domingo)))avisos.push('semana_cambio_limites');
   if (totales.programado > maximo * 60) avisos.push('jornada_sobre_maximo');
   return { dias, totales, avisos, maximo_semanal_horas: maximo };
 }
@@ -220,6 +228,11 @@ export const TEXTOS_HORAS = {
     sin_jornada: 'Sin jornada capturada: captúrala en Empleados para calcular sus horas',
     extra_mas_de_3_h: 'Un día pasa de 3 h de extra (LFT art. 66)',
     extra_mas_de_3_dias: 'Extra en más de 3 días de la semana (LFT art. 66)',
+    extra_mas_de_4_h: 'Un día pasa de 4 h de extra (LFT art. 66)',
+    extra_mas_de_4_dias: 'Extra en más de 4 días de la semana (LFT art. 66)',
+    extra_sobre_maximo: 'Las extras superan el límite semanal más las 4 h adicionales del art. 68',
+    trabajo_mas_de_12_h: 'Trabajo de más de 12 h en un día (LFT art. 68)',
+    semana_cambio_limites: 'La semana cruza un cambio legal de límites: revisar su distribución e importes',
     jornada_sobre_maximo: 'La jornada de la semana pasa del máximo legal',
   },
 };

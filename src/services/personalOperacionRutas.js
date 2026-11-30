@@ -2,8 +2,14 @@ import { listarAusencias, obtenerAusencia, crearAusencia, resolverAusencia, sald
 import { cambiarCierre, descargarCierre } from './cierrePersonal.js';
 import { leerPase } from './checadorService.js';
 import { calendarioDeSemana, guardarCalendario, prepararCopiaCalendario, historialCalendario, exportarCalendario } from './calendarioPersonal.js';
+import { leerSueldos, guardarSueldo, previsualizarPrenomina, prepararPrenomina, descargarPrenomina } from './prenominaPersonal.js';
 
 export function registrarOperacionPersonal(app,{puertas,manejar,conTablet,descargar}) {
+ app.get('/api/personal/sueldos/:empleadoId',...puertas,manejar(async(req,res)=>res.json(await leerSueldos(req.negocioId,req.params.empleadoId))));
+ app.post('/api/personal/sueldos',...puertas,manejar(async(req,res)=>{const r=await guardarSueldo(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);}));
+ app.post('/api/personal/prenomina/vista',...puertas,manejar(async(req,res)=>res.json(await previsualizarPrenomina(req.negocioId,req.body))));
+ app.post('/api/personal/prenomina',...puertas,manejar(async(req,res)=>{const r=await prepararPrenomina(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);}));
+ app.get('/api/personal/prenomina/:id.csv',...puertas,manejar(async(req,res)=>descargar(res,await descargarPrenomina(req.negocioId,req.params.id),'text/csv; charset=utf-8')));
  app.get('/api/personal/calendario',...puertas,manejar(async(req,res)=>res.json(await calendarioDeSemana(req.negocioId,{semana:req.query.semana}))));
  app.post('/api/personal/calendario',...puertas,manejar(async(req,res)=>{const r=await guardarCalendario(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);}));
  app.post('/api/personal/calendario/copiar',...puertas,manejar(async(req,res)=>res.json(await prepararCopiaCalendario(req.negocioId,req.body))));

@@ -244,6 +244,7 @@
     <button type="button" role="tab" id="tab-turnos" aria-selected="false">Turnos</button>
     <button type="button" role="tab" id="tab-ausencias" aria-selected="false">Ausencias</button>
     <button type="button" role="tab" id="tab-checador" aria-selected="false">Checador <span id="tab-avisos" class="etq num oculto"></span></button>
+    <button type="button" role="tab" id="tab-prenomina" aria-selected="false">Prenómina</button>
   </nav>
 
   <section id="directorio" class="oculto">
@@ -257,6 +258,7 @@
   </section>
 
   <section id="turnos" class="oculto"></section>
+  <section id="prenomina" class="oculto"></section>
   <section id="ausencias" class="oculto">
     <div class="bloque">
       <div class="bloque-cab"><div><h2>Permisos y vacaciones</h2><p class="pista-bloque">Registra un periodo completo y revisa las solicitudes de tu equipo.</p></div>
@@ -680,6 +682,7 @@ function mostrarEstado(titulo, detalle, { reintentar = null } = {}) {
   $('checador').classList.add('oculto');
   $('ausencias').classList.add('oculto');
   $('turnos').classList.add('oculto');
+  $('prenomina').classList.add('oculto');
   $('pestanas').classList.add('oculto');
 }
 
@@ -1455,6 +1458,8 @@ function mostrarPestana(cual) {
   $('tab-checador').setAttribute('aria-selected', String(cual === 'checador'));
   $('tab-ausencias').setAttribute('aria-selected', String(cual === 'ausencias'));
   $('tab-turnos').setAttribute('aria-selected', String(cual === 'turnos'));
+  $('tab-prenomina').setAttribute('aria-selected', String(cual === 'prenomina'));
+  $('prenomina').classList.toggle('oculto', cual !== 'prenomina');
   $('turnos').classList.toggle('oculto', cual !== 'turnos');
   $('ausencias').classList.toggle('oculto', cual !== 'ausencias');
   $('directorio').classList.toggle('oculto', cual !== 'empleados');
@@ -1462,6 +1467,7 @@ function mostrarPestana(cual) {
   if (cual === 'checador') cargarChecador();
   else if(cual === 'ausencias') return window.XaborPersonalOperacion?.abrir();
   else if(cual === 'turnos') return window.XaborCalendario?.abrir();
+  else if(cual === 'prenomina') return window.XaborPrenomina?.abrir();
   else cargar();
 }
 
@@ -1523,6 +1529,11 @@ const AVISO_HORAS = {
   sin_jornada: 'Sin jornada capturada: captúrala en Empleados › Jornada para calcular sus horas.',
   extra_mas_de_3_h: 'Un día pasa de 3 h de extra (LFT art. 66).',
   extra_mas_de_3_dias: 'Extra en más de 3 días de la semana (LFT art. 66).',
+  extra_mas_de_4_h: 'Un día pasa de 4 h de extra (LFT art. 66).',
+  extra_mas_de_4_dias: 'Extra en más de 4 días de la semana (LFT art. 66).',
+  extra_sobre_maximo: 'Las extras superan el límite semanal más las 4 h adicionales del art. 68.',
+  trabajo_mas_de_12_h: 'Trabajo de más de 12 h en un día (LFT art. 68).',
+  semana_cambio_limites: 'La semana cruza un cambio legal: revisa la distribución e importes.',
   jornada_sobre_maximo: 'La jornada de la semana pasa del máximo legal.',
 };
 const hm = (min) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
@@ -2505,6 +2516,7 @@ $('dlg-pin').addEventListener('close', olvidarPin);
 </script>
 <script src="/personal-operacion.js?v=168"></script>
 <script src="/personal-calendario.js?v=170"></script>
+<script src="/personal-prenomina.js?v=171"></script>
 <script type="module" src="/personal-asistencia.js?v=1"></script>
 </body>
 </html>
