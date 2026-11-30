@@ -390,6 +390,10 @@ const SCRIPTS = [
   // del binario: la ruta nueva escribe ahí con cada pregunta. Va después de
   // la 175 porque se publicó después; no dependen una de la otra.
   '172-asistente-preguntas',
+  // 173: Personal, vacaciones por aniversario y traslado de saldos. Va al
+  // final porque se publicó después de la 175 y la 172; no depende de ellas
+  // (solo de la 171 de la prenómina).
+  '173-personal-vacaciones-automaticas',
 ];
 
 for (const nombre of CHECKS) {

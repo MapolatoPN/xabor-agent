@@ -4,6 +4,7 @@ import { jornadaDelDia, descansoObligatorio, sumarDias } from './horasChecador.j
 import { periodosLaborales, empleadoEnFecha } from './periodosLaborales.js';
 import { turnosCalendario, consultasCalendario } from './calendarioPersonalDatos.js';
 import { exigirId, exigirFecha, exigirMotivo, exigirBase, fallar, transaccion } from './personalOperacionComun.js';
+import { politicaVacaciones,proximoAniversario } from './vacacionesPersonalDatos.js';
 
 export const CATEGORIAS_AUSENCIA=['permiso','vacaciones','incapacidad'];
 const seleccionar=`SELECT a.id,a.empleado_id,e.numero_empleado AS numero,e.nombre AS empleado,a.categoria,
@@ -76,7 +77,9 @@ export async function saldoVacaciones(nid,empleadoId,anio,q=pool) {
   ()=>q.query(`SELECT m.id,m.dias,m.motivo,m.created_at,u.nombre AS autor FROM xecador_vacaciones_movimientos m JOIN usuarios u ON u.id=m.creado_por
    WHERE m.negocio_id=$1 AND m.empleado_id=$2 AND m.anio=$3 ORDER BY m.id DESC LIMIT 30`,[nid,eid,year])
  ]);
- return {empleado_id:eid,anio:year,asignados:creditos.dias,reservados:uso.dias,disponibles:creditos.dias-uso.dias,movimientos};
+ const politica=await politicaVacaciones(q,nid,eid),hoy=new Intl.DateTimeFormat('en-CA',{timeZone:zonaPersonal()}).format(new Date());
+ return {empleado_id:eid,anio:year,asignados:creditos.dias,reservados:uso.dias,disponibles:creditos.dias-uso.dias,movimientos,
+  automatica:politica?{id:politica.id,activa:politica.activa,primer_anio:politica.primer_anio,proximo:proximoAniversario(politica,hoy)}:null};
 }
 export async function moverVacaciones(nid,b,{actorId}={}) {
  exigirId(nid,'Negocio');exigirId(actorId,'Administrador');const eid=exigirId(b?.empleado_id,'Empleado'),clave=exigirId(b.clave,'Operación');
@@ -91,8 +94,11 @@ export async function moverVacaciones(nid,b,{actorId}={}) {
    return {repetida:true,saldo:await saldoVacaciones(nid,eid,anio,q)};
   }
   const saldo=await saldoVacaciones(nid,eid,anio,q);
+  if(dias>0&&saldo.automatica?.activa&&anio>=saldo.automatica.primer_anio&&b.confirmar_automatico!==true)fallar('Este empleado tiene asignación automática. Confirma que estos días son adicionales y que no duplican su aniversario.','AJUSTE_AUTOMATICO_SIN_REVISAR',409);
   if(saldo.disponibles+dias<0) fallar('El ajuste dejaría menos días que los ya aprobados. Cancela primero las vacaciones que no se tomarán.','SALDO_INSUFICIENTE',409);
   await q.query('INSERT INTO xecador_vacaciones_movimientos(negocio_id,empleado_id,clave,anio,dias,motivo,creado_por) VALUES($1,$2,$3,$4,$5,$6,$7)',[nid,eid,clave,anio,dias,motivo,actorId]);
+  if(dias>0&&saldo.automatica?.activa&&anio>=saldo.automatica.primer_anio)await q.query(`INSERT INTO xecador_vacaciones_automaticas(negocio_id,empleado_id,politica_id,tipo,fecha,anio_destino,dias,abono)
+   VALUES($1,$2,$3,'adicional',$4,$5,$6,$7)`,[nid,eid,saldo.automatica.id,new Intl.DateTimeFormat('en-CA',{timeZone:zonaPersonal()}).format(new Date()),anio,dias,clave]);
   return {repetida:false,saldo:await saldoVacaciones(nid,eid,anio,q)};
  });
 }

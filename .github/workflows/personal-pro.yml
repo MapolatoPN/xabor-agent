@@ -62,6 +62,8 @@ jobs:
           node scripts/predeploy-170-personal-calendario.mjs
           node scripts/predeploy-171-personal-prenomina.mjs
           node scripts/predeploy-171-personal-prenomina.mjs
+          node scripts/predeploy-173-personal-vacaciones-automaticas.mjs
+          node scripts/predeploy-173-personal-vacaciones-automaticas.mjs
       - name: Directorio, checador, horas y exportaciones
         env:
           NODE_OPTIONS: --import=./test/red-solo-local.mjs
@@ -82,3 +84,4 @@ jobs:
           node test/fase-personal-asistencia.mjs
           node test/fase-personal-calendario.mjs
           node test/fase-personal-prenomina.mjs
+          node test/fase-personal-vacaciones-auto.mjs

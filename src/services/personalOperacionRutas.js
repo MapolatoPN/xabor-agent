@@ -3,8 +3,13 @@ import { cambiarCierre, descargarCierre } from './cierrePersonal.js';
 import { leerPase } from './checadorService.js';
 import { calendarioDeSemana, guardarCalendario, prepararCopiaCalendario, historialCalendario, exportarCalendario } from './calendarioPersonal.js';
 import { leerSueldos, guardarSueldo, previsualizarPrenomina, prepararPrenomina, descargarPrenomina } from './prenominaPersonal.js';
+import { leerPoliticaVacaciones,guardarPoliticaVacaciones,reconciliarVacaciones,iniciarVacacionesAutomaticas } from './vacacionesPersonal.js';
 
 export function registrarOperacionPersonal(app,{puertas,manejar,conTablet,descargar}) {
+ iniciarVacacionesAutomaticas();
+ app.get('/api/personal/vacaciones/automaticas/:empleadoId',...puertas,manejar(async(req,res)=>res.json(await leerPoliticaVacaciones(req.negocioId,req.params.empleadoId))));
+ app.post('/api/personal/vacaciones/automaticas',...puertas,manejar(async(req,res)=>{const r=await guardarPoliticaVacaciones(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);}));
+ app.post('/api/personal/vacaciones/automaticas/:empleadoId/actualizar',...puertas,manejar(async(req,res)=>res.json(await reconciliarVacaciones(req.negocioId,req.params.empleadoId))));
  app.get('/api/personal/sueldos/:empleadoId',...puertas,manejar(async(req,res)=>res.json(await leerSueldos(req.negocioId,req.params.empleadoId))));
  app.post('/api/personal/sueldos',...puertas,manejar(async(req,res)=>{const r=await guardarSueldo(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);}));
  app.post('/api/personal/prenomina/vista',...puertas,manejar(async(req,res)=>res.json(await previsualizarPrenomina(req.negocioId,req.body))));
