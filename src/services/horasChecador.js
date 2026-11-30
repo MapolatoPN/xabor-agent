@@ -83,7 +83,9 @@ export function descansoObligatorio(iso) {
 }
 
 /** La jornada que regía en esa fecha y su horario de ese día (null = descanso). */
-export function jornadaDelDia(jornadas, fecha) {
+export function jornadaDelDia(jornadas, fecha, calendario = []) {
+  const plan=calendario.find(p=>p.fecha===fecha);
+  if(plan && plan.accion!=='habitual')return {jornada:{tipo:plan.tipo || 'diurna'},dia:plan.accion==='turno'?{dia:diaIso(fecha),entrada:plan.entrada,salida:plan.salida}:null,calendario:plan};
   let rige = null;
   for (const j of jornadas || []) if (j.vigente_desde <= fecha) rige = j;   // en orden de vigencia
   if (!rige) return { jornada: null, dia: null };
@@ -102,14 +104,14 @@ const iso = (ms) => (ms === null || ms === undefined ? null : new Date(ms).toISO
  *              en orden de creación: el último de cada día y tipo es el que manda
  * Todo lo que regresa en minutos.
  */
-export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [], fechaIngreso = null, bajaFecha = null, periodos = null, ausencias = [], ahora }) {
+export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], calendario = [], ajustes = [], fechaIngreso = null, bajaFecha = null, periodos = null, ausencias = [], ahora }) {
   const ahoraMs = new Date(ahora).getTime();
   const ultimo = new Map();
   for (const a of ajustes) ultimo.set(`${a.fecha}|${a.tipo}`, a);
   const dias = [];
   for (let i = 0; i < 7; i++) {
     const fecha = sumarDias(lunes, i);
-    const { jornada, dia: jd } = jornadaDelDia(jornadas, fecha);
+    const { jornada, dia: jd, calendario:plan } = jornadaDelDia(jornadas, fecha, calendario);
     const festivo = descansoObligatorio(fecha);
     const j0 = jd ? msLocal(fecha, jd.entrada) : null;
     // Salida antes que entrada: el turno cruza la medianoche.
@@ -167,6 +169,7 @@ export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [
     const autorizado = Math.min(ajusteExtra ? ajusteExtra.minutos : 0, fueraMin);
     dias.push({
       fecha, dia: diaIso(fecha), festivo, ...(ausencia ? {ausencia} : {}),
+      ...(plan?{calendario:{id:plan.id,accion:plan.accion,motivo:plan.motivo,autor:plan.autor,created_at:plan.created_at}}:{}),
       jornada: jd ? { tipo: jornada.tipo, entrada: jd.entrada, salida: jd.salida } : null,
       sin_jornada: !jornada,
       turnos: suyos.map((t) => ({
@@ -195,7 +198,7 @@ export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [
   const avisos = [];
   if(dias.some(d=>d.notas.includes('asistencia_en_ausencia'))) avisos.push('asistencia_en_ausencia');
   if (totales.pendientes) avisos.push('pendiente_revision');
-  if (!dias.some((d) => !d.sin_jornada)) avisos.push('sin_jornada');
+  if (!dias.some((d) => !d.sin_jornada) || (calendario.length&&dias.some(d=>d.empleado&&d.sin_jornada))) avisos.push('sin_jornada');
   if (dias.some((d) => d.autorizado > EXTRA_DIA_MAX_MIN)) avisos.push('extra_mas_de_3_h');
   if (dias.filter((d) => d.autorizado > 0).length > EXTRA_DIAS_MAX) avisos.push('extra_mas_de_3_dias');
   if (totales.programado > maximo * 60) avisos.push('jornada_sobre_maximo');
@@ -231,6 +234,7 @@ const horaCorta = (v) => (local(v)?.hora ?? '').slice(0, 5);
 /** Lo que dice la columna «Observaciones» de un día. */
 export function observacionesDelDia(d) {
   const o = [];
+  if(d.calendario)o.push(d.calendario.accion==='descanso'?'Descanso del calendario':'Turno del calendario');
   if(d.ausencia) o.push(({permiso:'Permiso aprobado',vacaciones:'Vacaciones aprobadas',incapacidad:'Incapacidad aprobada'}[d.ausencia.categoria] || 'Ausencia aprobada')+': '+d.ausencia.motivo);
   if (d.en_curso) o.push('En turno');
   if (d.sin_llegar) o.push('Sin entrada todavía');

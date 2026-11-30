@@ -1,5 +1,6 @@
 import { ausenciasDelPeriodo, ausenciasAprobadas } from './ausenciasPersonal.js';
 import { adjuntarCierre } from './cierrePersonalDatos.js';
+import { turnosCalendario } from './calendarioPersonalDatos.js';
 import { huellaSemana, estadoAceptacion } from './aceptacionPersonal.js';
 import { zonaPersonal } from './contextoPersonal.js';
 import { periodosLaborales } from './periodosLaborales.js';
@@ -80,7 +81,7 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
         AND (e.id = ANY($3::uuid[]) OR e.fecha_ingreso IS NULL OR e.fecha_ingreso <= $2::date)
       ORDER BY e.numero_empleado`, [nid, domingo, [...conChecadas.keys()]]);
   const ids = empleados.map((e) => e.id);
-  const [{ rows: jornadas }, { rows: ajustes }, { rows: historia }, { rows: aceptaciones }, solicitudes] = await Promise.all([
+  const [{ rows: jornadas }, { rows: ajustes }, { rows: historia }, { rows: aceptaciones }, solicitudes, calendario] = await Promise.all([
     pool.query(
       `SELECT j.id, j.empleado_id, j.tipo, to_char(j.vigente_desde, 'YYYY-MM-DD') AS vigente_desde,
               COALESCE(json_agg(json_build_object('dia', d.dia, 'entrada', to_char(d.entrada, 'HH24:MI'),
@@ -104,6 +105,7 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
       WHERE negocio_id=$1 AND empleado_id=ANY($2::uuid[]) AND semana=$3::date
       ORDER BY empleado_id,id DESC`,[nid,ids,lunes]),
     ausenciasDelPeriodo(pool,nid,lunes,domingo),
+    turnosCalendario(pool,nid,lunes,domingo,ids),
   ]);
 
   const resultado = {
@@ -116,6 +118,7 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
         ausencias:solicitudes.filter(a=>a.estado==='aprobada'&&a.empleado_id===e.id),
         turnos: emp ? turnosCrudos(emp, reporte) : [],
         jornadas: jornadas.filter((j) => j.empleado_id === e.id),
+        calendario:calendario.filter(p=>p.empleado_id===e.id),
         ajustes: ajustes.filter((a) => a.empleado_id === e.id).map(publicaAjuste),
         periodos: periodosLaborales(e, historia.filter(ev => ev.empleado_id === e.id)),
         fechaIngreso: e.fecha_ingreso, bajaFecha: e.baja_fecha, ahora: reporte.generado.at,

@@ -2,6 +2,7 @@ import { pool } from './database.js';
 import { zonaPersonal } from './contextoPersonal.js';
 import { jornadaDelDia, descansoObligatorio, sumarDias } from './horasChecador.js';
 import { periodosLaborales, empleadoEnFecha } from './periodosLaborales.js';
+import { turnosCalendario, consultasCalendario } from './calendarioPersonalDatos.js';
 import { exigirId, exigirFecha, exigirMotivo, exigirBase, fallar, transaccion } from './personalOperacionComun.js';
 
 export const CATEGORIAS_AUSENCIA=['permiso','vacaciones','incapacidad'];
@@ -47,17 +48,18 @@ async function cargarEmpleado(q,nid,eid,{bloquear=false}={}) {
  return e;
 }
 async function diasElegibles(q,nid,e,desde,hasta) {
- const [{rows:jornadas},{rows:eventos}]=await Promise.all([
-  q.query(`SELECT j.id,j.tipo,to_char(j.vigente_desde,'YYYY-MM-DD') AS vigente_desde,
+ const [{rows:jornadas},{rows:eventos},calendario]=await consultasCalendario(q,[
+  ()=>q.query(`SELECT j.id,j.tipo,to_char(j.vigente_desde,'YYYY-MM-DD') AS vigente_desde,
    COALESCE(json_agg(json_build_object('dia',d.dia,'entrada',to_char(d.entrada,'HH24:MI'),'salida',to_char(d.salida,'HH24:MI')) ORDER BY d.dia)
    FILTER(WHERE d.dia IS NOT NULL),'[]') AS dias FROM xecador_jornadas j LEFT JOIN xecador_jornada_dias d ON d.jornada_id=j.id
    WHERE j.negocio_id=$1 AND j.empleado_id=$2 AND j.vigente_desde<=$3::date GROUP BY j.id ORDER BY j.vigente_desde,j.id`,[nid,e.id,hasta]),
-  q.query(`SELECT tipo,cambios,to_char(created_at AT TIME ZONE $3,'YYYY-MM-DD') AS fecha
-   FROM xecador_empleado_eventos WHERE negocio_id=$1 AND empleado_id=$2 AND tipo IN ('baja','reactivacion') ORDER BY id`,[nid,e.id,zonaPersonal()])
+  ()=>q.query(`SELECT tipo,cambios,to_char(created_at AT TIME ZONE $3,'YYYY-MM-DD') AS fecha
+   FROM xecador_empleado_eventos WHERE negocio_id=$1 AND empleado_id=$2 AND tipo IN ('baja','reactivacion') ORDER BY id`,[nid,e.id,zonaPersonal()]),
+  ()=>turnosCalendario(q,nid,desde,hasta,[e.id])
  ]);
  const periodos=periodosLaborales(e,eventos),dias=[];
  for(let fecha=desde;fecha<=hasta;fecha=sumarDias(fecha,1)) {
-  if(empleadoEnFecha(fecha,periodos) && jornadaDelDia(jornadas,fecha).dia && !descansoObligatorio(fecha)) dias.push(fecha);
+  if(empleadoEnFecha(fecha,periodos) && jornadaDelDia(jornadas,fecha,calendario).dia && !descansoObligatorio(fecha)) dias.push(fecha);
  }
  if(!dias.length) fallar('El periodo no tiene días de trabajo. Revisa las fechas y la jornada del empleado.','SIN_DIAS_LABORALES');
  return dias;
@@ -66,12 +68,12 @@ export async function saldoVacaciones(nid,empleadoId,anio,q=pool) {
  exigirId(nid,'Negocio');const eid=exigirId(empleadoId,'Empleado');
  const year=Number(anio);if(!Number.isInteger(year)||year<2000||year>2100) fallar('Elige un año válido','ANIO_INVALIDO');
  await cargarEmpleado(q,nid,eid);
- const [{rows:[creditos]},{rows:[uso]},{rows:movimientos}]=await Promise.all([
-  q.query('SELECT COALESCE(sum(dias),0)::int AS dias FROM xecador_vacaciones_movimientos WHERE negocio_id=$1 AND empleado_id=$2 AND anio=$3',[nid,eid,year]),
-  q.query(`SELECT count(*)::int AS dias FROM xecador_ausencias a
+ const [{rows:[creditos]},{rows:[uso]},{rows:movimientos}]=await consultasCalendario(q,[
+  ()=>q.query('SELECT COALESCE(sum(dias),0)::int AS dias FROM xecador_vacaciones_movimientos WHERE negocio_id=$1 AND empleado_id=$2 AND anio=$3',[nid,eid,year]),
+  ()=>q.query(`SELECT count(*)::int AS dias FROM xecador_ausencias a
    JOIN LATERAL(SELECT accion,dias FROM xecador_ausencia_decisiones WHERE negocio_id=a.negocio_id AND solicitud_id=a.id ORDER BY id DESC LIMIT 1) d ON d.accion='aprobada'
    CROSS JOIN LATERAL unnest(d.dias) fecha WHERE a.negocio_id=$1 AND a.empleado_id=$2 AND a.categoria='vacaciones' AND extract(year FROM fecha)=$3`,[nid,eid,year]),
-  q.query(`SELECT m.id,m.dias,m.motivo,m.created_at,u.nombre AS autor FROM xecador_vacaciones_movimientos m JOIN usuarios u ON u.id=m.creado_por
+  ()=>q.query(`SELECT m.id,m.dias,m.motivo,m.created_at,u.nombre AS autor FROM xecador_vacaciones_movimientos m JOIN usuarios u ON u.id=m.creado_por
    WHERE m.negocio_id=$1 AND m.empleado_id=$2 AND m.anio=$3 ORDER BY m.id DESC LIMIT 30`,[nid,eid,year])
  ]);
  return {empleado_id:eid,anio:year,asignados:creditos.dias,reservados:uso.dias,disponibles:creditos.dias-uso.dias,movimientos};

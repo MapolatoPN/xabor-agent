@@ -359,3 +359,38 @@ Al cambiar de semana se limpian los datos anteriores; una respuesta tardía no s
 2. Vacaciones automáticas: antigüedad, reglas de acumulación y traslado de saldos. En la versión publicada los saldos se capturan manualmente por año.
 3. Validación e integración del reconocimiento facial, que permanece en una rama separada; la operación publicada usa PIN y foto opcional.
 4. Piloto de operación real con empleados, turnos nocturnos, correcciones y cierre semanal para confirmar que el flujo se entiende sin asistencia técnica.
+
+## Calendario semanal de turnos (migración 170)
+
+**Empleados → Turnos** muestra de lunes a domingo el horario de cada persona y cuántas personas tienen turno cada día, excluyendo ausencias aprobadas. La jornada habitual sigue como base; un cambio del calendario solo aplica a la fecha elegida. El buscador filtra por nombre, número o sucursal. En celular los siete días caben dentro de la tarjeta de cada empleado.
+
+### Operación
+
+1. **Asignar horario**: elegir uno o varios empleados (o Seleccionar todos), marcar los días y capturar entrada, salida y tipo de jornada. La casilla «Los demás días serán de descanso» está marcada inicialmente; al quitarla, esos días conservan su horario. El resumen muestra cuántos turnos y descansos se guardarán y qué días bloqueados se conservarán.
+2. **Cambiar un día**: tocar su casilla, asignar otro horario, marcar descanso o volver a la jornada habitual. La nota viene precargada y puede editarse. Cada evento conserva autor, fecha y motivo; el diálogo muestra los últimos 20 cambios.
+3. **Copiar otra semana**: elegir origen y empleados, pulsar Ver qué se copiará y revisar la lista antes de guardar. Por defecto conserva los turnos y descansos que ya estaban planeados en el destino. Reemplazarlos requiere marcarlo explícitamente. Se copian horarios, sin trasladar permisos o vacaciones.
+4. **Descargar semana (CSV)**: un renglón por empleado y día, con sucursal, horario, origen y categoría de ausencia aprobada. No incluye motivos médicos ni comentarios privados de la solicitud. UTF-8 con BOM y protección contra fórmulas en los textos.
+
+Se planea hasta 366 días por adelantado, con un máximo de 50 personas y 350 fechas por operación. Esta entrega admite un turno continuo por persona y fecha; no incluye turnos partidos ni cambio de sucursal por día. Una salida al día siguiente usa nocturna o mixta y se marca +1. Una hora inexistente por un cambio de horario se rechaza, en lugar de convertirla silenciosamente en otra hora.
+
+Los días anteriores se consultan, sin reprogramarlos. Hoy solo se permite cambiar antes de empezar la jornada, sin una entrada ya registrada y con el nuevo inicio todavía en el futuro. También se rechazan cruces entre días consecutivos, incluidos domingo y lunes. Una ausencia aprobada bloquea la planeación de su periodo: se puede abrir directamente desde el día para ajustarla primero en Ausencias.
+
+### Horas, vacaciones e historial
+
+Los reportes, el gráfico de asistencia y la revisión semanal del empleado usan primero el turno por fecha y, si no existe, la jornada habitual. Los descansos del calendario no crean faltas. La aprobación de vacaciones cuenta los días laborales del calendario y reserva el saldo correspondiente. Los días de descanso obligatorio conservan el tratamiento del cálculo existente.
+
+Sin jornada habitual también se puede planear una semana: hay que dejar todos sus días como turno o descanso. Si quedan días sin asignar, la revisión de horas avisa que falta jornada y no permite cerrar la semana. El directorio reconoce que el empleado usa el calendario y no obliga a inventarle una jornada habitual.
+
+Cambiar una jornada habitual tampoco puede provocar un cruce con los turnos ya planeados ni mover silenciosamente una ausencia aprobada. Toda operación comprueba la versión del día y la jornada que vio la pantalla. Los lotes se guardan completos o se revierten; un reintento con la misma clave no duplica registros. Una respuesta atrasada no reemplaza el calendario de una semana nueva.
+
+Las tablas `xecador_calendario_operaciones` y `xecador_turnos_calendario` son de solo inserción. Reutilizan sesión de administrador, permiso de negocio y módulo Personal; los identificadores enviados por el cliente nunca eligen el negocio. La planeación requiere conexión; el funcionamiento sin conexión de la tablet permanece igual.
+
+### Publicación y recuperación
+
+El runner ejecuta `predeploy-170-personal-calendario.mjs` después de la 169. La migración es aditiva y transaccional, con bloqueo de aplicación y espera limitada. No crea horarios, activa módulos ni cambia jornadas existentes.
+
+**Después de guardar planeación, no usar un binario anterior que ignore el calendario para calcular horas.** Para detener nuevas asignaciones conservando los horarios y reportes correctos, establecer `XABOR_CALENDARIO_ESCRITURA=false`: el calendario queda en consulta y el checador sigue leyendo los turnos guardados. Quitar la variable restaura la edición con sus validaciones habituales. La reversa SQL solamente retira las tablas si ambas están vacías; con historial se detiene sin pérdida.
+
+La suite `test/fase-personal-calendario.mjs` cubre concurrencia, reintentos, lotes atómicos, fechas protegidas, cruces nocturnos y de semana, vacaciones sobre turnos por fecha, integridad de semanas pasadas, aislamiento, CSV, historial, edición y copia con Chromium a 390/1280 px, respuestas tardías y modo de consulta. Se suma a las diez suites anteriores. Capturas locales en `informes/personal-calendario/`.
+
+Resultado local: **291 pruebas aprobadas**, 262 anteriores y 29 nuevas, con Node 22.23.5, PostgreSQL 18 y Chromium. Preparación de esquema desde cero, reversa vacía y reaplicación doble de la 170 verificadas. Con planeación registrada, la reversa se detiene sin borrar historia.

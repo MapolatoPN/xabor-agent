@@ -41,6 +41,8 @@ import { randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual } fro
 import { promisify } from 'node:util';
 import { pool } from './database.js';
 import { HUELLA, indicePin, pinesCercanos } from './pinIndice.js';
+import { jornadasCalendario, turnosCalendario, crucesCalendario, consultasCalendario } from './calendarioPersonalDatos.js';
+import { jornadaDelDia, sumarDias } from './horasChecador.js';
 
 const scrypt = promisify(scryptCallback);
 
@@ -587,7 +589,7 @@ export async function listarEmpleados(negocioId, { incluirBajas = false } = {}) 
       ORDER BY (estatus = 'baja'), lower(nombre), numero_empleado`,
     [nid, incluirBajas === true]);
   if (!rows.length) return rows;
-  const [{ rows: sucursales }, { rows: jornadas }] = await Promise.all([
+  const [{ rows: sucursales }, { rows: jornadas }, {rows:planeados}] = await Promise.all([
     pool.query(`SELECT id, nombre FROM sucursales WHERE negocio_id = $1`, [nid]),
     pool.query(
       `SELECT DISTINCT ON (j.empleado_id) j.empleado_id, j.tipo, to_char(j.vigente_desde, 'YYYY-MM-DD') AS vigente_desde,
@@ -597,19 +599,22 @@ export async function listarEmpleados(negocioId, { incluirBajas = false } = {}) 
         ORDER BY j.empleado_id, (j.vigente_desde <= ${hoyPersonalSql()}) DESC,
                  CASE WHEN j.vigente_desde <= ${hoyPersonalSql()} THEN j.vigente_desde END DESC NULLS LAST,
                  j.vigente_desde ASC, j.id DESC`, [nid]),
+    pool.query(`SELECT DISTINCT empleado_id FROM (SELECT DISTINCT ON (empleado_id,fecha) empleado_id,accion
+     FROM xecador_turnos_calendario WHERE negocio_id=$1 AND fecha>=${hoyPersonalSql()} ORDER BY empleado_id,fecha,id DESC) p WHERE accion<>'habitual'`,[nid]),
   ]);
   const nombreSucursal = new Map(sucursales.map((s) => [s.id, s.nombre]));
   const jornadaDe = new Map(jornadas.map((j) => [j.empleado_id, { tipo: j.tipo, vigente_desde: j.vigente_desde, dias: j.dias }]));
+  const conCalendario=new Set(planeados.map(p=>p.empleado_id));
   return rows.map((e) => {
     const jornada = jornadaDe.get(e.id) || null;
     const faltantes = [];
     if (e.estatus === 'activo') {
       if (!e.fecha_ingreso) faltantes.push('fecha de ingreso');
       if (!e.sucursal_id) faltantes.push('sucursal');
-      if (!jornada) faltantes.push('jornada');
+      if (!jornada&&!conCalendario.has(e.id)) faltantes.push('jornada');
       if (!e.tiene_pin) faltantes.push('PIN');
     }
-    return { ...e, sucursal_nombre: nombreSucursal.get(e.sucursal_id) ?? null, jornada, faltantes };
+    return { ...e, sucursal_nombre: nombreSucursal.get(e.sucursal_id) ?? null, jornada, faltantes,...(conCalendario.has(e.id)?{usa_calendario:true}:{}) };
   });
 }
 
@@ -702,6 +707,7 @@ export async function asignarJornada(negocioId, empleadoId, datos, { actorId = n
     if (anterior && j.vigente_desde < e.hoy) {
       fallar('Un cambio de jornada rige de hoy en adelante: elige hoy o una fecha posterior', 'VIGENCIA_INVALIDA');
     }
+    await verificarJornadaPlaneada(client,nid,eid,j);
     const { rows: [nueva] } = await client.query(
       `INSERT INTO xecador_jornadas (negocio_id, empleado_id, vigente_desde, tipo, creado_por)
        VALUES ($1, $2, $3, $4, $5) RETURNING id`, [nid, eid, j.vigente_desde, j.tipo, actorId]);
@@ -715,6 +721,24 @@ export async function asignarJornada(negocioId, empleadoId, datos, { actorId = n
     const [guardada] = await versionesJornada(client, nid, eid, 1);
     return guardada;
   });
+}
+
+// Una nueva jornada habitual tampoco puede invalidar turnos por fecha ni
+// cambiar silenciosamente los días de una ausencia ya aprobada.
+async function verificarJornadaPlaneada(q,nid,eid,nueva){
+ const [jornadas,planes,{rows:ausencias}]=await consultasCalendario(q,[
+  ()=>jornadasCalendario(q,nid,[eid],'2100-12-31'),()=>turnosCalendario(q,nid,sumarDias(nueva.vigente_desde,-1),'2100-12-31',[eid]),
+  ()=>q.query(`SELECT a.desde::text,a.hasta::text FROM xecador_ausencias a
+   JOIN LATERAL(SELECT accion FROM xecador_ausencia_decisiones d WHERE d.negocio_id=a.negocio_id AND d.solicitud_id=a.id ORDER BY id DESC LIMIT 1) d ON d.accion='aprobada'
+   WHERE a.negocio_id=$1 AND a.empleado_id=$2 AND a.hasta>=$3::date`,[nid,eid,nueva.vigente_desde])
+ ]);
+ const despues=jornadas.concat({...nueva,id:Number.MAX_SAFE_INTEGER,empleado_id:eid}).sort((a,b)=>a.vigente_desde.localeCompare(b.vigente_desde)||Number(a.id)-Number(b.id));
+ const cruces=crucesCalendario(despues,planes,planes.map(p=>p.fecha));
+ if(cruces.length)fallar(`La jornada se cruza con el calendario entre ${cruces[0][0]} y ${cruces[0][1]}. Ajusta primero esos turnos.`,'TURNOS_SUPERPUESTOS',409);
+ for(const a of ausencias)for(let fecha=a.desde<nueva.vigente_desde?nueva.vigente_desde:a.desde;fecha<=a.hasta;fecha=sumarDias(fecha,1)){
+  const antes=jornadaDelDia(jornadas,fecha,planes),ahora=jornadaDelDia(despues,fecha,planes);
+  if(JSON.stringify(antes.dia)!==JSON.stringify(ahora.dia)||antes.jornada?.tipo!==ahora.jornada?.tipo)fallar('La jornada cambiaría una ausencia aprobada. Ajusta primero el periodo desde Ausencias.','AUSENCIA_APROBADA',409);
+ }
 }
 
 /** La jornada que rige hoy (o la próxima, si ninguna empezó) y las versiones. */

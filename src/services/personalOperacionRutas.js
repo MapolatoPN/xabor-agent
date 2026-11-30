@@ -1,8 +1,14 @@
 import { listarAusencias, obtenerAusencia, crearAusencia, resolverAusencia, saldoVacaciones, moverVacaciones } from './ausenciasPersonal.js';
 import { cambiarCierre, descargarCierre } from './cierrePersonal.js';
 import { leerPase } from './checadorService.js';
+import { calendarioDeSemana, guardarCalendario, prepararCopiaCalendario, historialCalendario, exportarCalendario } from './calendarioPersonal.js';
 
 export function registrarOperacionPersonal(app,{puertas,manejar,conTablet,descargar}) {
+ app.get('/api/personal/calendario',...puertas,manejar(async(req,res)=>res.json(await calendarioDeSemana(req.negocioId,{semana:req.query.semana}))));
+ app.post('/api/personal/calendario',...puertas,manejar(async(req,res)=>{const r=await guardarCalendario(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);}));
+ app.post('/api/personal/calendario/copiar',...puertas,manejar(async(req,res)=>res.json(await prepararCopiaCalendario(req.negocioId,req.body))));
+ app.get('/api/personal/calendario/historial',...puertas,manejar(async(req,res)=>res.json(await historialCalendario(req.negocioId,req.query))));
+ app.get('/api/personal/calendario.csv',...puertas,manejar(async(req,res)=>descargar(res,await exportarCalendario(req.negocioId,{semana:req.query.semana}),'text/csv; charset=utf-8')));
  app.get('/api/personal/ausencias',...puertas,manejar(async(req,res)=>{
   res.json(await listarAusencias(req.negocioId,{estado:req.query.estado,empleadoId:req.query.empleado_id,antes:req.query.antes}));
  }));
