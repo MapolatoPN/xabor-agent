@@ -380,6 +380,7 @@ const SCRIPTS = [
   // revisión de la mañana la escribe (aparte; si falla, la corrida sigue).
   '169-asistente-revisiones',
   '170-personal-calendario',
+  '171-personal-prenomina',
 ];
 
 for (const nombre of CHECKS) {

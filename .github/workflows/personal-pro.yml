@@ -60,6 +60,8 @@ jobs:
           node scripts/predeploy-168-personal-ausencias-cierres.mjs
           node scripts/predeploy-170-personal-calendario.mjs
           node scripts/predeploy-170-personal-calendario.mjs
+          node scripts/predeploy-171-personal-prenomina.mjs
+          node scripts/predeploy-171-personal-prenomina.mjs
       - name: Directorio, checador, horas y exportaciones
         env:
           NODE_OPTIONS: --import=./test/red-solo-local.mjs
@@ -79,3 +81,4 @@ jobs:
           node test/fase-personal-periodos-cierre.mjs
           node test/fase-personal-asistencia.mjs
           node test/fase-personal-calendario.mjs
+          node test/fase-personal-prenomina.mjs
