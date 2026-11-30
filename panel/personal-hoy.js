@@ -2,7 +2,7 @@
 // Una fila por persona con su estado de este momento, el resumen arriba y
 // «Tienes N cosas por resolver» (la lista de la Fase 2 vive debajo, en esta
 // misma pestaña). Se actualiza cada 60 segundos mientras está a la vista.
-import { resumenDeHoy } from './personal-hoy-modelo.js?v=174f4';
+import { resumenDeHoy } from './personal-hoy-modelo.js?v=175f5';
 import { fechaDeCorte } from './personal-asistencia-modelo.js?v=174f4';
 
 const $ = (id) => document.getElementById(id);

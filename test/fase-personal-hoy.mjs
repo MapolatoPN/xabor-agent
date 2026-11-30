@@ -54,7 +54,7 @@ try{
   assert.equal(r.filas.find(f=>f.tipo==='salio').detalle,'A las 12:05');
   assert.equal(r.filas.find(f=>f.tipo==='sin_llegar').detalle,'Entra a las 08:00');
   assert.equal(r.filas.find(f=>f.tipo==='ausencia').detalle,'Vacaciones de fin de año');
-  assert.equal(r.filas.find(f=>f.tipo==='sin_horario').detalle,'Captúralo en Equipo › Horario base');
+  assert.equal(r.filas.find(f=>f.tipo==='sin_horario').detalle,'Captúralo en Equipo › ⋯ › Cambiar horario');
  });
  await t('2. el resumen cuenta solo a quien le toca hoy',()=>{
   const r=resumenDeHoy(FIJO.empleados,H,hora);

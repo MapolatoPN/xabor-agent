@@ -79,9 +79,12 @@ try{
   r=await api(S,sueldo({base:sueldoId,semanal:'2600'}));assert.equal(r.status,201,r.texto);sueldoId=r.datos.id;
   assert.equal((await vista()).datos.historial[0].estado,'requiere_revision');const csv=(await api(A+'/'+preparada+'.csv')).texto;assert.match(csv,/REQUIERE REVISIÓN/);assert.match(csv,/2820.01/);
  });
- await t('11. descuentos superiores al total bloquean y una tarifa ausente bloquea extras',async()=>{
+ await t('11. descuentos superiores al total bloquean; sin tarifa acordada, la de las extras sale del horario base',async()=>{
   assert((await vista({revisados:[ana.id],ajustes:[{empleado_id:ana.id,tipo:'descuento',importe:'9000',motivo:'Prueba',autorizado:true}]})).datos.bloqueos.some(x=>x.includes('superan')));
-  const r=await api(S,sueldo({base:sueldoId,hora:''}));assert.equal(r.status,201,r.texto);sueldoId=r.datos.id;assert((await vista()).datos.bloqueos.some(x=>x.includes('tarifa')));
+  const r=await api(S,sueldo({base:sueldoId,hora:''}));assert.equal(r.status,201,r.texto);sueldoId=r.datos.id;
+  // Fase 5: $2,500 ÷ 6 días ÷ 8 h = $52.08/h; 180 min autorizados a doble = $312.48.
+  const v=(await vista()).datos,e=v.empleados[0];assert(!v.bloqueos.some(x=>x.includes('tarifa')),JSON.stringify(v.bloqueos));
+  assert.equal(e.hora_origen,'automatica');assert.equal(e.hora_centavos,5208);assert.equal(e.extras_dobles_centavos,31248);
   const s=await api(S,sueldo({base:sueldoId}));assert.equal(s.status,201,s.texto);sueldoId=s.datos.id;
  });
  await t('12. el historial impide UPDATE, DELETE y TRUNCATE, y la reversa no borra datos',async()=>{

@@ -1,6 +1,7 @@
 import { pool } from './database.js';
 import { horasDeSemana } from './horasService.js';
-import { esLunes } from './horasChecador.js';
+import { esLunes, sumarDias } from './horasChecador.js';
+import { tarifaAutomatica, horarioDeLaSemana } from '../../panel/personal-tarifa.js';
 import { exigirId, exigirMotivo, exigirBase, fallar, transaccion } from './personalOperacionComun.js';
 import { centavos, hashNomina, ajustesNomina, calcularPrenomina, csvPrenomina } from './prenominaPersonalModelo.js';
 const semanaValida=v=>{if(!esLunes(v)||v<'2000-01-01'||v>'2100-12-24')fallar('Elige la fecha del lunes de la semana','SEMANA_INVALIDA');return v;};
@@ -43,6 +44,22 @@ async function contexto(nid,semana,q=pool) {
   if(c)fuente=c.resumen;
  }
  const ids=fuente.empleados.map(e=>e.id);
+ // Fase 5 (30-nov-2026): sin tarifa acordada, la de las extras se calcula sola
+ // con el horario base de esa semana (panel/personal-tarifa.js). La huella no
+ // necesita llevarla: el reporte de la semana ya incluye todas las versiones
+ // del horario hasta el domingo, así que cambiarlo deja el cierre por revisar.
+ const sinTarifa=sueldos.filter(s=>!s.hora_centavos&&ids.includes(s.empleado_id));
+ if(sinTarifa.length){
+  const {rows:versiones}=await q.query(`SELECT j.id,j.empleado_id,to_char(j.vigente_desde,'YYYY-MM-DD') AS vigente_desde,
+  COALESCE(json_agg(json_build_object('dia',d.dia,'entrada',to_char(d.entrada,'HH24:MI'),'salida',to_char(d.salida,'HH24:MI')) ORDER BY d.dia)
+   FILTER (WHERE d.dia IS NOT NULL),'[]') AS dias
+  FROM xecador_jornadas j LEFT JOIN xecador_jornada_dias d ON d.jornada_id=j.id
+  WHERE j.negocio_id=$1 AND j.empleado_id=ANY($2::uuid[]) AND j.vigente_desde<=$3::date GROUP BY j.id`,[nid,sinTarifa.map(s=>s.empleado_id),sumarDias(semana,6)]);
+  for(const s of sinTarifa){
+   const j=horarioDeLaSemana(versiones.filter(v=>v.empleado_id===s.empleado_id),semana),t=j&&tarifaAutomatica(Number(s.semanal_centavos),j);
+   if(t)s.hora_auto_centavos=t.centavos;
+  }
+ }
  const huella=hashNomina({cierre_id:reporte.cierre.base,cierre:reporte.cierre.huella,sueldos:sueldos.filter(s=>ids.includes(s.empleado_id)).map(s=>({empleado_id:s.empleado_id,id:Number(s.id)}))});
  return {reporte:fuente,sueldos,huella,cierre:reporte.cierre,historial:historial.map(h=>({...h,id:Number(h.id),cierre_id:Number(h.cierre_id),estado:reporte.cierre.estado==='cerrada'&&h.huella===huella?'vigente':'requiere_revision'}))};
 }

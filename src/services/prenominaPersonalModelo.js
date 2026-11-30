@@ -36,15 +36,17 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[]}={}) 
   if(e.aceptacion?.estado!=='aceptada')alertas.push('El empleado no ha aceptado esta versión de la semana');
   const bloqueos=[];
   if(!s)bloqueos.push('Falta el sueldo semanal');
-  if(t.autorizado&&!s?.hora_centavos)bloqueos.push('Falta la tarifa ordinaria por hora para calcular extras');
+  // La acordada gana; si no hay, la calculada con el horario base (Fase 5).
+  const tarifa=s?.hora_centavos?Number(s.hora_centavos):s?.hora_auto_centavos?Number(s.hora_auto_centavos):0;
+  if(t.autorizado&&!tarifa)bloqueos.push('Falta la tarifa por hora para calcular extras: captura su horario base o una tarifa en su ficha');
   if(t.autorizado&&e.avisos.includes('semana_cambio_limites'))bloqueos.push('La semana cruza un cambio legal: requiere valoración administrativa de las extras fuera de este cálculo');
   const propios=ajustes.filter(a=>a.empleado_id===e.id);
-  const base=s?Number(s.semanal_centavos):0,tarifa=s?.hora_centavos?Number(s.hora_centavos):0;
+  const base=s?Number(s.semanal_centavos):0;
   const dobles=tarifa?pagoExtra(t.extra_dobles,tarifa,2):0,triples=tarifa?pagoExtra(t.extra_triples,tarifa,3):0;
   const adicionales=propios.filter(a=>a.tipo!=='descuento').reduce((n,a)=>n+a.centavos,0),descuentos=propios.filter(a=>a.tipo==='descuento').reduce((n,a)=>n+a.centavos,0);
   const total=base+dobles+triples+adicionales-descuentos;
   if(total<0)bloqueos.push('Los descuentos superan el importe de la semana');
-  return {id:e.id,numero:e.numero,nombre:e.nombre,sucursal:e.sucursal,sueldo_id:s?Number(s.id):null,base_centavos:base,hora_centavos:tarifa||null,
+  return {id:e.id,numero:e.numero,nombre:e.nombre,sucursal:e.sucursal,sueldo_id:s?Number(s.id):null,base_centavos:base,hora_centavos:tarifa||null,hora_origen:s?.hora_centavos?'acordada':tarifa?'automatica':null,
    extras_dobles_minutos:t.extra_dobles,extras_triples_minutos:t.extra_triples,extras_dobles_centavos:dobles,extras_triples_centavos:triples,
    adicionales_centavos:adicionales,descuentos_centavos:descuentos,total_centavos:total,ajustes:propios,alertas,bloqueos,revisado:revisados.includes(e.id)};
  });

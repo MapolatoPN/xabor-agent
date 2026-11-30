@@ -1,0 +1,115 @@
+/* Fase 5 del rediseño de Personal (30-nov-2026): tarjeta corta, menú «⋯», ficha y sueldos. */
+
+/* Tarjeta de Equipo: número · nombre / puesto / estado de hoy · «⋯».
+   Con #lista porque el <style> de personal.html va después de esta hoja. */
+#lista .emp { grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"num nom mas" "num det mas" "num est mas"; gap:2px 12px; }
+#lista .emp .num { grid-area:num; grid-row:auto; align-self:center; }
+#lista .emp .nom { grid-area:nom; background:none; border:none; padding:4px 0; margin:0; color:inherit; font:inherit; font-weight:800; font-size:16px;
+            text-align:left; cursor:pointer; min-height:36px; overflow-wrap:anywhere; text-decoration:underline; text-decoration-color:transparent;
+            text-underline-offset:3px; justify-self:start; max-width:100%; }
+#lista .emp .nom:hover { text-decoration-color:currentColor; }
+#lista .emp .det { grid-area:det; }
+#lista .emp .estado-hoy { grid-area:est; font-size:14px; color:var(--texto); min-height:20px; overflow-wrap:anywhere; }
+#lista .emp .estado-hoy .hoy-icono { font-size:13px; }
+#lista .emp.baja .estado-hoy { color:#B91C1C; font-weight:700; }
+#lista .emp .mas { grid-area:mas; align-self:center; min-width:48px; min-height:48px; padding:0 10px; font-size:22px; line-height:1; letter-spacing:1px; }
+
+/* Menú «⋯» */
+.emp-menu { position:fixed; z-index:70; min-width:220px; max-width:calc(100vw - 16px); background:var(--sup); border:1px solid var(--line);
+            border-radius:12px; padding:6px; box-shadow:0 10px 30px #00000022; display:grid; }
+.emp-menu[hidden] { display:none; }
+.emp-menu-item { background:none; border:none; text-align:left; font-size:15px; font-weight:600; color:var(--texto); padding:12px 14px;
+                 border-radius:8px; min-height:44px; cursor:pointer; }
+.emp-menu-item:hover, .emp-menu-item:focus-visible { background:var(--bg); }
+.emp-menu-item.peligro { color:var(--rojo); font-weight:800; }
+.emp-menu-sep { height:1px; background:var(--line); margin:6px 4px; }
+
+/* Ficha */
+dialog.ficha { width:min(760px, calc(100vw - 32px)); padding:0; }
+dialog.ancho { width:min(720px, calc(100vw - 32px)); }
+.fi-cabeza { position:sticky; top:0; z-index:2; background:var(--card); display:flex; gap:12px; align-items:flex-start; justify-content:space-between;
+             padding:18px 18px 12px; border-bottom:1px solid var(--line); }
+.fi-cabeza h2 { font-size:20px; margin:0; overflow-wrap:anywhere; }
+.fi-sub { color:var(--sub); font-size:14px; margin-top:2px; overflow-wrap:anywhere; }
+.fi-hoy { font-size:14px; margin-top:6px; overflow-wrap:anywhere; }
+.fi-hoy.baja { color:#B91C1C; font-weight:700; }
+.fi-sec { padding:16px 18px; border-bottom:1px solid var(--line); scroll-margin-top:120px; }
+.fi-cab { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; justify-content:space-between; margin-bottom:10px; }
+.fi-cab h3 { font-size:16px; }
+.fi-cab .fi-acc { margin-left:auto; }
+.fi-dl { display:grid; grid-template-columns:minmax(110px,max-content) minmax(0,1fr); gap:6px 14px; font-size:15px; }
+.fi-dl dt { color:var(--sub); font-size:14px; }
+.fi-dl dd { overflow-wrap:anywhere; }
+.fi-aviso { margin-top:10px; font-size:14px; color:#92400E; background:#FFFBEB; border:1px solid #FCD34D; border-radius:10px; padding:8px 10px; }
+.fi-aviso.rojo { color:#B91C1C; background:#FEF2F2; border-color:#FCA5A5; }
+.fi-grande { font-size:26px; font-weight:900; font-variant-numeric:tabular-nums; }
+.fi-grande small { font-size:14px; font-weight:600; color:var(--sub); }
+.fi-grande.vacio { font-size:17px; color:var(--sub); }
+.fi-tarifa { margin-top:10px; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px 12px; display:grid; gap:2px; }
+.fi-tarifa small { color:var(--sub); font-size:13px; }
+.fi-tarifa.sin_horario b { color:#92400E; }
+details.fi-sueldos { margin-top:12px; }
+details.fi-sueldos > summary, details.fi-historial > summary { cursor:pointer; font-weight:700; min-height:44px; display:flex; align-items:center; gap:8px; list-style:none; }
+details.fi-sueldos > summary::-webkit-details-marker, details.fi-historial > summary::-webkit-details-marker { display:none; }
+details.fi-sueldos > summary::before, details.fi-historial > summary::before { content:"▸"; color:var(--sub); font-size:14px; }
+details.fi-sueldos[open] > summary::before, details.fi-historial[open] > summary::before { content:"▾"; }
+.fi-semana { list-style:none; display:grid; gap:4px; max-width:360px; }
+.fi-semana li { display:flex; justify-content:space-between; gap:12px; font-size:15px; padding:4px 0; border-bottom:1px dashed var(--line); }
+.fi-semana li.descanso b { color:var(--sub); font-weight:600; }
+.fi-totales { font-weight:700; font-size:15px; margin-bottom:8px; font-variant-numeric:tabular-nums; }
+.fi-cal { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:4px; }
+.fi-cal-dia { text-align:center; font-size:12px; font-weight:800; color:var(--sub); }
+.fi-cal-celda { border:1px solid transparent; border-radius:8px; min-height:46px; padding:4px; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; }
+.fi-cal-celda b { font-size:13px; }
+.fi-cal-celda small { font-size:11px; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fi-cal-celda.as-revisar { border:2px dashed #D97706; }
+.fi-leyenda { display:flex; flex-wrap:wrap; gap:6px 14px; font-size:12px; color:var(--sub); margin-top:10px; }
+.fi-leyenda span { display:inline-flex; gap:6px; align-items:center; }
+.fi-permisos { list-style:none; display:grid; gap:8px; margin-top:10px; }
+.fi-permisos li { display:flex; flex-wrap:wrap; gap:4px 8px; align-items:baseline; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+.fi-permisos li small { flex-basis:100%; color:var(--sub); font-size:13px; overflow-wrap:anywhere; }
+.fi-permisos .etq { margin-left:0; }
+.fi-permisos li.au-aprobada .etq { background:#ECFDF5; color:#047857; }
+.fi-permisos li.au-pendiente .etq { background:#FFFBEB; color:#92400E; }
+.fi-historial { border-bottom:none; }
+
+/* Cambiar sueldo */
+fieldset.su-tarifa { border:1px solid var(--line); border-radius:12px; padding:6px 12px 10px; margin-top:12px; }
+fieldset.su-tarifa legend { font-size:13px; color:var(--sub); font-weight:700; padding:0 4px; }
+fieldset.su-tarifa label.chk { margin:0; }
+fieldset.su-tarifa .pista { margin:0 0 4px 30px; }
+input[type=radio] { width:20px; height:20px; margin:0; flex:none; accent-color:var(--accent); }
+
+/* Capturar sueldos */
+.ss-comun { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.4fr); gap:0 12px; }
+.ss-cuenta { font-weight:700; margin-top:10px; }
+.ss-marco { margin-top:8px; border:1px solid var(--line); border-radius:12px; overflow:auto; max-height:52dvh; }
+.ss-tabla { width:100%; border-collapse:collapse; font-size:15px; }
+.ss-tabla th, .ss-tabla td { padding:8px 10px; border-bottom:1px solid var(--line); text-align:left; vertical-align:middle; }
+.ss-tabla thead th { position:sticky; top:0; background:var(--bg); font-size:13px; color:var(--sub); z-index:1; }
+.ss-tabla tbody th { font-weight:600; overflow-wrap:anywhere; }
+.ss-tabla tbody th b { font-weight:700; }
+.ss-tabla .ss-puesto-movil { display:none; color:var(--sub); font-size:12px; font-weight:500; }
+.ss-tabla .ss-col-puesto { color:var(--sub); }
+.ss-celda { width:180px; }
+.ss-celda input { padding:10px; }
+.ss-nota { display:block; font-size:12px; color:var(--sub); margin-top:2px; min-height:0; }
+.ss-tabla tr.ss-falta .ss-celda input { border-color:#F59E0B; background:#FFFBEB; }
+.ss-tabla tr.ss-mal .ss-nota { color:#B91C1C; font-weight:700; }
+.ss-tabla tr.ss-mal .ss-celda input { border-color:#DC2626; }
+.ss-tabla tr.ss-bien .ss-nota { color:#047857; font-weight:700; }
+
+@media (max-width:600px) {
+  dialog.ficha, dialog.ancho { width:100vw; max-width:100vw; max-height:100dvh; height:100dvh; border-radius:0; margin:0; }
+  .fi-sec { padding:14px 14px; }
+  .fi-cabeza { padding:14px 14px 10px; }
+  .fi-dl { grid-template-columns:minmax(0,1fr); gap:0; }
+  .fi-dl dd { margin-bottom:8px; }
+  .fi-cal-celda { min-height:42px; padding:3px; }
+  .fi-cal-celda small { font-size:10px; }
+  .ss-comun { grid-template-columns:minmax(0,1fr); }
+  .ss-tabla .ss-col-puesto { display:none; }
+  .ss-tabla .ss-puesto-movil { display:block; }
+  .ss-celda { width:132px; }
+  .ss-tabla th, .ss-tabla td { padding:8px; }
+}

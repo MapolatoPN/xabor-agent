@@ -40,7 +40,7 @@ export function estadoDeHoy(d, hora) {
   }
   if (d.ausencia) return estado('ausencia', '⚪', `${AUSENCIA[d.ausencia.categoria] || AUSENCIA.otro} hoy`, d.ausencia.motivo || '');
   // Sin horario capturado no es descanso: no se sabe si le toca.
-  if (d.sin_jornada) return estado('sin_horario', '⚪', 'Sin horario', 'Captúralo en Equipo › Horario base');
+  if (d.sin_jornada) return estado('sin_horario', '⚪', 'Sin horario', 'Captúralo en Equipo › ⋯ › Cambiar horario');
   if (!d.jornada) return estado('descansa', '⚪', 'Descansa hoy');
   if (d.festivo) return estado('descansa', '⚪', 'Descansa hoy', 'Descanso obligatorio');
   const horario = `Su horario: ${d.jornada.entrada} a ${d.jornada.salida}`;

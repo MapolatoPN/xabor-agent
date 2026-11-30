@@ -1313,6 +1313,29 @@ if (PARTES.has('C')) {
     await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
   };
   const textoDe = (pagina, sel) => pagina.$eval(sel, (el) => el.innerText);
+  // Fase 5 (30-nov-2026): la tarjeta dice solo nombre, puesto, estado de hoy y «⋯».
+  // Las acciones viven en ese menú; sucursal, expediente incompleto, los datos de
+  // la baja y la bitácora de un activo, en la ficha (se abre tocando el nombre).
+  const accion = async (pagina, tarjeta, cual) => {
+    const card = typeof tarjeta === 'string' ? await pagina.waitForSelector(tarjeta, ESPERA) : tarjeta;
+    await (await card.$('.mas')).click();
+    await pagina.waitForSelector('#emp-menu:not([hidden])', ESPERA);
+    await pagina.click(`#emp-menu [data-accion="${cual}"]`);
+  };
+  const ficha = async (pagina, tarjeta) => {
+    const card = typeof tarjeta === 'string' ? await pagina.waitForSelector(tarjeta, ESPERA) : tarjeta;
+    await (await card.$('.nom')).click();
+    await pagina.waitForSelector('#dlg-ficha[open]', ESPERA);
+    // Que termine de cargar: mientras dice «Cargando…» las secciones crecen y lo de abajo se mueve.
+    await pagina.waitForFunction(() => !['fi-sueldo-cuerpo', 'fi-horario-cuerpo', 'fi-permisos-cuerpo', 'fi-mes-totales']
+      .some((id) => document.getElementById(id).textContent.includes('Cargando')), ESPERA);
+  };
+  const historialEnFicha = async (pagina, tarjeta) => { await ficha(pagina, tarjeta); await pagina.click('#fi-historial summary'); };
+  // Dar de baja pide escribir el nombre (confirmación escrita).
+  const confirmarNombre = (pagina) => pagina.$eval('#baja-confirma', (el) => {
+    el.value = document.getElementById('baja-confirma-pista').textContent.replace(/^Escribe: /, '');
+    el.dispatchEvent(new Event('input'));
+  });
   const visible = (pagina, sel) => pagina.$eval(sel, (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length));
   const sinScrollHorizontal = (pagina) => pagina.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   const ESPERA = { timeout: 8000 };
@@ -1400,12 +1423,12 @@ if (PARTES.has('C')) {
 
     // Baja desde la tarjeta.
     await pagina.$eval('#buscar', (el) => { el.value = ''; el.dispatchEvent(new Event('input')); });
-    const tarjeta = await pagina.$('#lista .emp');
-    const botones = await tarjeta.$$('button');
-    await botones[1].click();
+    await accion(pagina, await pagina.$('#lista .emp'), 'baja');
     await pagina.waitForSelector('#dlg-baja[open]', ESPERA);
     await pagina.select('#baja-tipo', 'renuncia');
     await pagina.type('#baja-motivo', 'Prueba');
+    assert.strictEqual(await pagina.$eval('#baja-confirmar', (b) => b.disabled), true, 'sin escribir el nombre no se confirma');
+    await confirmarNombre(pagina);
     await pagina.click('#baja-confirmar');
     await pagina.waitForFunction(() => document.querySelectorAll('#lista .emp').length === 1, ESPERA);
     const enBase = await q1(`SELECT COUNT(*) FILTER (WHERE estatus = 'baja')::int bajas FROM xecador_empleados WHERE negocio_id = $1`, [C_NEG]);
@@ -1434,8 +1457,7 @@ if (PARTES.has('C')) {
     const { pagina, ctx } = await abrir(C_COOKIE);
     await equipo(pagina);
     const editar = async (numero) => {
-      const tarjeta = await pagina.$('#lista .emp:not(.baja)');
-      await (await tarjeta.$$('button'))[0].click();
+      await accion(pagina, await pagina.$('#lista .emp:not(.baja)'), 'editar');
       await pagina.waitForSelector('#dlg-empleado[open]', ESPERA);
       await pagina.$eval('#emp-numero', (el) => { el.value = ''; });
       await pagina.type('#emp-numero', numero);
@@ -1460,18 +1482,17 @@ if (PARTES.has('C')) {
     const { pagina, ctx } = await abrir(C_COOKIE);
     await equipo(pagina);
     // José: alta, #1 → #15 y #15 → #1 (C9).
-    await (await (await pagina.$('#lista .emp:not(.baja)')).$$('button'))[2].click();
-    await pagina.waitForSelector('#dlg-historial[open]', ESPERA);
-    await pagina.waitForFunction(() => document.querySelectorAll('#hist-lista li').length >= 3, ESPERA);
-    const texto = await textoDe(pagina, '#hist-lista');
+    await historialEnFicha(pagina, await pagina.$('#lista .emp:not(.baja)'));
+    await pagina.waitForFunction(() => document.querySelectorAll('#fi-hist-lista li').length >= 3, ESPERA);
+    const texto = await textoDe(pagina, '#fi-hist-lista');
     for (const esperado of [/Alta/, /#1 → #15/, /#15 → #1/, /por Admin C/]) assert.match(texto, esperado);
     assert.ok(await sinScrollHorizontal(pagina), 'sin scroll horizontal');
     await pagina.screenshot({ path: join(process.env.XECADOR_CAPTURAS || tmpdir(), 'xecador-historial-celular.png') });
-    await pagina.click('#hist-cerrar');
+    await pagina.click('#fi-cerrar');
     // Lupita (dada de baja, con etiquetas en el nombre): su historial se pinta como texto.
     await pagina.click('#ver-bajas');
     await pagina.waitForFunction(() => document.querySelectorAll('#lista .emp.baja').length === 1, ESPERA);
-    await (await (await pagina.$('#lista .emp.baja')).$$('button'))[1].click();
+    await accion(pagina, await pagina.$('#lista .emp.baja'), 'historial');
     await pagina.waitForSelector('#dlg-historial[open]', ESPERA);
     await pagina.waitForFunction(() => document.querySelectorAll('#hist-lista li').length >= 2, ESPERA);
     assert.strictEqual(await pagina.evaluate(() => window.__xss === 1 || !!document.querySelector('#dlg-historial img')), false, 'no se insertó HTML');
@@ -1481,7 +1502,7 @@ if (PARTES.has('C')) {
     // Al editar, cambiar el nombre muestra el aviso; volver al mismo lo quita.
     await pagina.click('#ver-bajas');
     await pagina.waitForFunction(() => document.querySelectorAll('#lista .emp.baja').length === 0, ESPERA);
-    await (await (await pagina.$('#lista .emp:not(.baja)')).$$('button'))[0].click();
+    await accion(pagina, await pagina.$('#lista .emp:not(.baja)'), 'editar');
     await pagina.waitForSelector('#dlg-empleado[open]', ESPERA);
     assert.strictEqual(await visible(pagina, '#emp-pista-nombre'), false);
     await pagina.type('#emp-nombre', ' Luis');
@@ -1592,25 +1613,23 @@ if (PARTES.has('C')) {
       });
     } });
     await pagina.waitForSelector(`#lista .emp[data-id="${dos.id}"]`, ESPERA);
-    const historialDe = async (id) => (await (await pagina.$(`#lista .emp[data-id="${id}"]`)).$$('button'))[2].click();
+    const historialDe = (id) => historialEnFicha(pagina, `#lista .emp[data-id="${id}"]`);
     lento = uno.id;
     await historialDe(uno.id);
-    await pagina.waitForSelector('#dlg-historial[open]', ESPERA);
-    await pagina.click('#hist-cerrar');
+    await pagina.click('#fi-cerrar');
     await historialDe(dos.id);
-    await pagina.waitForFunction(() => document.querySelectorAll('#hist-lista li').length >= 1, ESPERA);
+    await pagina.waitForFunction(() => document.querySelectorAll('#fi-hist-lista li').length >= 1, ESPERA);
     await pausa(2500);   // la respuesta de «Hist Uno» ya llegó
-    const texto = await textoDe(pagina, '#dlg-historial');
+    const texto = await textoDe(pagina, '#dlg-ficha');
     assert.match(texto, /Hist Dos/);
     assert.doesNotMatch(texto, /Hist Uno/, `se mezcló el historial de otra persona: ${texto}`);
-    assert.strictEqual(await pagina.$$eval('#hist-lista li', (l) => l.length), 1, 'solo el alta de Hist Dos');
-    await pagina.click('#hist-cerrar');
-    // Y si se cierra (con Esc) antes de que llegue, la respuesta tardía no llena el diálogo vacío.
+    assert.strictEqual(await pagina.$$eval('#fi-hist-lista li', (l) => l.length), 1, 'solo el alta de Hist Dos');
+    await pagina.click('#fi-cerrar');
+    // Y si se cierra (con Esc) antes de que llegue, la respuesta tardía no llena la ficha cerrada.
     await historialDe(uno.id);
-    await pagina.waitForSelector('#dlg-historial[open]', ESPERA);
     await pagina.keyboard.press('Escape');
     await pausa(2500);
-    assert.strictEqual(await pagina.$$eval('#hist-lista li', (l) => l.length), 0, 'el diálogo cerrado no se llenó');
+    assert.strictEqual(await pagina.$$eval('#fi-hist-lista li', (l) => l.length), 0, 'la ficha cerrada no se llenó');
     await ctx.close();
   });
 
@@ -1818,10 +1837,12 @@ if (PARTES.has('C')) {
     await pagina.waitForFunction(() => !document.querySelector('#dlg-empleado[open]'), ESPERA);
     assert.deepStrictEqual(await enC(`SELECT to_char(fecha_ingreso, 'YYYY-MM-DD') f, sucursal_id, puede_checar_otras_sucursales o, nss
       FROM xecador_empleados WHERE negocio_id = $1 AND nombre = 'Expediente Completo'`), { f: '2025-05-01', sucursal_id: norte, o: true, nss: '12345678901' });
-    await pagina.waitForFunction(() => [...document.querySelectorAll('#lista .emp')].some((c) => c.innerText.includes('Expediente Completo') && c.querySelector('.falta')), ESPERA);
-    const tarjeta = await pagina.$$eval('#lista .emp', (cs) => cs.find((c) => c.innerText.includes('Expediente Completo')).innerText);
+    await pagina.waitForFunction(() => [...document.querySelectorAll('#lista .emp')].some((c) => c.innerText.includes('Expediente Completo')), ESPERA);
+    await ficha(pagina, await pagina.evaluateHandle(() => [...document.querySelectorAll('#lista .emp')].find((c) => c.innerText.includes('Expediente Completo'))));
+    const tarjeta = await textoDe(pagina, '#dlg-ficha');
     assert.match(tarjeta, /Expediente incompleto: falta jornada y PIN\./);
-    assert.match(tarjeta, /Norte C/, 'con varias sucursales, la tarjeta dice cuál');
+    assert.match(tarjeta, /Norte C/, 'con varias sucursales, la ficha dice cuál');
+    await pagina.click('#fi-cerrar');
     assert.match(await textoDe(pagina, '#resumen'), /con expediente incompleto/);
     assert.ok(await sinScrollHorizontal(pagina), 'sin scroll horizontal');
     await pagina.screenshot({ path: join(process.env.XECADOR_CAPTURAS || tmpdir(), 'xecador-incompleto-celular.png') });
@@ -1838,8 +1859,10 @@ if (PARTES.has('C')) {
     // Se busca la tarjeta al momento del clic: si la lista se acaba de
     // repintar (la recarga tras el 409), un elemento tomado antes ya no existe.
     const editar = async () => {
-      await pagina.waitForFunction((id) => !!document.querySelector(`#lista .emp[data-id="${id}"] button`), ESPERA, quien.id);
-      await pagina.evaluate((id) => document.querySelector(`#lista .emp[data-id="${id}"] button`).click(), quien.id);
+      await pagina.waitForFunction((id) => !!document.querySelector(`#lista .emp[data-id="${id}"] .mas`), ESPERA, quien.id);
+      await pagina.evaluate((id) => document.querySelector(`#lista .emp[data-id="${id}"] .mas`).click(), quien.id);
+      await pagina.waitForSelector('#emp-menu:not([hidden])', ESPERA);
+      await pagina.click('#emp-menu [data-accion="editar"]');
       await pagina.waitForSelector('#dlg-empleado[open]', ESPERA);
     };
     await pagina.waitForSelector(`#lista .emp[data-id="${quien.id}"]`, ESPERA);
@@ -1864,7 +1887,8 @@ if (PARTES.has('C')) {
     assert.deepStrictEqual(enviados[1], { nombre: 'Editada Tres Veces', version: 2 });
     assert.deepStrictEqual(await enC(`SELECT nombre, puesto, version FROM xecador_empleados WHERE negocio_id = $1 AND id = $2`, [quien.id]),
       { nombre: 'Editada Tres Veces', puesto: 'Cocina', version: 3 });
-    // Abrir y guardar sin tocar nada no manda nada.
+    // Abrir y guardar sin tocar nada no manda nada (ya con la lista recargada tras guardar).
+    await pagina.waitForFunction((id) => EMPLEADOS.find((e) => e.id === id)?.version === 3, ESPERA, quien.id);
     await editar();
     await pagina.click('#emp-guardar');
     await pagina.waitForFunction(() => !document.querySelector('#dlg-empleado[open]'), ESPERA);
@@ -1879,11 +1903,11 @@ if (PARTES.has('C')) {
     const { pagina, ctx } = await abrir(C_COOKIE);
     const tarjeta = () => pagina.$(`#lista .emp[data-id="${quien.id}"]`);
     const abrirJornada = async () => {
-      await (await (await tarjeta()).$('button[data-accion="jornada"]')).click();
+      await accion(pagina, await tarjeta(), 'jornada');
       await pagina.waitForSelector('#dlg-jornada[open]', ESPERA);
       await pagina.waitForFunction(() => !document.getElementById('jor-guardar').disabled, ESPERA);
     };
-    await pagina.waitForSelector(`#lista .emp[data-id="${quien.id}"] .falta`, ESPERA);
+    await pagina.waitForFunction((id) => !!document.querySelector(`#lista .emp[data-id="${id}"]`) && (EMPLEADOS.find((e) => e.id === id)?.faltantes || []).includes('jornada'), ESPERA, quien.id);
     await abrirJornada();
     assert.match(await textoDe(pagina, '#jor-actual'), /no tiene jornada/);
     assert.strictEqual(await pagina.$eval('#jor-desde', (el) => el.value), '2025-07-01', 'la primera rige desde su ingreso');
@@ -1919,7 +1943,7 @@ if (PARTES.has('C')) {
       `SELECT d.dia, to_char(d.entrada, 'HH24:MI') e, to_char(d.salida, 'HH24:MI') s, j.tipo, to_char(j.vigente_desde, 'YYYY-MM-DD') v
          FROM xecador_jornadas j JOIN xecador_jornada_dias d ON d.jornada_id = j.id WHERE j.empleado_id = $1 ORDER BY d.dia`, [quien.id])).rows;
     assert.deepStrictEqual(dias, [{ dia: 1, e: '14:00', s: '22:00', tipo: 'mixta', v: '2025-07-01' }, { dia: 5, e: '14:00', s: '02:00', tipo: 'mixta', v: '2025-07-01' }]);
-    await pagina.waitForFunction((id) => !(document.querySelector(`#lista .emp[data-id="${id}"] .falta`)?.innerText || '').includes('jornada'), ESPERA, quien.id);
+    await pagina.waitForFunction((id) => !(EMPLEADOS.find((e) => e.id === id)?.faltantes || ['jornada']).includes('jornada'), ESPERA, quien.id);
     // Un cambio ya no puede regir hacia atrás.
     await abrirJornada();
     assert.match(await textoDe(pagina, '#jor-actual'), /Vigente: Mixta desde 1 jul 2025/);
@@ -1928,7 +1952,9 @@ if (PARTES.has('C')) {
     await pagina.waitForFunction(() => document.getElementById('jor-error').innerText.includes('de hoy en adelante'), ESPERA);
     await pagina.click('#jor-cancelar');
     // PIN: se ve una vez y se borra al cerrar.
-    const botonPin = await (await tarjeta()).$('button[data-accion="pin"]');
+    await (await (await tarjeta()).$('.mas')).click();
+    await pagina.waitForSelector('#emp-menu:not([hidden])', ESPERA);
+    const botonPin = await pagina.$('#emp-menu [data-accion="pin"]');
     assert.strictEqual(await botonPin.evaluate((b) => b.textContent), 'Dar PIN');
     await botonPin.click();
     await pagina.waitForSelector('#dlg-pin[open]', ESPERA);
@@ -1943,18 +1969,22 @@ if (PARTES.has('C')) {
     await pagina.waitForFunction(() => !document.querySelector('#dlg-pin[open]'), ESPERA);
     assert.strictEqual(await pagina.$eval('#pin-valor', (el) => el.textContent), '', 'el PIN se borró de la pantalla');
     await pagina.waitForFunction((id) => {
-      const c = document.querySelector(`#lista .emp[data-id="${id}"]`);
-      return c && !c.querySelector('.falta') && c.querySelector('button[data-accion="pin"]').textContent === 'Restablecer PIN';
+      const e = EMPLEADOS.find((x) => x.id === id);
+      return !!document.querySelector(`#lista .emp[data-id="${id}"]`) && e?.tiene_pin === true && !e.faltantes.length;
     }, ESPERA, quien.id);
+    await (await (await tarjeta()).$('.mas')).click();
+    await pagina.waitForSelector('#emp-menu:not([hidden])', ESPERA);
+    assert.strictEqual(await pagina.$eval('#emp-menu [data-accion="pin"]', (b) => b.textContent), 'Restablecer PIN');
+    await pagina.keyboard.press('Escape');
     assert.ok(!(await pagina.evaluate(() => document.documentElement.outerHTML)).includes(pin), 'el PIN no queda en ningún lado de la página');
     // El historial lo cuenta, sin el PIN.
-    await (await (await tarjeta()).$$('button'))[2].click();
-    await pagina.waitForFunction(() => document.querySelectorAll('#hist-lista li').length >= 3, ESPERA);
-    const hist = await textoDe(pagina, '#hist-lista');
+    await historialEnFicha(pagina, await tarjeta());
+    await pagina.waitForFunction(() => document.querySelectorAll('#fi-hist-lista li').length >= 3, ESPERA);
+    const hist = await textoDe(pagina, '#fi-hist-lista');
     assert.match(hist, /Mixta desde 1 jul 2025: Lun 14:00–22:00, Vie 14:00–02:00/);
     assert.match(hist, /PIN asignado de 6 dígitos/);
     assert.ok(!hist.includes(pin));
-    await pagina.click('#hist-cerrar');
+    await pagina.click('#fi-cerrar');
     await ctx.close();
   });
 
@@ -1962,8 +1992,10 @@ if (PARTES.has('C')) {
     const quien = (await http('POST', EMP_C, { cookie: C_COOKIE, cuerpo: { numero: 830, nombre: 'Se Va Pronto', fecha_ingreso: '2025-08-01' } })).datos.empleado;
     const { pagina, ctx } = await abrir(C_COOKIE);
     await pagina.waitForSelector(`#lista .emp[data-id="${quien.id}"]`, ESPERA);
-    await (await (await pagina.$(`#lista .emp[data-id="${quien.id}"]`)).$$('button'))[1].click();
+    await accion(pagina, `#lista .emp[data-id="${quien.id}"]`, 'baja');
     await pagina.waitForSelector('#dlg-baja[open]', ESPERA);
+    assert.strictEqual(await pagina.$eval('#baja-confirmar', (b) => b.disabled), true, 'sin escribir el nombre no se confirma');
+    await confirmarNombre(pagina);
     const hoy = await hoySql(0), ayer = await hoySql(-1);
     assert.deepStrictEqual(await pagina.$eval('#baja-fecha', (el) => [el.value, el.max, el.min]), [hoy, hoy, '2025-08-01']);
     await pagina.click('#baja-confirmar');
@@ -1981,7 +2013,10 @@ if (PARTES.has('C')) {
       { baja_tipo: 'otro', f: ayer, baja_motivo: 'Cambio de ciudad' });
     await pagina.click('#ver-bajas');
     await pagina.waitForFunction((id) => !!document.querySelector(`#lista .emp.baja[data-id="${id}"]`), ESPERA, quien.id);
-    assert.match(await pagina.$eval(`#lista .emp[data-id="${quien.id}"]`, (c) => c.innerText), /Baja: Otro, desde .* · Motivo: Cambio de ciudad/);
+    assert.match(await pagina.$eval(`#lista .emp[data-id="${quien.id}"] .estado-hoy`, (c) => c.innerText), /^Baja desde el /);
+    await ficha(pagina, `#lista .emp[data-id="${quien.id}"]`);
+    assert.match(await textoDe(pagina, '#fi-datos-lista'), /Baja\s+Otro, desde .*\s+Motivo\s+Cambio de ciudad/);
+    await pagina.click('#fi-cerrar');
     await ctx.close();
   });
 
@@ -2032,11 +2067,11 @@ if (PARTES.has('C')) {
     modo = 'baja';
     const activa = await pagina.$('#lista .emp:not(.baja)');
     assert.ok(activa, `no hay tarjeta activa: ${await textoDe(pagina, '#lista')}`);
-    const botonesActiva = await activa.$$('button');
-    assert.ok(botonesActiva.length >= 2, `la tarjeta activa no tiene «Dar de baja»: ${await activa.evaluate((e) => e.outerHTML)}`);
-    await botonesActiva[1].click();
+    assert.ok(await activa.$('.mas'), `la tarjeta activa no tiene «⋯»: ${await activa.evaluate((e) => e.outerHTML)}`);
+    await accion(pagina, activa, 'baja');
     await pagina.waitForSelector('#dlg-baja[open]', ESPERA);
     await pagina.select('#baja-tipo', 'renuncia');
+    await confirmarNombre(pagina);
     await pagina.click('#baja-confirmar');
     await pagina.waitForFunction(() => document.getElementById('baja-error').innerText.includes('No se pudo completar'), ESPERA);
     await pagina.click('#baja-cancelar');
@@ -2044,7 +2079,7 @@ if (PARTES.has('C')) {
     modo = 'reactivar';
     await pagina.click('#ver-bajas');
     await pagina.waitForFunction(() => document.querySelectorAll('#lista .emp.baja').length >= 1, ESPERA);
-    await (await pagina.$('#lista .emp.baja button')).click();
+    await accion(pagina, await pagina.$('#lista .emp.baja'), 'reactivar');
     await pagina.waitForSelector('#dlg-reactivar[open]', ESPERA);
     assert.match(await textoDe(pagina, '#reac-texto'), /misma persona/);
     await pagina.click('#reac-confirmar');

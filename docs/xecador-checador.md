@@ -636,7 +636,7 @@ Una fila por persona con su estado de este momento, primero lo que pide atenció
 - 🟢 Llegó 7:58;
 - ✅ Ya salió («A las 16:00», y el retardo si lo hubo);
 - ⏳ Entra a las 15:00, cuando su turno todavía no empieza;
-- ⚪ Sin horario («Captúralo en Equipo › Horario base»), ⚪ Vacaciones/Permiso/Incapacidad hoy, ⚪ Falta justificada, ⚪ Descansa hoy.
+- ⚪ Sin horario («Captúralo en Equipo › ⋯ › Cambiar horario», desde la Fase 5), ⚪ Vacaciones/Permiso/Incapacidad hoy, ⚪ Falta justificada, ⚪ Descansa hoy.
 
 Quien checa sin que le toque sale con lo que hizo («Llegó …») y el porqué en gris: «En su día de descanso», «Sin horario capturado», «En descanso obligatorio» o «Tenía permiso hoy».
 
@@ -686,3 +686,101 @@ Las checadas del día y la exportación siguen en Asistencia. «Editar a mano»,
 Las capturas quedan en `informes/personal-hoy/`. Se ajustaron los textos que cambiaron en `fase-personal-asistencia`, `fase-personal-periodos-cierre`, `fase-personal-pro` y `fase-xecador-horas`. Las suites que esperaban abrir en el directorio (`fase-xecador-empleados`, `-checador`, `-horas`, `-sin-conexion`, `-exportacion`, `-secuencia` y `fase-personal-incidencias`) ahora pulsan «Equipo» o esperan las pestañas. Como «Para resolver» ya viene pintado desde Hoy, antes de leer las checadas del día hay que esperar `#ch-checadas .fila`.
 
 No hay migración ni cambios de servidor.
+
+## Ficha del empleado y sueldos
+
+Fase 5 del rediseño de Personal (30-nov-2026).
+
+### La tarjeta de Equipo
+
+Cada tarjeta trae solo cinco cosas:
+
+- el número;
+- el nombre, que abre la ficha;
+- el puesto;
+- el estado de hoy, con el mismo icono y la misma palabra que Hoy;
+- el botón «⋯».
+
+De una baja se ve «Baja desde el …» en lugar del estado. Lo que antes iba en la tarjeta ahora está en la ficha: la sucursal, «Expediente incompleto», los datos de la baja y la bitácora.
+
+El menú «⋯» trae Editar datos, Cambiar sueldo, Cambiar horario, Restablecer PIN (o «Dar PIN») y, separado y en rojo, «Dar de baja». De una baja trae Reactivar y Ver historial de cambios.
+
+El menú se cierra con Esc (y el foco regresa al «⋯»), con un toque fuera o si el «⋯» sale de la pantalla al desplazarse. Mientras el «⋯» siga a la vista, desplazarse no lo cierra: tocar un «⋯» a medio asomar desplaza la página, y ese evento llega después del toque. Si la lista se vuelve a pintar con el menú abierto, el menú pasa al «⋯» nuevo con los datos nuevos.
+
+**Dar de baja** pide escribir el nombre de la persona. No importan las mayúsculas, los acentos ni los espacios de más, pero no basta con una parte del nombre. Mientras no coincida, el botón queda apagado.
+
+### La ficha
+
+Las secciones van en este orden:
+
+- **Datos.**
+- **Sueldo**, con su historial.
+- **Horario:** el horario base vigente, un renglón por día.
+- **Asistencias del mes:** un calendario con los colores de Asistencia y el total de horas trabajadas, retardos y faltas. Se puede cambiar de mes. Sale de los mismos reportes de horas por semana (`GET /api/personal/checador/horas`) y no pinta los días que aún no llegan.
+- **Permisos:** sus periodos y su saldo de vacaciones.
+- **«Ver historial de cambios»:** la bitácora de siempre, cerrada al final. Se consulta solo al abrirla.
+
+Si la lista de Equipo se recarga con la ficha abierta y la persona no cambió, la ficha no se mueve. Si cambió, toma los datos nuevos y, si el historial está abierto, lo vuelve a consultar. Una respuesta del historial que llega tarde no se pinta en otra ficha, y cerrar una ficha y abrir otra en seguida no borra la nueva.
+
+Cada sección trae su propio botón: Editar datos, Cambiar sueldo, Cambiar horario e «Ir a Permisos y vacaciones». La pantalla está en `panel/personal-ficha.js` y `panel/personal-ficha.css`; las cuentas y los textos, en `panel/personal-ficha-modelo.js`.
+
+### Sueldo y tarifa por hora
+
+El sueldo semanal se captura en la ficha, con «¿Desde cuándo aplica?» (un lunes) y un motivo. Se guarda en la misma tabla de siempre, `xecador_sueldos` (migración 171): solo se agregan renglones, y la ficha enseña el historial.
+
+La tarifa por hora se calcula sola:
+
+```
+sueldo semanal ÷ días laborables ÷ horas de la jornada diaria
+```
+
+- **Días laborables:** los días con turno en el horario base que rige esa semana. Es el que regía el lunes o, para un alta a media semana, el primero que empieza en esa semana.
+- **Horas de la jornada diaria:** si los días no duran lo mismo, son el promedio de la semana. Entonces la cuenta equivale a sueldo ÷ horas de la semana. Un turno que termina después de medianoche cuenta hasta su salida.
+- **Redondeo:** se hace en centavos, con la mitad hacia arriba. Ejemplo: $2,500.00 ÷ 6 días ÷ 8 h = $52.08/h.
+
+La ficha lo enseña como «Calculada automáticamente: $52.08/h», con la cuenta debajo. Con «Usar otra tarifa» se fija una a mano, que siempre gana. Sin horario base, la tarifa no se puede calcular y la ficha lo dice.
+
+La cuenta vive en un solo archivo, `panel/personal-tarifa.js`, que usan la ficha y la prenómina. La prenómina toma la tarifa acordada o, si no hay, la calculada. Solo se usa para las extras autorizadas, y cada renglón dice de dónde salió (`hora_origen`: `acordada` o `automatica`). Sin ninguna de las dos, las extras siguen bloqueadas: «Falta la tarifa por hora para calcular extras: captura su horario base o una tarifa en su ficha».
+
+La huella de la prenómina no cambió. La huella del cierre ya incluye las versiones del horario hasta el domingo, así que cambiar el horario deja la prenómina por revisar.
+
+Un cambio de sueldo usa la misma clave mientras no cambien los datos, así que un reintento no duplica. Si alguien más lo cambió mientras se editaba, el servidor responde 409 y la ficha lo avisa sin pisar nada.
+
+### Capturar sueldos
+
+El botón «Capturar sueldos» de Equipo abre una tabla con todo el personal activo (Nombre · Puesto · Sueldo semanal), en orden de número, con la semana y el motivo comunes.
+
+- Antes de mandar nada se revisan todos los renglones; si uno está mal, no se guarda ninguno.
+- Solo se mandan los renglones nuevos o cambiados. Una tarifa acordada se conserva.
+- Si un renglón falla, los demás se guardan y la tabla dice cuántos quedaron. Reintentar usa la misma clave y no duplica.
+
+### Pruebas
+
+`test/fase-personal-ficha.mjs` (puerto 4791; con `SOLO_MODELO=1` corre solo los casos del modelo). Cubre:
+
+- la cuenta de la tarifa: redondeo, medianoche, días desiguales, sin sueldo y sin horario;
+- el horario de la semana, la lectura de importes, el sueldo vigente y el próximo;
+- el calendario del mes y las tarifas de la prenómina;
+- la tarjeta de cinco partes;
+- el menú: orden, rojo, separador, teclado, desplazamiento, repintado y salir de la pantalla;
+- la baja con el nombre escrito;
+- el orden de la ficha y cada sección, con los totales del mes calculados aparte;
+- el historial: se consulta solo al abrirse, sigue abierto tras una recarga, trae el evento nuevo y no pinta la respuesta vieja de otra ficha;
+- cerrar una ficha y abrir otra en el mismo instante;
+- Cambiar sueldo: la tarifa al escribir, «Usar otra tarifa», la vuelta a la calculada y el 409;
+- un reintento después de perder la respuesta;
+- Capturar sueldos: solo activos aunque Equipo muestre las bajas, todo o nada, un renglón que falla, el reintento sin duplicar y la tarifa acordada que se conserva;
+- sin sueldo ni horario;
+- 390 px;
+- un nombre con HTML;
+- los textos de la prenómina.
+
+Las capturas quedan en `informes/personal-ficha/`.
+
+Ajustes en otras suites:
+
+- `fase-personal-prenomina`: el caso 11 ahora calcula las extras con la tarifa del horario base.
+- `fase-personal-hoy`: el texto de «Sin horario».
+- `fase-xecador-empleados`: las acciones van por el menú «⋯». La bitácora de un activo, el expediente incompleto, la sucursal y los datos de la baja se leen en la ficha. La baja escribe el nombre.
+
+No hay migración.

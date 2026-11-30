@@ -15,9 +15,9 @@
  <div id="pn-final" class="oculto"><label>Nota de la preparación<textarea id="pn-motivo" maxlength="500">Revisión de prenómina semanal</textarea></label><div class="acciones"><button type="button" class="btn sec" id="pn-calcular">Actualizar cálculo</button><button type="button" class="btn" id="pn-guardar">Guardar preparación</button></div></div>
  <div id="pn-pendientes" class="pista" aria-live="polite"></div><details style="margin-top:18px"><summary>Preparaciones guardadas</summary><div class="lista" id="pn-historial"></div></details>`;
  document.body.insertAdjacentHTML('beforeend',`<dialog id="pn-sueldo" aria-labelledby="pn-sueldo-titulo"><form id="pn-sueldo-form" novalidate>
- <h2 id="pn-sueldo-titulo">Sueldo semanal</h2><p class="pista">Cada cambio conserva la versión anterior. La tarifa ordinaria por hora se acuerda por separado; se usa únicamente para valorar las extras autorizadas.</p>
+ <h2 id="pn-sueldo-titulo">Sueldo semanal</h2><p class="pista">Cada cambio conserva la versión anterior. Si dejas vacía la tarifa por hora, se calcula sola con su horario base (sueldo semanal ÷ días ÷ horas). Solo se usa para las extras autorizadas.</p>
  <label>Vigente desde el lunes<input type="date" id="pn-sueldo-desde" required></label><label>Sueldo base semanal (MXN)<input type="text" inputmode="decimal" id="pn-sueldo-base" placeholder="Ej. 2500.00" required></label>
- <label>Tarifa ordinaria por hora (MXN, opcional)<input type="text" inputmode="decimal" id="pn-sueldo-hora" placeholder="Ej. 50.00"></label>
+ <label>Otra tarifa por hora (MXN, opcional)<input type="text" inputmode="decimal" id="pn-sueldo-hora" placeholder="Ej. 50.00"></label>
  <label>Motivo del cambio<textarea id="pn-sueldo-motivo" maxlength="300" required></textarea></label><p class="error" id="pn-sueldo-error" role="alert"></p>
  <div class="acciones"><button type="button" class="btn sec" id="pn-sueldo-cerrar">Volver</button><button type="submit" class="btn" id="pn-sueldo-guardar">Guardar sueldo</button></div><details style="margin-top:16px"><summary>Historial de sueldos</summary><div class="lista" id="pn-sueldos"></div></details>
  </form></dialog>`);
