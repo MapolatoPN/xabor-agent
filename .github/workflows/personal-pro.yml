@@ -1,0 +1,77 @@
+name: Personal Pro - checador y periodos
+on:
+  pull_request:
+    paths:
+      - 'src/services/*Personal*.js'
+      - 'src/services/personal*.js'
+      - 'src/services/checador*.js'
+      - 'src/services/horas*.js'
+      - 'src/services/semanaEmpleado.js'
+      - 'src/services/periodosLaborales.js'
+      - 'panel/personal*'
+      - 'panel/checador*'
+      - 'migrations/*xecador*'
+      - 'migrations/*personal*'
+      - 'scripts/predeploy-*personal*'
+      - 'test/fase-personal-*.mjs'
+      - 'test/fase-xecador-*.mjs'
+      - 'test/preparar-basico-db.mjs'
+      - '.github/workflows/personal-pro.yml'
+jobs:
+  personal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: xabor_test
+          POSTGRES_PASSWORD: solo_pruebas_locales
+          POSTGRES_DB: test_basico_personal_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U xabor_test -d test_basico_personal_ci"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://xabor_test:solo_pruebas_locales@127.0.0.1:5432/test_basico_personal_ci
+      SESSION_SECRET: personal-ci-session-solo-pruebas-locales
+      META_APP_SECRET: personal-ci-meta-solo-pruebas-locales
+      INTEGRATIONS_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      PUPPETEER_EXECUTABLE_PATH: /usr/bin/google-chrome
+      XABOR_CONCILIACION_AUTOMATICA: 'false'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+        env:
+          NODE_OPTIONS: ''
+          PUPPETEER_SKIP_DOWNLOAD: 'true'
+      - name: Esquema desechable y predeploy idempotente
+        env:
+          NODE_OPTIONS: --import=./test/red-solo-local.mjs
+        run: |
+          node test/preparar-basico-db.mjs
+          node scripts/predeploy-168-personal-ausencias-cierres.mjs
+          node scripts/predeploy-168-personal-ausencias-cierres.mjs
+      - name: Directorio, checador, horas y exportaciones
+        env:
+          NODE_OPTIONS: --import=./test/red-solo-local.mjs
+        run: |
+          node test/fase-xecador-empleados.mjs
+          node test/fase-xecador-checador.mjs
+          node test/fase-xecador-horas.mjs
+          node test/fase-xecador-sin-conexion.mjs
+          node test/fase-xecador-exportacion.mjs
+          node test/fase-xecador-secuencia.mjs
+          node test/fase-xecador-menu.mjs
+      - name: Aceptaciones, periodos, vacaciones y cierres
+        env:
+          NODE_OPTIONS: --import=./test/red-solo-local.mjs
+        run: |
+          node test/fase-personal-pro.mjs
+          node test/fase-personal-periodos-cierre.mjs

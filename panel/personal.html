@@ -237,6 +237,7 @@
 
   <nav id="pestanas" class="pestanas oculto" role="tablist" aria-label="Secciones">
     <button type="button" role="tab" id="tab-empleados" aria-selected="true">Empleados</button>
+    <button type="button" role="tab" id="tab-ausencias" aria-selected="false">Ausencias</button>
     <button type="button" role="tab" id="tab-checador" aria-selected="false">Checador <span id="tab-avisos" class="etq num oculto"></span></button>
   </nav>
 
@@ -250,6 +251,15 @@
     <div class="lista" id="lista"></div>
   </section>
 
+  <section id="ausencias" class="oculto">
+    <div class="bloque">
+      <div class="bloque-cab"><div><h2>Permisos y vacaciones</h2><p class="pista-bloque">Registra un periodo completo y revisa las solicitudes de tu equipo.</p></div>
+        <div class="atajos"><button class="btn" type="button" id="au-nueva">+ Registrar periodo</button><button class="btn sec" type="button" id="au-vacaciones">Días de vacaciones</button></div></div>
+      <div class="barra"><input type="search" id="au-buscar" placeholder="Buscar empleado" aria-label="Buscar solicitudes de un empleado"><select id="au-estado" aria-label="Estado de las solicitudes" style="width:auto"><option value="pendiente">Pendientes</option><option value="aprobada">Aprobadas</option><option value="todas">Todas</option><option value="cancelada">Canceladas</option><option value="rechazada">Rechazadas</option></select></div>
+      <p id="au-error" class="error-linea" role="alert"></p><div class="lista" id="au-lista"></div>
+      <button class="btn sec oculto" type="button" id="au-mas" style="margin-top:12px">Ver más solicitudes</button>
+    </div>
+  </section>
   <!-- Checador: avisos, checadas del día, tablets y configuración -->
   <section id="checador" class="oculto">
     <nav class="atajos" aria-label="Ir a una sección del checador">
@@ -286,6 +296,7 @@
       <div class="indicadores" id="hs-resumen" aria-live="polite"></div>
       <p class="pista-bloque">El empleado puede revisar la semana anterior y responder desde la tablet con su PIN. Si cambias un registro, se le pide revisarlo de nuevo.</p>
       <div class="lista" id="hs-lista"></div>
+      <div id="hs-cierre" style="margin-top:18px"></div>
       <div class="exportar-acc"><button class="btn sec" id="hs-csv" type="button">Horas de la semana (CSV)</button></div>
       <div class="error-linea" id="hs-error" role="alert"></div>
     </div>
@@ -660,6 +671,7 @@ function mostrarEstado(titulo, detalle, { reintentar = null } = {}) {
   el.classList.remove('oculto');
   $('directorio').classList.add('oculto');
   $('checador').classList.add('oculto');
+  $('ausencias').classList.add('oculto');
   $('pestanas').classList.add('oculto');
 }
 
@@ -1432,9 +1444,12 @@ function mostrarPestana(cual) {
   PESTANA = cual;
   $('tab-empleados').setAttribute('aria-selected', String(cual === 'empleados'));
   $('tab-checador').setAttribute('aria-selected', String(cual === 'checador'));
+  $('tab-ausencias').setAttribute('aria-selected', String(cual === 'ausencias'));
+  $('ausencias').classList.toggle('oculto', cual !== 'ausencias');
   $('directorio').classList.toggle('oculto', cual !== 'empleados');
   $('checador').classList.toggle('oculto', cual !== 'checador');
   if (cual === 'checador') cargarChecador();
+  else if(cual === 'ausencias') return window.XaborPersonalOperacion?.abrir();
   else cargar();
 }
 
@@ -1490,6 +1505,7 @@ const NOTA_HORAS = {
   sin_descanso: 'Más de 6 h sin descanso',
 };
 const AVISO_HORAS = {
+  asistencia_en_ausencia: 'Hay checadas durante una ausencia aprobada. Revisa el periodo antes de cerrar.',
   pendiente_revision: 'Revisa las checadas pendientes antes de cerrar las horas de esta semana.',
   sin_jornada: 'Sin jornada capturada: captúrala en Empleados › Jornada para calcular sus horas.',
   extra_mas_de_3_h: 'Un día pasa de 3 h de extra (LFT art. 66).',
@@ -1522,7 +1538,9 @@ async function cargarHoras() {
     $('hs-error').textContent = textoDeError(r, 'cargar las horas');
     return;
   }
+  HORAS_REPORTE=r.datos;
   pintarHoras(r.datos.empleados || []);
+  window.XaborPersonalOperacion?.semana(r.datos);
 }
 
 function irSeccionPersonal(id) {
@@ -1530,6 +1548,7 @@ function irSeccionPersonal(id) {
   if (el.classList.contains('oculto')) { aviso('No hay pendientes por revisar.'); return; }
   el.scrollIntoView({behavior:'smooth',block:'start'});
 }
+let HORAS_REPORTE=null;
 let HORAS_EMPLEADOS=[];
 function pintarHoras(empleados) {
   HORAS_EMPLEADOS=empleados;
@@ -1621,7 +1640,8 @@ function filaDiaHoras(e, d) {
     partes.push(`${tu.entrada ? horaLocal(tu.entrada) : '¿?'} a ${tu.salida ? horaLocal(tu.salida) : d.en_curso ? 'en turno' : '¿?'}`);
   }
   if (d.pendientes) partes.push(`${hm(d.pendientes)} h pendientes de revisión`);
-  if (d.justificada && d.ajustes.falta) partes.push(`Justificada: ${d.ajustes.falta.motivo}`);
+  if(d.ausencia) partes.push(({permiso:'Permiso aprobado',vacaciones:'Vacaciones aprobadas',incapacidad:'Incapacidad aprobada'}[d.ausencia.categoria] || 'Ausencia aprobada')+' · '+d.ausencia.motivo);
+  if (d.justificada && d.ajustes.falta && !d.ausencia) partes.push(`Justificada: ${d.ajustes.falta.motivo}`);
   if (d.autorizado && d.ajustes.extra) partes.push(`Extra: ${d.ajustes.extra.motivo}`);
   det.textContent = partes.join(' · ');
   fila.append(cuando, que);
@@ -1635,7 +1655,8 @@ function filaDiaHoras(e, d) {
   for (const n of d.notas) if (n !== 'festivo_trabajado') fila.append(etiqueta(NOTA_HORAS[n] || n, 'amarilla'));
   fila.append(det);
   if (d.fuera) fila.append(boton(d.ajustes.extra ? 'Cambiar extra' : 'Autorizar extra', 'btn sec', () => abrirAjuste(e, d, 'extra')));
-  if (d.falta) fila.append(boton(d.justificada ? 'Quitar justificación' : 'Justificar', 'btn sec', () => abrirAjuste(e, d, 'falta')));
+  if(d.ausencia) fila.append(boton('Ver periodo','btn sec',()=>window.XaborPersonalOperacion?.ver(d.ausencia.id)));
+  if (d.falta && !d.ausencia) fila.append(boton(d.justificada ? 'Quitar justificación' : 'Justificar', 'btn sec', () => abrirAjuste(e, d, 'falta')));
   if (d.turnos.length) fila.append(boton('Ver día', 'btn sec', () => verDia(d.fecha)));
   return fila;
 }
@@ -2462,5 +2483,6 @@ $('dlg-pin').addEventListener('close', olvidarPin);
   if (!$('pestanas').classList.contains('oculto')) actualizarAvisosPestana();
 })();
 </script>
+<script src="/personal-operacion.js?v=168"></script>
 </body>
 </html>

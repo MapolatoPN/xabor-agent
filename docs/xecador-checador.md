@@ -249,9 +249,9 @@ leer: no se guarda ningún total. `horasService.js` junta los datos.
   tipo: 'extra'|'falta', minutos | justificada, motivo, base }`. Las mismas
   puertas que el resto del módulo; solo el administrador del negocio.
 
-## Operación para Xabor Pro (candidato, migración 167)
+## Operación para Xabor Pro (migración 167)
 
-Esta versión está preparada en una rama de revisión; no se publica por hacer la auditoría.
+Publicada con el PR 21, commit `9c065e76`. Las ampliaciones de la migración 168 se describen al final y se revisan por separado.
 
 ### Operación diaria
 
@@ -292,6 +292,44 @@ Para revertir, volver primero al binario anterior. La tabla y la columna nuevas 
 
 Base local exclusiva test_*, Node 22 y Chromium. La suite fase-personal-pro.mjs cubre los fallos de la auditoría, aislamiento de zonas, aceptación/desacuerdo, cambios de versión, recarga sin red, sincronización única, limpieza de datos personales y tamaños de 390 y 1280 px. Las siete suites anteriores del checador se ejecutan además sobre el candidato.
 
-El reconocimiento facial sigue en su rama separada. Esta entrega conserva el PIN y la foto opcional existentes. La clasificación de incidencias es por día; la gestión de saldos de vacaciones, solicitudes por periodos y nómina monetaria no forman parte de este candidato.
+El reconocimiento facial sigue en su rama separada. Esta entrega conserva el PIN y la foto opcional existentes. La migración 167 clasifica incidencias por día; los periodos y saldos se agregan en la 168. La nómina monetaria sigue pendiente.
 
 Resultado del candidato: **223 pruebas aprobadas** (211 de las siete suites anteriores y 12 de Personal Pro), con Node 22.23.5, PostgreSQL local y Chromium. Predeploy 167 aplicado dos veces, reversa sin datos y reaplicación correctos; reversa con respuestas existentes rechazada sin pérdida. Capturas locales en informes/personal-pro/. Base de publicación verificada: 740545ee, rama feat/asistente-m3-encabezado; volver a comprobarla antes de publicar.
+
+## Ausencias por periodo y cierre semanal (candidato, migración 168)
+
+### Solicitar y resolver un periodo
+
+En la tablet, después del PIN, **Solicitar permiso o vacaciones** permite elegir permiso, vacaciones o incapacidad, fechas y motivo. Se necesita conexión para enviar y consultar solicitudes. El pase identifica al empleado en el servidor: no puede elegir a otra persona, aprobar periodos ni ver sus datos. Puede cancelar sus propias solicitudes pendientes. Al volver al inicio se vacían el formulario y la lista.
+
+En **Empleados → Ausencias**, el administrador consulta pendientes, aprueba, rechaza o cancela con motivo. También puede registrar y aprobar un periodo en una sola operación. Se cuentan los días de la jornada vigente dentro de los intervalos de empleo; quedan fuera los descansos y los días de descanso obligatorio del cálculo existente. No se admiten periodos sin días de trabajo ni superiores a 366 días. No pueden aprobarse dos ausencias sobre el mismo día de trabajo.
+
+Los días aprobados se conservan en la decisión: cambiar después la jornada no mueve silenciosamente la reserva. Para cambiar un periodo aprobado se cancela y se registra el correcto. Una baja no cancela solicitudes automáticamente: el administrador debe resolverlas y ajustar los saldos que correspondan.
+
+La semana muestra el tipo y motivo del periodo. Justifica los días aprobados, sin inventar horas trabajadas. Si hay checadas en esos días, aparece una incidencia que debe resolverse antes del cierre y de la aceptación del empleado. Los ajustes individuales anteriores conservan su historia; no pueden usarse para quitar solo un día de un periodo aprobado.
+
+### Días de vacaciones
+
+**Ausencias → Días de vacaciones** muestra disponibles, aprobados y capturados por empleado y año. El administrador agrega o descuenta días con motivo; el historial conserva autor y fecha. Son saldos capturados manualmente, no un cálculo automático de prestaciones por antigüedad ni un sistema de nómina. No se permite un ajuste que deje menos días que los ya aprobados.
+
+La aprobación reserva únicamente días de trabajo. Un periodo que cruza de año necesita saldo suficiente en cada año. Cancelarlo devuelve la reserva una sola vez. Las operaciones se serializan por empleado: dos administradores no pueden gastar simultáneamente el mismo saldo. Los reintentos de altas, movimientos y cierres conservan su clave de operación y no duplican registros.
+
+### Revisar y cerrar una semana
+
+En **Checador → Horas de la semana**, una semana terminada puede cerrarse después de revisar sus empleados. Bloquean el cierre los turnos incompletos, horas pendientes, jornadas faltantes, checadas durante un periodo aprobado, desacuerdos o aceptaciones desactualizadas y solicitudes de ausencia pendientes. Las faltas sin justificar siguen visibles y forman parte del reporte que autoriza el administrador.
+
+Si hay empleados sin respuesta, el cierre exige una confirmación explícita. Sus aceptaciones continúan pendientes: el cierre administrativo no las sustituye. Aceptar después las mismas horas no invalida el cierre; un desacuerdo, una corrección, una solicitud pendiente o cambios en los datos de la semana hacen que requiera revisión. Las checadas originales siguen abiertas a sincronización y corrección.
+
+Cada cierre conserva una copia de los datos revisados. **Historial de cierres → Descargar copia del cierre** descarga el CSV guardado, aunque después cambien los registros. El CSV habitual muestra el cálculo vigente. Ambos incluyen el estado de la semana. Reabrir requiere motivo y agrega un evento; no borra el cierre anterior. La interfaz muestra los últimos 20 eventos de esa semana.
+
+### Datos, publicación y reversa
+
+Las tablas nuevas `xecador_ausencias`, `xecador_ausencia_decisiones`, `xecador_vacaciones_movimientos` y `xecador_cierres_personal` son de solo inserción. Las decisiones usan la versión que vio el administrador para evitar que otra decisión la pise. Las rutas administrativas reutilizan sesión, rol y módulo contratado; la tablet reutiliza dispositivo vinculado y pase de PIN. Todo queda acotado al negocio y usa su zona horaria.
+
+El runner aplica `predeploy-168-personal-ausencias-cierres.mjs` después de la 167, en una transacción con bloqueo de migración y espera limitada. No modifica los datos existentes ni activa el módulo. El worker de la tablet guarda también el nuevo archivo estático; no guarda solicitudes, saldos ni respuestas de las API.
+
+Para revertir se vuelve al binario anterior y se conservan las tablas nuevas. El SQL `168_personal_ausencias_cierres_down.sql` permite retirarlas solamente si las cuatro están vacías; con historia se detiene sin borrar datos.
+
+La suite `test/fase-personal-periodos-cierre.mjs` valida permisos, periodos, saldos, cruces de año, concurrencia, copias del cierre, aislamiento entre negocios, reversa con datos y operación real con Chromium a 390 y 1280 px. Se ejecutan además las ocho suites anteriores. Capturas locales en `informes/personal-periodos/`.
+
+Resultado local: **246 pruebas aprobadas**, 223 anteriores y 23 nuevas, con Node 22.23.5 y PostgreSQL 18. Migración 168 aplicada dos veces, reversa vacía y reaplicación correctas; la reversa con datos se rechaza sin pérdida. La preparación de todas las migraciones desde una base vacía también pasó. El workflow `personal-pro.yml` repite las nueve suites de forma secuencial en PostgreSQL desechable, sin secretos de producción ni acceso externo desde los procesos de prueba.

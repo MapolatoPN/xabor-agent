@@ -1,3 +1,5 @@
+import { ausenciasDelPeriodo, ausenciasAprobadas } from './ausenciasPersonal.js';
+import { adjuntarCierre } from './cierrePersonalDatos.js';
 import { huellaSemana, estadoAceptacion } from './aceptacionPersonal.js';
 import { zonaPersonal } from './contextoPersonal.js';
 import { periodosLaborales } from './periodosLaborales.js';
@@ -78,7 +80,7 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
         AND (e.id = ANY($3::uuid[]) OR e.fecha_ingreso IS NULL OR e.fecha_ingreso <= $2::date)
       ORDER BY e.numero_empleado`, [nid, domingo, [...conChecadas.keys()]]);
   const ids = empleados.map((e) => e.id);
-  const [{ rows: jornadas }, { rows: ajustes }, { rows: historia }, { rows: aceptaciones }] = await Promise.all([
+  const [{ rows: jornadas }, { rows: ajustes }, { rows: historia }, { rows: aceptaciones }, solicitudes] = await Promise.all([
     pool.query(
       `SELECT j.id, j.empleado_id, j.tipo, to_char(j.vigente_desde, 'YYYY-MM-DD') AS vigente_desde,
               COALESCE(json_agg(json_build_object('dia', d.dia, 'entrada', to_char(d.entrada, 'HH24:MI'),
@@ -101,14 +103,17 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
     pool.query(`SELECT DISTINCT ON (empleado_id) * FROM xecador_aceptaciones
       WHERE negocio_id=$1 AND empleado_id=ANY($2::uuid[]) AND semana=$3::date
       ORDER BY empleado_id,id DESC`,[nid,ids,lunes]),
+    ausenciasDelPeriodo(pool,nid,lunes,domingo),
   ]);
 
-  return {
+  const resultado = {
+    solicitudes_pendientes:solicitudes.filter(a=>a.estado==='pendiente'),
     semana: { lunes, domingo }, timezone: zonaPersonal(), generado: reporte.generado.at, maximo_semanal_horas: maximoSemanalHoras(lunes),
     empleados: empleados.map((e) => {
       const emp = conChecadas.get(e.id);
       const h = horasDeLaSemana({
         lunes,
+        ausencias:solicitudes.filter(a=>a.estado==='aprobada'&&a.empleado_id===e.id),
         turnos: emp ? turnosCrudos(emp, reporte) : [],
         jornadas: jornadas.filter((j) => j.empleado_id === e.id),
         ajustes: ajustes.filter((a) => a.empleado_id === e.id).map(publicaAjuste),
@@ -120,6 +125,7 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
       return { huella, aceptacion:estadoAceptacion(aceptaciones.find(a=>a.empleado_id===e.id),huella), id: e.id, numero: e.numero_empleado, nombre: e.nombre, sucursal: e.sucursal, estatus: e.estatus, ...h };
     }).filter(e => conChecadas.has(e.id) || e.dias.some(d => d.empleado)),
   };
+  return adjuntarCierre(pool,nid,resultado);
 }
 
 /** El CSV de la semana (con BOM para que Excel lea los acentos) y su nombre. */
@@ -178,8 +184,12 @@ export async function guardarAjusteDia(negocioId, datos, { actorId = null } = {}
 
   return enTransaccion(async (client) => {
     const empleadoId = b.empleado_id.toLowerCase();
-    const { rows: [e] } = await client.query(`SELECT id FROM xecador_empleados WHERE id = $1 AND negocio_id = $2`, [empleadoId, nid]);
+    const { rows: [e] } = await client.query(`SELECT id FROM xecador_empleados WHERE id = $1 AND negocio_id = $2 FOR UPDATE`, [empleadoId, nid]);
     if (!e) fallar('Empleado no encontrado', 'EMPLEADO_NO_ENCONTRADO', 404);
+    if(b.tipo==='falta') {
+      const periodos=await ausenciasAprobadas(client,nid,fecha,fecha);
+      if(periodos.some(a=>a.empleado_id===empleadoId&&a.dias.includes(fecha))) fallar('Esta fecha está cubierta por un periodo aprobado. Cancela ese periodo desde Ausencias para cambiarla.','AUSENCIA_APROBADA',409);
+    }
     // Dos personas sobre el mismo día y tipo: una espera a la otra.
     await client.query(`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, [`xecador-ajuste:${nid}:${empleadoId}:${fecha}:${b.tipo}`]);
     const { rows: [ultimo] } = await client.query(
