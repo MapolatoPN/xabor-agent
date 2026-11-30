@@ -51,6 +51,8 @@ function diaCalendario(c,e,fecha){
   estado:!empleado?'no_laboraba':actual.dia?'turno':actual.jornada?'descanso':'sin_jornada',
   tipo:actual.dia?actual.jornada.tipo:null,entrada:actual.dia?.entrada || null,salida:actual.dia?.salida || null,
   origen:ultimo&&ultimo.accion!=='habitual'?'calendario':'habitual',motivo:ultimo?.motivo || null,autor:ultimo?.autor || null,cambiado_at:ultimo?.created_at || null,
+  // Lo que diría el horario base ese día, sin cambios por fecha (Fase 3: base en gris, cambio en naranja).
+  horario_base:{estado:!empleado?'no_laboraba':habitual.dia?'turno':habitual.jornada?'descanso':'sin_jornada',entrada:habitual.dia?.entrada || null,salida:habitual.dia?.salida || null},
   festivo:descansoObligatorio(fecha),editable:!bloqueo,bloqueo,
   ausencia:ausencia?{id:ausencia.id,categoria:ausencia.categoria}:null,solicitud_pendiente:solicitudes.some(a=>a.estado==='pendiente')};
 }

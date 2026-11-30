@@ -9,6 +9,8 @@ on:
       - 'src/services/horarioTablet.js'
       - 'src/services/incidencias*.js'
       - 'scripts/reporte-incidencias-personal.mjs'
+      - 'src/services/horarioBase*.js'
+      - 'scripts/diagnostico-horarios-personal.mjs'
       - 'src/services/semanaEmpleado.js'
       - 'src/services/periodosLaborales.js'
       - 'panel/personal*'
@@ -93,3 +95,4 @@ jobs:
           node test/fase-personal-prenomina.mjs
           node test/fase-personal-vacaciones-auto.mjs
           node test/fase-personal-incidencias.mjs
+          node test/fase-personal-horario-base.mjs

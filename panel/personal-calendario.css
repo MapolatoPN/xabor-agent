@@ -3,8 +3,9 @@
 .ct-nav .btn { padding:8px 13px; }
 .ct-leyenda { display:flex; gap:8px 16px; flex-wrap:wrap; font-size:12px; color:var(--sub); margin:12px 0; }
 .ct-leyenda span { display:flex; align-items:center; gap:5px; }
-.ct-marca { width:11px; height:11px; border:1px solid var(--line); border-radius:3px; background:var(--bg); }
+.ct-marca { width:11px; height:11px; border:1px solid #D1D5DB; border-radius:3px; background:#F1F3F5; }
 .ct-marca.planeado { border-color:#FB923C; background:#FFF7ED; }
+.ct-marca.contradice { border:2px solid #EA580C; background:#FFF7ED; }
 .ct-marca.ausencia { border-color:#C4B5FD; background:#F5F3FF; }
 .ct-fila { display:grid; grid-template-columns:minmax(150px,1.4fr) repeat(7,minmax(65px,1fr)); align-items:stretch; gap:6px; margin:8px 0; }
 .ct-cabecera { color:var(--sub); font-size:12px; text-align:center; align-items:center; margin-top:18px; }
@@ -13,8 +14,11 @@
 .ct-persona strong { font-size:14px; overflow-wrap:anywhere; }
 .ct-persona small { color:var(--sub); font-size:12px; overflow-wrap:anywhere; }
 .ct-celda { min-width:0; }
-.ct-dia { width:100%; height:100%; min-height:75px; padding:7px 3px; border:1px solid var(--line); background:var(--bg); color:var(--texto); border-radius:10px; cursor:pointer; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:2px; }
+/* Fase 3: horario base en gris; cambio solo para ese día en naranja. */
+.ct-dia { width:100%; height:100%; min-height:75px; padding:7px 3px; border:1px solid #D1D5DB; background:#F1F3F5; color:var(--texto); border-radius:10px; cursor:pointer; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:2px; }
 .ct-dia.planeado { background:#FFF7ED; border-color:#FDBA74; }
+.ct-dia.contradice { border:2px solid #EA580C; }
+.ct-dia .ct-base-nota { color:#C2410C; font-weight:600; }
 .ct-dia.ausencia { background:#F5F3FF; border-color:#DDD6FE; color:#6D28D9; }
 .ct-dia.bloqueado { cursor:pointer; }
 .ct-dia:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
@@ -36,6 +40,21 @@ dialog .ct-dias label.chk { justify-content:center; flex-direction:column; gap:5
 .ct-revision { margin:12px 0; background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:10px; font-size:13px; line-height:1.6; }
 .ct-revision ul { padding-left:18px; max-height:160px; overflow-y:auto; }
 .ct-acciones { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0; }
+.ct-modo { border:0; padding:0; margin:10px 0; }
+.ct-modo legend { font-weight:600; font-size:14px; margin-bottom:4px; }
+dialog .ct-modo label.chk { min-height:44px; margin:4px 0; font-weight:400; font-size:15px; justify-content:flex-start; text-align:left; }
+.ct-modo input[type=radio] { width:20px; height:20px; margin:0; flex:none; }
+.ct-confirmar { background:#FFF7ED; border:1px solid #FB923C; border-radius:10px; padding:10px; font-weight:600; margin:10px 0; }
+.ct-ojo { color:#C2410C; font-weight:600; }
+.ct-diagnostico { margin:12px 0; padding:12px; border:1px solid #FDBA74; background:#FFF7ED; border-radius:12px; font-size:13px; line-height:1.5; }
+.ct-diagnostico.vacio { border-color:var(--line); background:var(--bg); color:var(--sub); padding:8px 12px; }
+.ct-diagnostico h3 { font-size:15px; margin-bottom:6px; }
+.ct-diagnostico .ct-cuentas { font-weight:600; margin:6px 0 10px; }
+.ct-diag-empleado { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin:8px 0; }
+.ct-diag-empleado small { color:var(--sub); }
+.ct-diag-empleado ul { padding-left:18px; margin:6px 0; }
+.ct-diag-empleado li { margin:4px 0; overflow-wrap:anywhere; }
+.ct-restaurar-lista { padding-left:18px; max-height:180px; overflow-y:auto; font-size:13px; }
 .ct-historial p { font-size:12px; color:var(--sub); margin:8px 0; overflow-wrap:anywhere; }
 @media(max-width:760px){
  .ct-cabecera { display:none; }

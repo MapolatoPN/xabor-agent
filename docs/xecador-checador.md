@@ -362,6 +362,8 @@ Al cambiar de semana se limpian los datos anteriores; una respuesta tardía no s
 
 ## Calendario semanal de turnos (migración 170)
 
+> Desde la Fase 3 (30-nov-2026) la pestaña se llama **Horarios** y «Asignar horario» es «Cambiar solo esta semana»: ver «Horario base y cambios de la semana», más abajo.
+
 **Empleados → Turnos** muestra de lunes a domingo el horario de cada persona y cuántas personas tienen turno cada día, excluyendo ausencias aprobadas. La jornada habitual sigue como base; un cambio del calendario solo aplica a la fecha elegida. El buscador filtra por nombre, número o sucursal. En celular los siete días caben dentro de la tarjeta de cada empleado.
 
 ### Operación
@@ -540,3 +542,82 @@ No hay migración: nada se guarda de forma nueva. La exportación no cambia; su 
 - «Sí, corregir», «Está bien así» y el «Listo» semanal en la base, con autor y nota; las checadas no cambian;
 - las rutas y el reporte de solo lectura (no escribe nada);
 - el panel a 390 px: la pestaña cuenta lo mismo que el servidor; botones de 44 px; sin scroll horizontal.
+
+## Horario base y cambios de la semana
+
+Fase 3 del rediseño de Personal (30-nov-2026). «Jornada» y «Turnos» se juntan en un solo concepto, **Horario**:
+
+- Cada persona tiene su **horario base**: el de todas las semanas, con su vigencia. Es lo que antes se llamaba «Jornada»; se edita en Empleados › Horario base o desde el botón **Cambiar horario base** de la pestaña Horarios.
+- Encima van los **cambios solo para un día**: en gris lo que sigue el horario base y en naranja lo que cambió. El título de cada día dice «Cambio solo para este día. Horario base: …».
+- Un cambio que **contradice** el horario base lleva borde naranja fuerte y la nota «Base: desc.» o «Base: turno». Contradice cuando convierte un descanso en día laboral, o al revés.
+
+### Cambiar solo esta semana
+
+Es la antigua «Asignar horario». Los siete días vienen marcados y hay tres modos para los días de descanso:
+
+1. **Cada quien descansa su día de siempre** (por omisión). Un día marcado que para esa persona es de descanso no se toca. El día que no se marca queda como está.
+2. **Solo cambian los días marcados.** Los demás quedan igual.
+3. **Los días que no marqué serán de descanso para todos.** Es el comportamiento de antes.
+
+La vista previa dice cuántas personas cambian, cuántas normalmente descansan uno de los días marcados (con nombre y día) y a quién se le respeta el descanso.
+
+- Lo que ya está así no se guarda: un día que no cambia no se pinta de naranja.
+- El primer toque solo pregunta: «Esto cambiará el horario de N personas, incluyendo M que normalmente descansan ese día. ¿Continuar?».
+- Cualquier cambio en el formulario vuelve a pedir la vista previa.
+
+**Copiar semana anterior** abre la copia con la semana anterior ya elegida.
+
+### Diagnóstico: cambios que contradicen el horario base
+
+Debajo de la leyenda, cada semana enseña los días cuyo cambio contradice el horario base, por persona. De cada día dice:
+
+- qué dice su horario base y qué puso el cambio;
+- si vino;
+- qué pasa con las cuentas;
+- quién hizo el cambio y con qué nota.
+
+Las cuentas (faltas, descansos trabajados y domingos trabajados) salen dos veces: **tal como está** y **si se restaura el horario base**. Las calcula `horasDeSemana` con y sin esos cambios (`sinCambios`), así que coinciden con Asistencia y la prenómina.
+
+Restaurar no siempre mejora: si el cambio era un día de descanso legítimo y la persona no vino, con el horario base quedaría una falta. El diagnóstico lo dice («quedaría como falta»).
+
+El mismo cálculo, en la terminal y de solo lectura, imprime nombres; el resultado es para el dueño:
+
+```
+node scripts/diagnostico-horarios-personal.mjs --negocio=<uuid> [--semanas=2026-11-16,2026-11-23,2026-11-30]
+```
+
+### Restaurar horario base
+
+Se restaura por semana («Restaurar horario base de toda la semana») o por empleado. Antes de guardar, una confirmación lista cada día («de 08:00 a 16:00 a Descanso») y las cuentas antes → después, y avisa si la semana ya estaba cerrada o si alguien ya la había aceptado.
+
+- **Nace apagado en cada negocio.** El diagnóstico se ve siempre. El botón aparece solo con `configuracion.personal_restaurar_horario_base = 'true'`, que enciende el dueño después de revisar el reporte:
+  ```sql
+  INSERT INTO configuracion (negocio_id, clave, valor) VALUES ('<negocio>', 'personal_restaurar_horario_base', 'true')
+  ON CONFLICT (negocio_id, clave) DO UPDATE SET valor = 'true';
+  ```
+  Para apagarlo, el mismo comando con `'false'`. Con el interruptor apagado, el servidor responde 409 `RESTAURAR_APAGADO`.
+- **Solo inserción.** Agrega un «volver al horario base» (`accion = 'habitual'`) en cada día, con autor y motivo («Restaurar horario base, semana del …»). El cambio anterior queda en el historial del día.
+- **También en días pasados.** Es la única forma de quitar las faltas que inventó una asignación masiva. Hoy y los días por venir siguen las reglas de siempre (por ejemplo, no se toca una jornada ya empezada).
+- **Pide confirmación y firma.** Pide `confirmar: true` y la firma del diagnóstico que se vio. Si algo cambió mientras tanto, responde 409 `DIAGNOSTICO_CAMBIO` y hay que volver a revisar. La misma clave no duplica nada.
+- **Semana cerrada.** Queda «requiere revisión» y hay que volver a cerrarla. Quien ya la había aceptado tiene que aceptarla de nuevo. La prenómina de una semana cerrada usa su copia aprobada hasta que se vuelva a cerrar.
+- **Modo de consulta.** Con `XABOR_CALENDARIO_ESCRITURA=false` tampoco se restaura.
+
+Rutas de administrador:
+
+- `GET /api/personal/calendario/diagnostico?semana=AAAA-MM-DD`, sin caché;
+- `POST /api/personal/calendario/restaurar`, con `{ semana, empleado_id?, firma, clave, confirmar: true, nota? }`.
+
+No hay migración: usa las tablas del calendario (170) y la tabla `configuracion`.
+
+### Pruebas
+
+`test/fase-personal-horario-base.mjs` (puerto 4789) usa personas de prueba con distinto día de descanso y una asignación masiva vieja. Cubre:
+
+- el horario base de cada día;
+- el diagnóstico y sus cuentas, incluida la falta que aparecería, y el script de solo lectura;
+- una ausencia aprobada manda (no se lista); un día pasado se restaura, hoy solo si la jornada no ha empezado;
+- restaurar: apagado, confirmación, firma vieja (también si cambió un día después de ver el diagnóstico), repetida, por empleado y por semana, semana cerrada. Lo que predice el diagnóstico es lo que después pasa;
+- las rutas;
+- el panel a 390 px: «Horarios», gris y naranja, los tres modos y su «¿Continuar?», el diagnóstico apagado y encendido, «Cambiar horario base» y botones de 44 px.
+
+`test/fase-personal-calendario.mjs` se ajustó al modo «Los días que no marqué serán de descanso» y a la confirmación.

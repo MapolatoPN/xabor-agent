@@ -6,7 +6,7 @@
 <title>Empleados · Xecador</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/personal-asistencia.css?v=1">
-<link rel="stylesheet" href="/personal-calendario.css?v=170">
+<link rel="stylesheet" href="/personal-calendario.css?v=174f3">
 <!--
   Xecador · directorio de empleados (primer entregable).
 
@@ -253,7 +253,7 @@
 
   <nav id="pestanas" class="pestanas oculto" role="tablist" aria-label="Secciones">
     <button type="button" role="tab" id="tab-empleados" aria-selected="true">Empleados</button>
-    <button type="button" role="tab" id="tab-turnos" aria-selected="false">Turnos</button>
+    <button type="button" role="tab" id="tab-turnos" aria-selected="false">Horarios</button>
     <button type="button" role="tab" id="tab-ausencias" aria-selected="false">Ausencias</button>
     <button type="button" role="tab" id="tab-checador" aria-selected="false">Checador <span id="tab-avisos" class="etq num oculto"></span></button>
     <button type="button" role="tab" id="tab-prenomina" aria-selected="false">Prenómina</button>
@@ -425,7 +425,7 @@
 <!-- Jornada asignada: cambiarla agrega una versión con su «vigente desde» -->
 <dialog id="dlg-jornada" aria-labelledby="jor-titulo">
   <form id="form-jornada" method="dialog" novalidate>
-    <h2 id="jor-titulo">Jornada</h2>
+    <h2 id="jor-titulo">Horario base</h2>
     <div class="pista" id="jor-actual"></div>
     <label for="jor-tipo">Tipo de jornada *</label>
     <select id="jor-tipo">
@@ -815,7 +815,7 @@ function tarjeta(e) {
     acc.append(boton('Editar', 'btn sec', () => abrirEmpleado(e)));
     acc.append(boton('Dar de baja', 'btn sec', () => abrirBaja(e)));
     acc.append(boton('Historial', 'btn sec', () => abrirHistorial(e)));
-    const jor = boton('Jornada', 'btn sec', () => abrirJornada(e));
+    const jor = boton('Horario base', 'btn sec', () => abrirJornada(e));
     jor.dataset.accion = 'jornada';
     const pin = boton(e.tiene_pin ? 'Restablecer PIN' : 'Dar PIN', 'btn sec', () => abrirPin(e));
     pin.dataset.accion = 'pin';
@@ -1320,7 +1320,7 @@ async function abrirJornada(e) {
   const turno = ++TURNO_JOR;
   JORNADA_DE = e;
   JORNADA_PREVIA = false;
-  $('jor-titulo').textContent = `Jornada de ${e.nombre} (#${e.numero_empleado})`;
+  $('jor-titulo').textContent = `Horario base de ${e.nombre} (#${e.numero_empleado})`;
   $('jor-actual').textContent = 'Cargando…';
   $('jor-versiones').replaceChildren();
   $('jor-error').textContent = '';
@@ -1403,7 +1403,7 @@ async function guardarJornada(ev) {
       return;
     }
     $('dlg-jornada').close();
-    aviso('Jornada guardada');
+    aviso('Horario base guardado');
     await cargar();
   } finally {
     btn.disabled = false;
@@ -1540,7 +1540,7 @@ const NOTA_HORAS = {
 const AVISO_HORAS = {
   asistencia_en_ausencia: 'Hay checadas durante una ausencia aprobada. Revisa el periodo antes de cerrar.',
   pendiente_revision: 'Revisa las checadas pendientes antes de cerrar las horas de esta semana.',
-  sin_jornada: 'Sin jornada capturada: captúrala en Empleados › Jornada para calcular sus horas.',
+  sin_jornada: 'Sin horario base: captúralo en Empleados › Horario base para calcular sus horas.',
   extra_mas_de_3_h: 'Un día pasa de 3 h de extra (LFT art. 66).',
   extra_mas_de_3_dias: 'Extra en más de 3 días de la semana (LFT art. 66).',
   extra_mas_de_4_h: 'Un día pasa de 4 h de extra (LFT art. 66).',
@@ -2603,7 +2603,7 @@ $('dlg-pin').addEventListener('close', olvidarPin);
 })();
 </script>
 <script src="/personal-operacion.js?v=173"></script>
-<script src="/personal-calendario.js?v=170"></script>
+<script src="/personal-calendario.js?v=174f3"></script>
 <script src="/personal-prenomina.js?v=171"></script>
 <script src="/personal-vacaciones.js?v=173"></script>
 <script type="module" src="/personal-asistencia.js?v=1"></script>

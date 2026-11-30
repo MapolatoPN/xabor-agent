@@ -146,12 +146,14 @@ try{
   assert.equal(await page.$$eval('#ct-tabla .ct-fila',f=>f.every(e=>e.scrollWidth<=e.clientWidth)),true);
   await page.click(celdaUi(luis,W));assert.equal(await page.$eval('#ct-dia-guardar',e=>e.disabled),true);assert.match(await page.$eval('#ct-dia-contexto',e=>e.textContent),/Ver ausencia aprobada/);await page.click('[data-ct-cerrar="ct-dia-dialogo"]');
  });
- await t('20. asignar una semana a un empleado requiere elegirlo y permite marcar descansos',async()=>{
+ await t('20. cambiar solo esta semana requiere elegir a alguien, permite marcar descansos y pregunta antes de guardar',async()=>{
   await page.click('#ct-asignar');await page.waitForSelector('#ct-asignar-dialogo[open]');assert.equal(await page.$eval('#ct-asignar-guardar',e=>e.disabled),true);
   await page.click('#ct-asignar-todos');assert.equal((await page.$$('#ct-asignar-equipo input:checked')).length,4,'el periodo aprobado de Luis queda fuera de la asignación');await page.click('#ct-asignar-todos');
-  await page.click(`#ct-asignar-equipo input[value="${sofia.id}"]`);await page.click('#ct-asignar-dias input[value="5"]');
+  // Fase 3: los siete días vienen marcados y cada quien conserva su descanso base; aquí se pide «los que no marqué, descanso».
+  await page.click(`#ct-asignar-equipo input[value="${sofia.id}"]`);await page.click('#ct-asignar-dias input[value="5"]');await page.click('#ct-asignar-dias input[value="6"]');await page.click('[name=ct-asignar-modo][value=descanso]');
   for(const [id,v] of [['ct-asignar-entrada','12:00'],['ct-asignar-salida','20:00']])await page.$eval('#'+id,(e,v)=>e.value=v,v);
-  assert.match(await page.$eval('#ct-asignar-resumen',e=>e.textContent),/5 turnos y 2 descansos/);await page.click('#ct-asignar-guardar');await page.waitForFunction(()=>!document.getElementById('ct-asignar-dialogo').open);
+  assert.match(await page.$eval('#ct-asignar-resumen',e=>e.textContent),/5 turnos y 2 descansos/);await page.click('#ct-asignar-guardar');
+  assert.match(await page.$eval('#ct-asignar-confirmar',e=>e.textContent),/^Esto cambiará el horario de 1 persona\. ¿Continuar\?$/);await page.click('#ct-asignar-guardar');await page.waitForFunction(()=>!document.getElementById('ct-asignar-dialogo').open);
   const s=await semana(),e=s.empleados.find(x=>x.id===sofia.id);assert.equal(e.dias[0].entrada,'12:00');assert.equal(e.dias[5].estado,'descanso');
   const r=await api(H+'?semana='+W);assert(!r.datos.empleados.find(x=>x.id===sofia.id).avisos.includes('sin_jornada'));
   const directorio=(await P.listarEmpleados(nid)).find(x=>x.id===sofia.id);assert.equal(directorio.usa_calendario,true);assert(!directorio.faltantes.includes('jornada'));

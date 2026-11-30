@@ -65,7 +65,10 @@ const publicaAjuste = (a) => ({
  *   { semana: { lunes, domingo }, generado, maximo_semanal_horas,
  *     empleados: [{ id, numero, nombre, sucursal, estatus, dias, totales, avisos }] }
  */
-export async function horasDeSemana(negocioId, { semana } = {}) {
+// `sinCambios` (Set de 'empleado_id|AAAA-MM-DD'): calcula como si esos días no
+// tuvieran cambio por fecha, con su horario base. Solo lo usa el diagnóstico de
+// horarioBaseService.js para enseñar el «después» antes de restaurar.
+export async function horasDeSemana(negocioId, { semana, sinCambios = null } = {}) {
   const nid = exigirNegocio(negocioId);
   const lunes = leerSemana(semana);
   const domingo = sumarDias(lunes, 6);
@@ -118,7 +121,7 @@ export async function horasDeSemana(negocioId, { semana } = {}) {
         ausencias:solicitudes.filter(a=>a.estado==='aprobada'&&a.empleado_id===e.id),
         turnos: emp ? turnosCrudos(emp, reporte) : [],
         jornadas: jornadas.filter((j) => j.empleado_id === e.id),
-        calendario:calendario.filter(p=>p.empleado_id===e.id),
+        calendario:calendario.filter(p=>p.empleado_id===e.id&&!sinCambios?.has(`${p.empleado_id}|${p.fecha}`)),
         ajustes: ajustes.filter((a) => a.empleado_id === e.id).map(publicaAjuste),
         periodos: periodosLaborales(e, historia.filter(ev => ev.empleado_id === e.id)),
         fechaIngreso: e.fecha_ingreso, bajaFecha: e.baja_fecha, ahora: reporte.generado.at,
