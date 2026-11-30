@@ -243,7 +243,7 @@ export function observacionesDelDia(d) {
 
 export const COLUMNAS_HORAS = [
   'Fecha', 'Día', 'Núm.', 'Empleado', 'Jornada', 'Entrada', 'Salida', 'Horas en jornada', 'Fuera de jornada',
-  'Extra autorizada', 'Horas computables (descanso pagado)', 'Retardo (min)', 'Falta', 'Observaciones', 'Horas pendientes de revisión', 'Estado de la semana',
+  'Extra autorizada', 'Horas computables (descanso pagado)', 'Retardo (min)', 'Falta', 'Observaciones', 'Horas pendientes de revisión', 'Estado de la semana', 'Revisión del empleado', 'Comentario del empleado',
 ];
 
 /**
@@ -256,6 +256,8 @@ export function csvHoras(reporte) {
   const lineas = [COLUMNAS_HORAS.map((c) => celdaCsv(c)).join(',')];
   const renglon = (celdas, textos = []) => lineas.push(celdas.map((v, i) => celdaCsv(v, { texto: textos.includes(i) })).join(','));
   for (const e of reporte.empleados) {
+    const aceptacion=({aceptada:'Aceptada por el empleado',en_desacuerdo:'Empleado pide corrección',requiere_nueva_aceptacion:'Requiere nueva aceptación'}[e.aceptacion?.estado] || 'Sin respuesta del empleado');
+    const comentario=e.aceptacion?.comentario || '';
     for (const d of e.dias) {
       const jornada = d.jornada ? `${d.jornada.entrada}-${d.jornada.salida}` : d.sin_jornada ? 'Sin jornada' : 'Descanso';
       const falta = !d.falta ? '' : d.justificada ? `Justificada: ${d.ausencia?.motivo || d.ajustes.falta?.motivo || ''}` : 'Sí';
@@ -264,8 +266,8 @@ export function csvHoras(reporte) {
         d.turnos.map((t) => (t.entrada ? horaCorta(t.entrada) : '?')).join('; '),
         d.turnos.map((t) => (t.salida ? horaCorta(t.salida) : '?')).join('; '),
         d.turnos.length ? hm(d.dentro) : '', d.fuera ? hm(d.fuera) : '', d.autorizado ? hm(d.autorizado) : '',
-        d.turnos.length ? hm(d.trabajado) : '', d.retardo || '', falta, observacionesDelDia(d).join('; '), d.pendientes ? hm(d.pendientes) : '', estadoCierre,
-      ], [3, 12, 13]);
+        d.turnos.length ? hm(d.trabajado) : '', d.retardo || '', falta, observacionesDelDia(d).join('; '), d.pendientes ? hm(d.pendientes) : '', estadoCierre, aceptacion, comentario,
+      ], [3, 12, 13, 17]);
     }
     const t = e.totales;
     renglon([
@@ -274,8 +276,8 @@ export function csvHoras(reporte) {
       t.retardos ? `${t.retardos} (${t.minutos_retardo} min)` : '',
       t.faltas || t.justificadas ? `${t.faltas}${t.justificadas ? ` y ${t.justificadas} justificada(s)` : ''}` : '',
       [t.autorizado ? `Extra: ${hm(t.extra_dobles)} dobles, ${hm(t.extra_triples)} triples` : '',
-        ...e.avisos.map((a) => TEXTOS_HORAS.aviso[a] || a)].filter(Boolean).join('; '), hm(t.pendientes || 0), estadoCierre,
-    ], [3]);
+        ...e.avisos.map((a) => TEXTOS_HORAS.aviso[a] || a)].filter(Boolean).join('; '), hm(t.pendientes || 0), estadoCierre, aceptacion, comentario,
+    ], [3, 17]);
   }
   return lineas.join('\r\n') + '\r\n';
 }

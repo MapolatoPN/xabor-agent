@@ -102,12 +102,13 @@ try{
   assert.equal((await api(H+'/cierres',datos)).datos.codigo,'RESPUESTAS_PENDIENTES');
   const r=await api(H+'/cierres',{...datos,aceptar_sin_respuesta:true});assert.equal(r.status,200);cerrada=r.datos.reporte.cierre;assert.equal(cerrada.estado,'cerrada');
   const repetida=await api(H+'/cierres',{...datos,aceptar_sin_respuesta:true});assert.equal(repetida.status,200);assert.equal(repetida.datos.reporte.cierre.base,cerrada.base);
-  const copia=await api(H+'/cierres/'+cerrada.base+'.csv');assert.equal(copia.status,200);snapshot=copia.texto;assert.match(snapshot,/Cerrada/);assert.match(snapshot,/Vacaciones aprobadas/);
+  const copia=await api(H+'/cierres/'+cerrada.base+'.csv');assert.equal(copia.status,200);snapshot=copia.texto;assert.match(snapshot,/Cerrada/);assert.match(snapshot,/Vacaciones aprobadas/);assert.match(snapshot,/Sin respuesta del empleado/);
  });
  await t('10. una aceptación posterior mantiene el cierre; una corrección lo deja para revisar',async()=>{
   const w=(await api('/api/checador/semana',{pase,semana:'2026-11-02'},'tablet')).datos;
-  assert.equal((await api('/api/checador/semana/responder',{pase,semana:'2026-11-02',huella:w.empleado.huella,decision:'aceptada'},'tablet')).status,201);
+  assert.equal((await api('/api/checador/semana/responder',{pase,semana:'2026-11-02',huella:w.empleado.huella,decision:'aceptada',comentario:'=1+1'},'tablet')).status,201);
   assert.equal((await semana()).cierre.estado,'cerrada');
+  const vigente=await api(H+'/horas.csv?semana=2026-11-02');assert.match(vigente.texto,/Aceptada por el empleado/);assert.match(vigente.texto,/'=1\+1/);
   const c=await api(H+'/correcciones',{accion:'agregar',empleado_id:e.id,tipo:'entrada',hora:'2026-11-02T08:00',motivo:'Checada que faltaba'});assert.equal(c.status,201);
   assert.equal((await api(H+'/correcciones',{accion:'agregar',empleado_id:e.id,tipo:'salida',hora:'2026-11-02T16:00',motivo:'Salida que faltaba'})).status,201);
   const cambiada=await semana();assert.equal(cambiada.cierre.estado,'requiere_revision');assert(cambiada.cierre.bloqueos.length>0);

@@ -320,7 +320,7 @@ En **Checador → Horas de la semana**, una semana terminada puede cerrarse desp
 
 Si hay empleados sin respuesta, el cierre exige una confirmación explícita. Sus aceptaciones continúan pendientes: el cierre administrativo no las sustituye. Aceptar después las mismas horas no invalida el cierre; un desacuerdo, una corrección, una solicitud pendiente o cambios en los datos de la semana hacen que requiera revisión. Las checadas originales siguen abiertas a sincronización y corrección.
 
-Cada cierre conserva una copia de los datos revisados. **Historial de cierres → Descargar copia del cierre** descarga el CSV guardado, aunque después cambien los registros. El CSV habitual muestra el cálculo vigente. Ambos incluyen el estado de la semana. Reabrir requiere motivo y agrega un evento; no borra el cierre anterior. La interfaz muestra los últimos 20 eventos de esa semana.
+Cada cierre conserva una copia de los datos revisados. **Historial de cierres → Descargar copia del cierre** descarga el CSV guardado, aunque después cambien los registros. El CSV habitual muestra el cálculo vigente. Ambos incluyen el estado de la semana y, por separado, la revisión y comentario del empleado; una semana cerrada puede mostrar «Sin respuesta del empleado». Reabrir requiere motivo y agrega un evento; no borra el cierre anterior. La interfaz muestra los últimos 20 eventos de esa semana.
 
 ### Datos, publicación y reversa
 
