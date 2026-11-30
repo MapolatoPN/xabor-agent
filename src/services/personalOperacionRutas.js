@@ -1,0 +1,43 @@
+import { listarAusencias, obtenerAusencia, crearAusencia, resolverAusencia, saldoVacaciones, moverVacaciones } from './ausenciasPersonal.js';
+import { cambiarCierre, descargarCierre } from './cierrePersonal.js';
+import { leerPase } from './checadorService.js';
+
+export function registrarOperacionPersonal(app,{puertas,manejar,conTablet,descargar}) {
+ app.get('/api/personal/ausencias',...puertas,manejar(async(req,res)=>{
+  res.json(await listarAusencias(req.negocioId,{estado:req.query.estado,empleadoId:req.query.empleado_id,antes:req.query.antes}));
+ }));
+ app.post('/api/personal/ausencias',...puertas,manejar(async(req,res)=>{
+  const r=await crearAusencia(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);
+ }));
+ app.get('/api/personal/ausencias/:id',...puertas,manejar(async(req,res)=>{
+  res.json(await obtenerAusencia(req.negocioId,req.params.id));
+ }));
+ app.post('/api/personal/ausencias/:id/resolver',...puertas,manejar(async(req,res)=>{
+  res.status(201).json(await resolverAusencia(req.negocioId,req.params.id,req.body,{actorId:req.usuarioId}));
+ }));
+ app.get('/api/personal/vacaciones/saldo',...puertas,manejar(async(req,res)=>{
+  res.json(await saldoVacaciones(req.negocioId,req.query.empleado_id,req.query.anio));
+ }));
+ app.post('/api/personal/vacaciones/movimientos',...puertas,manejar(async(req,res)=>{
+  const r=await moverVacaciones(req.negocioId,req.body,{actorId:req.usuarioId});res.status(r.repetida?200:201).json(r);
+ }));
+ app.post('/api/personal/checador/cierres',...puertas,manejar(async(req,res)=>{
+  res.json(await cambiarCierre(req.negocioId,req.body,{actorId:req.usuarioId}));
+ }));
+ app.get('/api/personal/checador/cierres/:id.csv',...puertas,manejar(async(req,res)=>{
+  descargar(res,await descargarCierre(req.negocioId,req.params.id),'text/csv; charset=utf-8');
+ }));
+ const quien=req=>({dispositivoId:req.dispositivo.id,empleadoId:leerPase(req.dispositivo,req.body?.pase)});
+ app.post('/api/checador/ausencias/listar',...conTablet,manejar(async(req,res)=>{
+  res.json(await listarAusencias(req.negocioId,{empleadoId:quien(req).empleadoId}));
+ }));
+ app.post('/api/checador/ausencias',...conTablet,manejar(async(req,res)=>{
+  const r=await crearAusencia(req.negocioId,req.body,quien(req));res.status(r.repetida?200:201).json(r);
+ }));
+ app.post('/api/checador/ausencias/:id/cancelar',...conTablet,manejar(async(req,res)=>{
+  res.status(201).json(await resolverAusencia(req.negocioId,req.params.id,{...req.body,accion:'cancelada'},quien(req)));
+ }));
+ app.post('/api/checador/vacaciones/saldo',...conTablet,manejar(async(req,res)=>{
+  res.json(await saldoVacaciones(req.negocioId,quien(req).empleadoId,req.body?.anio));
+ }));
+}

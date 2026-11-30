@@ -378,7 +378,8 @@ if (PARTES.has('A')) {
       + ((await hay('xecador_revisiones_secuencia')) ? ', xecador_revisiones_secuencia' : '')
       + ((await hay('xecador_ajustes_dia')) ? ', xecador_ajustes_dia' : '')
       + ((await hay('xecador_caras')) ? ', xecador_caras' : '')
-      + ((await hay('xecador_aceptaciones')) ? ', xecador_aceptaciones' : '');
+      + ((await hay('xecador_aceptaciones')) ? ', xecador_aceptaciones' : '')
+      + ((await hay('xecador_ausencias')) ? ', xecador_ausencias, xecador_ausencia_decisiones, xecador_vacaciones_movimientos' : '');
     for (const sql of [`TRUNCATE ${conTodo}, xecador_empleado_eventos, xecador_empleados, xecador_numeros_empleado`,
       `TRUNCATE TABLE ONLY xecador_numeros_empleado, xecador_empleados, xecador_empleado_eventos, ${conTodo} RESTART IDENTITY`]) {
       const e = await pgFalla('P0001', () => pool.query(sql));

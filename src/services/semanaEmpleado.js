@@ -27,7 +27,7 @@ export async function responderSemana(dispositivo, datos = {}) {
  if (datos.decision==='en_desacuerdo' && !comentario) error('Cuéntanos qué hay que corregir','COMENTARIO_REQUERIDO');
  const r = await semanaParaEmpleado(dispositivo,datos);
  if (r.empleado.huella!==datos.huella) error('La semana cambió. Revísala de nuevo antes de responder.','SEMANA_CAMBIO',409);
- if (datos.decision==='aceptada' && (r.empleado.totales.pendientes || r.empleado.totales.incompletos || r.empleado.avisos.includes('sin_jornada'))) {
+ if (datos.decision==='aceptada' && (r.empleado.totales.pendientes || r.empleado.totales.incompletos || r.empleado.avisos.some(a=>['sin_jornada','asistencia_en_ausencia'].includes(a)))) {
    error('El administrador debe resolver los pendientes antes de que aceptes la semana.','SEMANA_PENDIENTE',409);
  }
  const {rows:[respuesta]} = await pool.query(`INSERT INTO xecador_aceptaciones

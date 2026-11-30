@@ -374,6 +374,7 @@ const SCRIPTS = [
   // pulsar un botón, el panel escribe aquí.
   '166-asistente-acciones',
   '167-personal-semanas',
+  '168-personal-ausencias-cierres',
 ];
 
 for (const nombre of CHECKS) {

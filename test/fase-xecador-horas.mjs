@@ -220,12 +220,12 @@ if (PARTES.has('A')) {
     const filas = leerCsv(H.csvHoras({ semana: { lunes: W, domingo: '2026-11-08' }, empleados: [{ numero: 7, nombre: 'Prueba Siete', ...h }] }));
     assert.deepStrictEqual(filas[0], H.COLUMNAS_HORAS);
     assert.strictEqual(filas.length, 1 + 7 + 1);
-    assert.deepStrictEqual(filas[1], ['02/11/2026', 'lunes', '7', 'Prueba Siete', '07:00-15:00', '07:01', '15:00', '7:59', '', '', '7:59', '1', '', 'Más de 6 h sin descanso', '']);
+    assert.deepStrictEqual(filas[1], ['02/11/2026', 'lunes', '7', 'Prueba Siete', '07:00-15:00', '07:01', '15:00', '7:59', '', '', '7:59', '1', '', 'Más de 6 h sin descanso', '', 'Sin cierre', 'Sin respuesta del empleado', '']);
     assert.deepStrictEqual(filas[4].slice(7, 14), ['8:00', '2:30', '2:00', '10:00', '', '', 'Extra: Inventario']);
     assert.strictEqual(filas[5][12], 'Justificada: =Permiso');
     assert.deepStrictEqual(filas[7].slice(4, 14), ['Descanso', '08:00', '12:00', '0:00', '4:00', '', '0:00', '', '', 'Trabajó en su día de descanso']);
     assert.deepStrictEqual(filas[8], ['02/11/2026 a 08/11/2026', 'Total', '7', 'Prueba Siete', '48:00 programadas', '', '', '15:59', '6:30', '2:00',
-      '17:59', '1 (1 min)', '3 y 1 justificada(s)', 'Extra: 2:00 dobles, 0:00 triples', '0:00']);
+      '17:59', '1 (1 min)', '3 y 1 justificada(s)', 'Extra: 2:00 dobles, 0:00 triples', '0:00', 'Sin cierre', 'Sin respuesta del empleado', '']);
   });
 }
 

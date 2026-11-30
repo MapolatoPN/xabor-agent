@@ -1,3 +1,4 @@
+import { registrarOperacionPersonal } from './personalOperacionRutas.js';
 import { semanaParaEmpleado, responderSemana } from './semanaEmpleado.js';
 // XECADOR · Checador — rutas (Parte B1).
 //
@@ -205,6 +206,7 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
   }));
 
   const conTablet = [tablet, requireModulo('personal')];
+  registrarOperacionPersonal(app,{puertas,manejar,conTablet,descargar});
   app.get('/api/checador/estado', ...conTablet, manejar(async (req, res) => {
     const d = req.dispositivo;
     const config = await C.obtenerConfig(d.negocio_id);
