@@ -143,7 +143,7 @@ try {
    await page.evaluate(()=>{HS_LUNES='2026-11-02';return cargarHoras();});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    assert.equal(await page.$eval('body',e=>getComputedStyle(e).backgroundColor),'rgb(248, 249, 250)');
-   assert.match(await page.$eval('#hs-resumen',e=>e.innerText),/Horas computables/);
+   assert.match(await page.$eval('#hs-resumen',e=>e.innerText),/Horas trabajadas/);
    await page.type('#hs-buscar','Ana Prueba');
    assert.equal(await page.$$eval('.horas-emp',es=>es.length),1);
    await page.$eval('#hs-buscar',e=>{e.value='';e.dispatchEvent(new Event('input'));});

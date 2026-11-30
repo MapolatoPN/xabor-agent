@@ -621,3 +621,68 @@ No hay migración: usa las tablas del calendario (170) y la tabla `configuracion
 - el panel a 390 px: «Horarios», gris y naranja, los tres modos y su «¿Continuar?», el diagnóstico apagado y encendido, «Cambiar horario base» y botones de 44 px.
 
 `test/fase-personal-calendario.mjs` se ajustó al modo «Los días que no marqué serán de descanso» y a la confirmación.
+
+## Pestañas nuevas y «Hoy»
+
+Fase 4 del rediseño de Personal (30-nov-2026). Las pestañas quedan **Hoy · Horarios · Asistencia · Permisos y vacaciones · Prenómina · Equipo**, y la página abre en **Hoy**. Los `id` de antes se conservan: `tab-checador` es Asistencia y `tab-empleados` es Equipo.
+
+### Hoy
+
+Una fila por persona con su estado de este momento, primero lo que pide atención:
+
+- 🔴 Faltó · 🔴 No ha llegado («Entra a las 08:00»);
+- 🟡 Llegó tarde (12 min);
+- 🔵 En descanso («Desde las 12:00»);
+- 🟢 Llegó 7:58;
+- ✅ Ya salió («A las 16:00», y el retardo si lo hubo);
+- ⏳ Entra a las 15:00, cuando su turno todavía no empieza;
+- ⚪ Sin horario («Captúralo en Equipo › Horario base»), ⚪ Vacaciones/Permiso/Incapacidad hoy, ⚪ Falta justificada, ⚪ Descansa hoy.
+
+Quien checa sin que le toque sale con lo que hizo («Llegó …») y el porqué en gris: «En su día de descanso», «Sin horario capturado», «En descanso obligatorio» o «Tenía permiso hoy».
+
+Arriba va el resumen («4 de 7 ya llegaron · 1 tarde · 1 no ha llegado · 1 falta»), que cuenta solo a quien le toca trabajar hoy. Debajo, «Tienes N cosas por resolver»: el mismo número de la pestaña, que baja a la lista de «Para resolver» (Fase 2), que ahora vive en esta pestaña junto con el aviso de quién no tiene PIN.
+
+No hay reglas nuevas: el estado sale del mismo reporte de horas de Asistencia y de la prenómina (`GET /api/personal/checador/horas`), que decide el retardo, la falta y «sin entrada todavía». El modelo está en `panel/personal-hoy-modelo.js`; la pantalla, en `panel/personal-hoy.js`.
+
+Se actualiza cada 60 segundos solo mientras Hoy está a la vista, la ventana del navegador no está oculta y no hay un diálogo abierto. Si la consulta falla, se dice y se conserva la hora de la última actualización.
+
+### Asistencia
+
+El antiguo «Ver semana». Cada casilla dice como mucho cinco cosas, con color y palabra:
+
+- Asistió;
+- Tarde (o «Salió antes», «Incompleta»);
+- Faltó;
+- Permiso o vacaciones (la palabra dice cuál);
+- Descanso.
+
+Algo por resolver es un borde punteado, no un sexto estado. En el celular la palabra se abrevia («Vacac.», «Desc.»). «Horas computables» se llama ahora **Horas trabajadas**; el cálculo no cambió.
+
+«Cerrar semana» va arriba, con un aviso previo: «3 días por resolver antes de cerrar». Cuenta los días (persona y día) con horas por revisar, un turno incompleto o abierto, o checadas durante una ausencia aprobada, que son los que impiden el cierre. «Ver qué falta» lleva a Hoy.
+
+Las checadas del día y la exportación siguen en Asistencia. «Editar a mano», en una tarjeta de «Para resolver», cambia a Asistencia y abre ese día.
+
+### Permisos y vacaciones y Equipo
+
+**Permisos y vacaciones** es el antiguo «Ausencias». Vacío, explica en una línea para qué sirve y da un ejemplo.
+
+**Equipo** es el catálogo de empleados, y ahora también trae las tablets autorizadas y la configuración del checador.
+
+### Pruebas
+
+`test/fase-personal-hoy.mjs` (puerto 4790). Cubre:
+
+- el modelo de Hoy: cada estado, el orden, el resumen, los plurales y que no modifica el reporte;
+- los cinco estados de Asistencia;
+- con datos reales: la pestaña por omisión, el orden de las pestañas, cada fila de Hoy, «Tienes N cosas por resolver» contra el número de la pestaña;
+- Equipo con las tablets;
+- el cierre de una semana con un día por revisar;
+- Permisos vacío;
+- con un día fijo: cada icono y palabra en orden, a 1280 y 390 px;
+- un nombre con HTML y un fallo de conexión;
+- la actualización cada minuto: solo en Hoy, sin diálogo abierto y con un solo reloj;
+- «Editar a mano» desde Hoy lleva a Asistencia, al día de la tarjeta.
+
+Las capturas quedan en `informes/personal-hoy/`. Se ajustaron los textos que cambiaron en `fase-personal-asistencia`, `fase-personal-periodos-cierre`, `fase-personal-pro` y `fase-xecador-horas`. Las suites que esperaban abrir en el directorio (`fase-xecador-empleados`, `-checador`, `-horas`, `-sin-conexion`, `-exportacion`, `-secuencia` y `fase-personal-incidencias`) ahora pulsan «Equipo» o esperan las pestañas. Como «Para resolver» ya viene pintado desde Hoy, antes de leer las checadas del día hay que esperar `#ch-checadas .fila`.
+
+No hay migración ni cambios de servidor.

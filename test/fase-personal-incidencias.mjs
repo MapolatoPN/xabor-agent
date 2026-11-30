@@ -398,11 +398,14 @@ if (PARTES.has('D')) {
 
   await t('D1. la pestaña cuenta lo que hay por resolver; una tarjeta por persona y día, con sus botones', async () => {
     await pagina.goto(servidor.base + '/personal', { waitUntil: 'networkidle0' });
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    // Fase 4: Personal abre en «Hoy», no en el directorio.
+    await pagina.waitForSelector('#pestanas:not(.oculto)', ESPERA);
     const esperado = await total();
     await pagina.waitForFunction((n) => document.getElementById('tab-avisos').textContent === String(n), ESPERA, esperado);
-    await pagina.click('#tab-checador');
+    // Desde la Fase 4, «Para resolver» vive en «Hoy».
+    await pagina.click('#tab-hoy');
     await pagina.waitForSelector(HUGO, ESPERA);
+    assert.strictEqual(await pagina.$eval(HUGO, (el) => el.closest('section').id), 'hoy');
     assert.strictEqual(await pagina.$eval('#ch-resolver-cuenta', (el) => el.textContent), `${esperado} pendientes`);
     const hugoTexto = await pagina.$eval(HUGO, (el) => el.innerText);
     assert.match(hugoTexto, /#30 Hugo Panel/);

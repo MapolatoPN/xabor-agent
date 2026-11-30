@@ -1044,7 +1044,8 @@ if (PARTES.has('C')) {
     await pagina.setCookie({ name: 'xabor_sesion', value: COOKIES.adminN, url: servidor.base });
     await pagina.goto(servidor.base + '/personal', { waitUntil: 'networkidle0' });
     paso = 1;
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    // Fase 4: abre en «Hoy», con «Para resolver».
+    await pagina.waitForSelector('#hoy:not(.oculto)', ESPERA);
     // La pestaña cuenta los avisos pendientes desde que se abre.
     paso = 2;
     await pagina.waitForFunction(() => !document.getElementById('tab-avisos').classList.contains('oculto'), ESPERA);
@@ -1056,7 +1057,9 @@ if (PARTES.has('C')) {
     await pagina.waitForFunction(() => document.querySelectorAll('#ch-checadas .fila').length > 0, ESPERA);
     assert.strictEqual(await pagina.$eval('#directorio', (el) => el.classList.contains('oculto')), true);
     // Los avisos van en «Para resolver» (Fase 2, 30-nov-2026): en la tarjeta del día de su empleado, o solos.
+    // Desde la Fase 4, «Para resolver» está en Hoy.
     assert.match(await textoDe(pagina, '#ch-revisar'), /turno anterior|intentos fallidos/);
+    assert.strictEqual(await pagina.$eval('#ch-revisar', (el) => el.closest('section').id), 'hoy');
     assert.match(await textoDe(pagina, '#ch-checadas'), /Ana Matriz/);
     assert.match(await textoDe(pagina, '#ch-url'), /\/checador$/);
     assert.ok(await pagina.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'sin scroll horizontal a 390 px');
@@ -1070,8 +1073,10 @@ if (PARTES.has('C')) {
     await pagina.waitForFunction(() => document.getElementById('ft-imagen').naturalWidth > 0, ESPERA);
     paso = 8;
     await pagina.click('#ft-cerrar');
-    // Autorizar: el código se ve una vez y se borra al cerrar.
+    // Autorizar: el código se ve una vez y se borra al cerrar. Desde la Fase 4, las tablets están en Equipo.
     paso = 9;
+    await pagina.click('#tab-empleados');
+    await pagina.waitForSelector('#ch-tablets-bloque', { visible: true, ...ESPERA });
     await pagina.click('#ch-nueva');
     paso = 10;
     await pagina.waitForSelector('#dlg-tablet[open]', ESPERA);
@@ -1089,9 +1094,9 @@ if (PARTES.has('C')) {
     paso = 15;
     await pagina.waitForFunction(() => [...document.querySelectorAll('#ch-tablets .fila')].some((f) => f.innerText.includes('Desde la pantalla') && f.dataset.estado === 'pendiente'), ESPERA);
     assert.strictEqual((await http('POST', '/api/checador/vincular', { cuerpo: { codigo } })).status, 200, 'el código de la pantalla sirve');
-    // Revocar.
+    // Revocar (volver a Equipo recarga las tablets).
     paso = 16;
-    await pagina.click('#tab-checador');
+    await pagina.click('#tab-empleados');
     paso = 17;
     await pagina.waitForFunction(() => [...document.querySelectorAll('#ch-tablets .fila')].some((f) => f.innerText.includes('Desde la pantalla') && f.dataset.estado === 'activa'), ESPERA);
     await pagina.evaluate(() => [...document.querySelectorAll('#ch-tablets .fila')].find((f) => f.innerText.includes('Desde la pantalla')).querySelector('button').click());
@@ -1111,7 +1116,9 @@ if (PARTES.has('C')) {
     await pagina.click('#ch-foto');
     paso = 24;
     await pagina.waitForFunction(() => document.getElementById('aviso').innerText.includes('Ya no se pide'), ESPERA);
-    // Atender un aviso: «Listo» en la tarjeta que lo trae (la del día pide confirmar).
+    // Atender un aviso: «Listo» en la tarjeta que lo trae (la del día pide confirmar), en Hoy.
+    await pagina.click('#tab-hoy');
+    await pagina.waitForNetworkIdle();
     const n0 = await pagina.$$eval('#ch-revisar .incidencia', (f) => f.length);
     paso = 25;
     const conDialogo = await pagina.evaluate(() => {
@@ -1154,7 +1161,7 @@ if (PARTES.has('C')) {
     await pagina.setCookie({ name: 'xabor_sesion', value: COOKIES.adminN, url: servidor.base });
     await pagina.goto(servidor.base + '/personal', { waitUntil: 'networkidle0' });
     paso = 1;
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await pagina.waitForSelector('#pestanas:not(.oculto)', ESPERA);
     paso = 2;
     await pagina.click('#tab-checador');
     paso = 3;

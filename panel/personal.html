@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Empleados · Xecador</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/personal-asistencia.css?v=1">
+<link rel="stylesheet" href="/personal-asistencia.css?v=174f4">
 <link rel="stylesheet" href="/personal-calendario.css?v=174f3">
 <!--
   Xecador · directorio de empleados (primer entregable).
@@ -252,12 +252,24 @@
   <div id="estado" class="estado">Cargando…</div>
 
   <nav id="pestanas" class="pestanas oculto" role="tablist" aria-label="Secciones">
-    <button type="button" role="tab" id="tab-empleados" aria-selected="true">Empleados</button>
+    <!-- Fase 4 (30-nov-2026): Hoy · Horarios · Asistencia · Permisos y vacaciones · Prenómina · Equipo.
+         Los id de antes se conservan: tab-checador es Asistencia y tab-empleados es Equipo. -->
+    <button type="button" role="tab" id="tab-hoy" aria-selected="true">Hoy <span id="tab-avisos" class="etq num oculto"></span></button>
     <button type="button" role="tab" id="tab-turnos" aria-selected="false">Horarios</button>
-    <button type="button" role="tab" id="tab-ausencias" aria-selected="false">Ausencias</button>
-    <button type="button" role="tab" id="tab-checador" aria-selected="false">Checador <span id="tab-avisos" class="etq num oculto"></span></button>
+    <button type="button" role="tab" id="tab-checador" aria-selected="false">Asistencia</button>
+    <button type="button" role="tab" id="tab-ausencias" aria-selected="false">Permisos y vacaciones</button>
     <button type="button" role="tab" id="tab-prenomina" aria-selected="false">Prenómina</button>
+    <button type="button" role="tab" id="tab-empleados" aria-selected="false">Equipo</button>
   </nav>
+
+  <section id="hoy" class="oculto">
+    <div class="bloque oculto" id="ch-sin-pin"></div>
+    <div class="bloque oculto" id="ch-revisar-bloque">
+      <div class="bloque-cab"><h2>Para resolver</h2><span class="etq amarilla" id="ch-resolver-cuenta"></span></div>
+      <p class="pista-bloque">Una tarjeta por persona y día. «Sí, corregir» aplica el arreglo que se propone; «Editar a mano» abre el día; «Listo» lo da por bueno. Nada se borra: queda quién lo hizo y cuándo.</p>
+      <div class="lista" id="ch-revisar"></div>
+    </div>
+  </section>
 
   <section id="directorio" class="oculto">
     <div class="barra">
@@ -267,6 +279,16 @@
     </div>
     <div class="resumen" id="resumen"></div>
     <div class="lista" id="lista"></div>
+    <div class="bloque" id="ch-tablets-bloque" style="margin-top:18px">
+      <div class="bloque-cab"><h2>Tablets autorizadas</h2><button class="btn" id="ch-nueva" type="button">+ Autorizar tablet</button></div>
+      <p class="pista-bloque">Cada tablet checa para una sola sucursal. En la tablet abre <strong id="ch-url"></strong> y escribe el código que se genera aquí.</p>
+      <div class="lista" id="ch-tablets"></div>
+    </div>
+    <div class="bloque">
+      <h2>Configuración del checador</h2>
+      <label class="chk-linea"><input type="checkbox" id="ch-foto"> Pedir foto al checar</label>
+      <p class="pista-bloque">Si la cámara de la tablet no funciona, la checada se registra igual, marcada «sin foto». Avisa a tu personal que se toma una foto al checar.</p>
+    </div>
   </section>
 
   <section id="turnos" class="oculto"></section>
@@ -282,17 +304,22 @@
   </section>
   <!-- Checador: avisos, checadas del día, tablets y configuración -->
   <section id="checador" class="oculto">
-    <nav class="atajos" aria-label="Ir a una sección del checador">
-      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-revisar-bloque')">Para resolver</button>
-      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-horas-bloque')">Ver semana</button>
-      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-exportar-bloque')">Descargar reportes</button>
-      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-tablets-bloque')">Configurar tablet</button>
-    </nav>
-    <div class="bloque oculto" id="ch-sin-pin"></div>
-    <div class="bloque oculto" id="ch-revisar-bloque">
-      <div class="bloque-cab"><h2>Para resolver</h2><span class="etq amarilla" id="ch-resolver-cuenta"></span></div>
-      <p class="pista-bloque">Una tarjeta por persona y día. «Sí, corregir» aplica el arreglo que se propone; «Editar a mano» abre el día; «Listo» lo da por bueno. Nada se borra: queda quién lo hizo y cuándo.</p>
-      <div class="lista" id="ch-revisar"></div>
+    <div class="bloque" id="ch-horas-bloque">
+      <div class="bloque-cab"><h2>Asistencia de la semana</h2>
+        <div class="semana-nav">
+          <button class="btn sec" id="hs-anterior" type="button" aria-label="Semana anterior">‹</button>
+          <span id="hs-semana"></span>
+          <button class="btn sec" id="hs-siguiente" type="button" aria-label="Semana siguiente">›</button>
+        </div></div>
+      <div id="hs-cierre" class="hs-cierre"></div>
+      <p class="pista-bloque">Horas trabajadas = tiempo dentro de su horario + extra autorizada. El descanso se paga. Las horas pendientes de revisión se muestran aparte. Abre un empleado para ver cada día.</p>
+      <div class="barra"><input type="search" id="hs-buscar" aria-label="Buscar en la semana" placeholder="Buscar empleado en esta semana"><label class="bajas"><input type="checkbox" id="hs-incidencias"> Solo con incidencias</label></div>
+      <div class="indicadores" id="hs-resumen" aria-live="polite"></div>
+      <div id="hs-asistencia"></div>
+      <p class="pista-bloque">El empleado puede revisar la semana anterior y responder desde la tablet con su PIN. Si cambias un registro, se le pide revisarlo de nuevo.</p>
+      <div class="lista" id="hs-lista"></div>
+      <div class="exportar-acc"><button class="btn sec" id="hs-csv" type="button">Horas de la semana (CSV)</button></div>
+      <div class="error-linea" id="hs-error" role="alert"></div>
     </div>
     <div class="bloque">
       <div class="bloque-cab"><h2>Checadas</h2><input type="date" id="ch-fecha" aria-label="Día de las checadas">
@@ -300,26 +327,9 @@
       <p class="pista-bloque">Consulta el día o agrega una checada que faltó. Cada corrección conserva el original y su motivo.</p>
       <div class="lista" id="ch-checadas"></div>
     </div>
-    <div class="bloque" id="ch-horas-bloque">
-      <div class="bloque-cab"><h2>Horas de la semana</h2>
-        <div class="semana-nav">
-          <button class="btn sec" id="hs-anterior" type="button" aria-label="Semana anterior">‹</button>
-          <span id="hs-semana"></span>
-          <button class="btn sec" id="hs-siguiente" type="button" aria-label="Semana siguiente">›</button>
-        </div></div>
-      <p class="pista-bloque">Horas computables = tiempo dentro del horario + extra autorizada. El descanso se paga. Las horas pendientes de revisión se muestran aparte. Abre un empleado para ver cada día.</p>
-      <div class="barra"><input type="search" id="hs-buscar" aria-label="Buscar en la semana" placeholder="Buscar empleado en esta semana"><label class="bajas"><input type="checkbox" id="hs-incidencias"> Solo con incidencias</label></div>
-      <div class="indicadores" id="hs-resumen" aria-live="polite"></div>
-      <div id="hs-asistencia"></div>
-      <p class="pista-bloque">El empleado puede revisar la semana anterior y responder desde la tablet con su PIN. Si cambias un registro, se le pide revisarlo de nuevo.</p>
-      <div class="lista" id="hs-lista"></div>
-      <div id="hs-cierre" style="margin-top:18px"></div>
-      <div class="exportar-acc"><button class="btn sec" id="hs-csv" type="button">Horas de la semana (CSV)</button></div>
-      <div class="error-linea" id="hs-error" role="alert"></div>
-    </div>
     <div class="bloque" id="ch-exportar-bloque">
       <h2>Exportar registro</h2>
-      <p class="pista-bloque"><b>Resumen por turno:</b> entradas, salidas y tiempo efectivo, sin descansos.<br><b>Registro completo:</b> checadas, correcciones y aceptación del empleado.<br>Para horas computables y faltas, usa «Horas de la semana (CSV)».</p>
+      <p class="pista-bloque"><b>Resumen por turno:</b> entradas, salidas y tiempo efectivo, sin descansos.<br><b>Registro completo:</b> checadas, correcciones y aceptación del empleado.<br>Para horas trabajadas y faltas, usa «Horas de la semana (CSV)».</p>
       <div class="exportar">
         <label class="ex-quien">Empleado<select id="ex-empleado" aria-label="Empleado del registro"></select></label>
         <label>Desde<input type="date" id="ex-desde" aria-label="Desde"></label>
@@ -331,16 +341,6 @@
         <button class="btn sec" id="ex-pdf" type="button">Registro en PDF</button>
       </div>
       <div class="error-linea" id="ex-error" role="alert"></div>
-    </div>
-    <div class="bloque" id="ch-tablets-bloque">
-      <div class="bloque-cab"><h2>Tablets autorizadas</h2><button class="btn" id="ch-nueva" type="button">+ Autorizar tablet</button></div>
-      <p class="pista-bloque">Cada tablet checa para una sola sucursal. En la tablet abre <strong id="ch-url"></strong> y escribe el código que se genera aquí.</p>
-      <div class="lista" id="ch-tablets"></div>
-    </div>
-    <div class="bloque">
-      <h2>Configuración</h2>
-      <label class="chk-linea"><input type="checkbox" id="ch-foto"> Pedir foto al checar</label>
-      <p class="pista-bloque">Si la cámara de la tablet no funciona, la checada se registra igual, marcada «sin foto». Avisa a tu personal que se toma una foto al checar.</p>
     </div>
   </section>
 </main>
@@ -643,8 +643,9 @@ const fechaHoraLocal = (iso) => {
   return isNaN(f) ? '' : f.toLocaleString('es-MX', { timeZone: ZONA_PERSONAL, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 };
 
-// Pestaña visible: 'empleados' o 'checador'.
-let PESTANA = 'empleados';
+// Pestaña visible: 'hoy' (por omisión), 'turnos', 'checador' (Asistencia),
+// 'ausencias', 'prenomina' o 'empleados' (Equipo).
+let PESTANA = 'hoy';
 let TURNO_CHEC = 0;
 let TABLET_A_REVOCAR = null;
 const ACCION_CHECADA = { entrada: 'Entrada', salida: 'Salida', inicio_descanso: 'Inicio de descanso', fin_descanso: 'Fin de descanso' };
@@ -1466,23 +1467,20 @@ async function generarPin(ev) {
 }
 
 // ── Pestañas ───────────────────────────────────────────────────────────────
+// Pestaña → su sección.
+const SECCION_DE = { hoy: 'hoy', turnos: 'turnos', checador: 'checador', ausencias: 'ausencias', prenomina: 'prenomina', empleados: 'directorio' };
 function mostrarPestana(cual) {
   PESTANA = cual;
-  $('tab-empleados').setAttribute('aria-selected', String(cual === 'empleados'));
-  $('tab-checador').setAttribute('aria-selected', String(cual === 'checador'));
-  $('tab-ausencias').setAttribute('aria-selected', String(cual === 'ausencias'));
-  $('tab-turnos').setAttribute('aria-selected', String(cual === 'turnos'));
-  $('tab-prenomina').setAttribute('aria-selected', String(cual === 'prenomina'));
-  $('prenomina').classList.toggle('oculto', cual !== 'prenomina');
-  $('turnos').classList.toggle('oculto', cual !== 'turnos');
-  $('ausencias').classList.toggle('oculto', cual !== 'ausencias');
-  $('directorio').classList.toggle('oculto', cual !== 'empleados');
-  $('checador').classList.toggle('oculto', cual !== 'checador');
-  if (cual === 'checador') cargarChecador();
+  for (const [pestana, seccion] of Object.entries(SECCION_DE)) {
+    $('tab-' + pestana).setAttribute('aria-selected', String(cual === pestana));
+    $(seccion).classList.toggle('oculto', cual !== pestana);
+  }
+  if (cual === 'hoy') return window.XaborHoy?.abrir();
+  if (cual === 'checador') return cargarChecador();
   else if(cual === 'ausencias') return window.XaborPersonalOperacion?.abrir();
   else if(cual === 'turnos') return window.XaborCalendario?.abrir();
   else if(cual === 'prenomina') return window.XaborPrenomina?.abrir();
-  else cargar();
+  else { cargar(); cargarTablets(); }
 }
 
 // ── Checador: avisos, checadas, tablets y configuración ───────────────────
@@ -1495,6 +1493,22 @@ function pintarCuentaAvisos(n) {
   const etq = $('tab-avisos');
   etq.textContent = n ? String(n) : '';
   etq.classList.toggle('oculto', !n);
+  window.XaborHoy?.porResolver(n);
+}
+// Fase 4: «Hoy» recarga solo lo por resolver (cada minuto); «Equipo», las tablets.
+async function cargarParaResolver() {
+  const r = await api(CH + '/incidencias');
+  if (!r.ok) return manejarError(r, 'cargar lo que hay por resolver');
+  pintarIncidencias(r.datos);
+  pintarSinPin();
+}
+async function cargarTablets() {
+  $('ch-url').textContent = location.origin + '/checador';
+  const [tablets, config] = await Promise.all([api(CH + '/dispositivos'), api(CH + '/config')]);
+  const mala = [tablets, config].find((r) => !r.ok);
+  if (mala) return manejarError(mala, 'cargar las tablets');
+  pintarTablets(tablets.datos.dispositivos || []);
+  $('ch-foto').checked = config.datos.foto_al_checar === true;
 }
 async function actualizarAvisosPestana() {
   const r = await api(CH + '/incidencias');
@@ -1540,7 +1554,7 @@ const NOTA_HORAS = {
 const AVISO_HORAS = {
   asistencia_en_ausencia: 'Hay checadas durante una ausencia aprobada. Revisa el periodo antes de cerrar.',
   pendiente_revision: 'Revisa las checadas pendientes antes de cerrar las horas de esta semana.',
-  sin_jornada: 'Sin horario base: captúralo en Empleados › Horario base para calcular sus horas.',
+  sin_jornada: 'Sin horario base: captúralo en Equipo › Horario base para calcular sus horas.',
   extra_mas_de_3_h: 'Un día pasa de 3 h de extra (LFT art. 66).',
   extra_mas_de_3_dias: 'Extra en más de 3 días de la semana (LFT art. 66).',
   extra_mas_de_4_h: 'Un día pasa de 4 h de extra (LFT art. 66).',
@@ -1585,18 +1599,13 @@ async function cargarHoras() {
   window.XaborPersonalOperacion?.semana(r.datos);
 }
 
-function irSeccionPersonal(id) {
-  const el = $(id);
-  if (el.classList.contains('oculto')) { aviso('No hay pendientes por revisar.'); return; }
-  el.scrollIntoView({behavior:'smooth',block:'start'});
-}
 let HORAS_REPORTE=null;
 let HORAS_EMPLEADOS=[];
 function pintarHoras(empleados) {
   HORAS_EMPLEADOS=empleados;
   const resumen = $('hs-resumen'); resumen.replaceChildren();
   const suma = k => empleados.reduce((s,e)=>s+(e.totales[k]||0),0);
-  for (const [titulo,valor] of [['Horas computables',hm(suma('trabajado'))],['Horas por revisar',hm(suma('pendientes'))],['Faltas sin justificar',suma('faltas')]]) {
+  for (const [titulo,valor] of [['Horas trabajadas',hm(suma('trabajado'))],['Horas por revisar',hm(suma('pendientes'))],['Faltas sin justificar',suma('faltas')]]) {
     const div=document.createElement('div'); div.className='indicador';
     const label=document.createElement('span'); label.textContent=titulo;
     const n=document.createElement('strong'); n.textContent=valor; div.append(label,n); resumen.append(div);
@@ -1634,7 +1643,7 @@ function tarjetaHoras(e) {
   que.textContent = `#${e.numero} ${e.nombre}`;
   const horas = document.createElement('span');
   horas.className = 'det';
-  horas.textContent = t.programado ? `${hm(t.trabajado)} h computables · ${hm(t.programado)} h programadas` : `${hm(t.trabajado)} h computables`;
+  horas.textContent = t.programado ? `${hm(t.trabajado)} h trabajadas · ${hm(t.programado)} h programadas` : `${hm(t.trabajado)} h trabajadas`;
   sum.append(que, horas);
   if (t.pendientes) sum.append(etiqueta(`${hm(t.pendientes)} h por revisar`, 'amarilla'));
   const aceptacion = {sin_respuesta:'Sin respuesta del empleado',aceptada:'Semana aceptada',en_desacuerdo:'Empleado pide corrección',requiere_nueva_aceptacion:'Volver a aceptar'};
@@ -2055,7 +2064,9 @@ function detalleAlerta(a) {
 
 function verDia(fecha) {
   $('ch-fecha').value = fecha;
-  cargarChecador().then(() => $('ch-checadas').scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  // Fase 4: «Para resolver» vive en Hoy y las checadas del día en Asistencia: se cambia de pestaña.
+  const cargando = PESTANA === 'checador' ? cargarChecador() : mostrarPestana('checador');
+  Promise.resolve(cargando).then(() => $('ch-checadas').scrollIntoView({ behavior: 'smooth', block: 'start' }));
 }
 
 // ── Para resolver (Fase 2, 30-nov-2026): una tarjeta por persona y día ─────
@@ -2274,7 +2285,7 @@ function pintarSinPin() {
   const t = document.createElement('div');
   t.className = 'falta';
   t.textContent = `${sinPin.length} empleado${sinPin.length === 1 ? ' activo no puede' : 's activos no pueden'} checar porque no tiene${sinPin.length === 1 ? '' : 'n'} PIN: `
-    + sinPin.map((e) => `#${e.numero_empleado} ${e.nombre}`).join(', ') + '. Dales PIN desde Empleados.';
+    + sinPin.map((e) => `#${e.numero_empleado} ${e.nombre}`).join(', ') + '. Dales PIN desde Equipo.';
   el.append(t);
 }
 
@@ -2518,6 +2529,7 @@ async function cambiarFoto() {
 
 // ── Arranque ───────────────────────────────────────────────────────────────
 construirDias();
+$('tab-hoy').addEventListener('click', () => mostrarPestana('hoy'));
 $('tab-empleados').addEventListener('click', () => mostrarPestana('empleados'));
 $('tab-checador').addEventListener('click', () => mostrarPestana('checador'));
 $('ch-fecha').addEventListener('change', cargarChecador);
@@ -2598,14 +2610,15 @@ $('dlg-pin').addEventListener('close', olvidarPin);
   // Las sucursales primero (son pocas): la tarjeta y el alta las usan.
   await cargarSucursales();
   await cargar();
-  // Si el checador dejó avisos, la pestaña lo dice desde que se abre la página.
-  if (!$('pestanas').classList.contains('oculto')) actualizarAvisosPestana();
+  // Se abre en «Hoy» (Fase 4). Si el checador dejó avisos, la pestaña lo dice desde que se abre la página.
+  if (!$('pestanas').classList.contains('oculto')) { mostrarPestana(PESTANA); actualizarAvisosPestana(); }
 })();
 </script>
-<script src="/personal-operacion.js?v=173"></script>
+<script src="/personal-operacion.js?v=174f4"></script>
 <script src="/personal-calendario.js?v=174f3"></script>
-<script src="/personal-prenomina.js?v=171"></script>
+<script src="/personal-prenomina.js?v=174f4"></script>
 <script src="/personal-vacaciones.js?v=173"></script>
-<script type="module" src="/personal-asistencia.js?v=1"></script>
+<script type="module" src="/personal-asistencia.js?v=174f4"></script>
+<script type="module" src="/personal-hoy.js?v=174f4"></script>
 </body>
 </html>

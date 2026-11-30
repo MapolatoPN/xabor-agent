@@ -17,7 +17,7 @@
   <div class="exportar"><label>Desde<input type="date" id="op-desde"></label><label>Hasta<input type="date" id="op-hasta"></label></div>
   <label for="op-motivo">Motivo</label><textarea id="op-motivo" maxlength="300"></textarea>
   <label class="chk"><input type="checkbox" id="op-aprobar" checked> Aprobar al guardar</label>
-  <p class="pista">Un periodo aprobado justifica la ausencia. Las horas computables siguen saliendo de las checadas.</p>
+  <p class="pista">Un periodo aprobado justifica la ausencia. Las horas trabajadas siguen saliendo de las checadas.</p>
   <p class="error" id="op-periodo-error" role="alert"></p><div class="acciones"><button type="button" class="btn sec" data-cerrar="op-periodo">Cancelar</button><button type="submit" class="btn" id="op-periodo-guardar">Guardar periodo</button></div>
  </form></dialog>
  <dialog id="op-decision" aria-labelledby="op-decision-titulo"><form id="op-decision-form" novalidate>
@@ -75,7 +75,15 @@
    if(['pendiente','aprobada'].includes(a.estado))card.append(boton('Cancelar periodo','btn sec',()=>decidir(a,'cancelada')));
    lista.append(card);
   }
-  if(!visibles.length)lista.append(texto('p',buscar?'No hay coincidencias.':'No hay solicitudes en este estado.','pista-bloque'));
+  // Fase 4: vacío, una línea que explica para qué sirve y un ejemplo.
+  if(!visibles.length&&buscar)lista.append(texto('p','No hay coincidencias.','pista-bloque'));
+  else if(!visibles.length){
+   const vacio=document.createElement('div');vacio.className='au-vacio';
+   vacio.append(texto('p',$('au-estado').value==='pendiente'?'No hay solicitudes por aprobar.':'No hay periodos en este estado.','que'),
+    texto('p','Aquí se registran los días que alguien no viene con permiso: así no cuentan como falta.','pista-bloque'),
+    texto('p','Ejemplo: «Vacaciones del 22 al 27 de diciembre» o «Permiso el lunes 8 por una cita médica».','pista-bloque'));
+   lista.append(vacio);
+  }
   $('au-mas').classList.toggle('oculto',!cursor);
  }
  async function abrir(){await cargar();}
@@ -139,28 +147,34 @@
    movimiento=crypto.randomUUID();$('op-saldo-dias').value='';$('op-saldo-motivo').value='';$('op-saldo-error').textContent='';await saldo();aviso('Días actualizados');
   }finally{btn.disabled=false;}
  });
+ // Días (persona y día) con algo que impide cerrar: horas por revisar, turno incompleto o abierto, checadas durante una ausencia.
+ const diasPorResolver=r=>(r.empleados||[]).reduce((n,e)=>n+(e.dias||[]).filter(d=>d.pendientes||d.incompletos||d.en_curso||(d.notas||[]).includes('asistencia_en_ausencia')).length,0);
  function semana(r){
   reporte=r;const div=$('hs-cierre');div.replaceChildren();if(!r.cierre)return;
   const c=r.cierre,terminada=r.semana.domingo<hoyLocal();
   const labels={abierta:'Semana abierta',cerrada:'Semana cerrada',requiere_revision:'La semana cambió: requiere revisión'};
   div.append(texto('h3',labels[c.estado]));
   div.append(texto('p',c.estado==='cerrada'?`Aprobada por ${c.autor} · ${fechaHoraLocal(c.fecha)}`:'El cierre conserva una copia de las horas revisadas. Si los registros cambian, volverá a pedir revisión.','pista-bloque'));
+  // Fase 4: antes del botón, cuántos días faltan por resolver (los mismos que bloquean el cierre).
+  const porResolver=diasPorResolver(r);
+  if(c.estado!=='cerrada'&&porResolver){
+   div.append(texto('p',`${plural(porResolver,'día','días')} por resolver antes de cerrar`,'cierre-pendientes'));
+  }
   for(const b of c.bloqueos)div.append(texto('p',`${b.cantidad} ${b.cantidad===1?b.texto.replace('empleados','empleado').replace('solicitudes','solicitud'):b.texto}`,'horas-nota'));
   if(c.sin_respuesta)div.append(texto('p',c.estado==='cerrada'?`Cerrada con ${plural(c.sin_respuesta,'respuesta pendiente','respuestas pendientes')}. Las aceptaciones siguen pendientes.`:`${plural(c.sin_respuesta,'empleado sin respuesta','empleados sin respuesta')}. Su aceptación seguirá pendiente aunque autorices el cierre.`,'pista-bloque'));
   if(!terminada)div.append(texto('p','Podrás cerrar esta semana cuando termine el domingo.','pista-bloque'));
-  else{
-   const acciones=document.createElement('div');acciones.className='atajos';
-   if(c.estado!=='cerrada'){const b=boton('Revisar y cerrar semana','btn',()=>abrirCierre('cerrada'));b.disabled=!!c.bloqueos.length||!r.empleados.length;acciones.append(b);}
-   if(c.base&&c.historial[0]?.accion==='cerrada')acciones.append(boton('Reabrir semana','btn sec',()=>abrirCierre('reabierta')));
-   div.append(acciones);
-  }
+  const acciones=document.createElement('div');acciones.className='atajos';
+  if(c.estado!=='cerrada'){const b=boton('Cerrar semana','btn',()=>abrirCierre('cerrada'));b.disabled=!terminada||!!c.bloqueos.length||!r.empleados.length;acciones.append(b);}
+  if(porResolver&&c.estado!=='cerrada')acciones.append(boton('Ver qué falta','btn sec',()=>{mostrarPestana('hoy');setTimeout(()=>$('ch-revisar-bloque').scrollIntoView({behavior:'smooth',block:'start'}),300);}));
+  if(terminada&&c.base&&c.historial[0]?.accion==='cerrada')acciones.append(boton('Reabrir semana','btn sec',()=>abrirCierre('reabierta')));
+  if(acciones.childElementCount)div.append(acciones);
   if(c.historial.length){const hist=document.createElement('details');hist.append(texto('summary','Historial de cierres'));for(const h of c.historial){const p=document.createElement('div');p.className='fila';p.append(texto('div',`${h.accion==='cerrada'?'Cierre':'Reapertura'} · ${h.autor} · ${fechaHoraLocal(h.created_at)} · ${h.motivo}`,'det'));if(h.accion==='cerrada')p.append(boton('Descargar copia del cierre','btn sec',()=>descargar(h.id)));hist.append(p);}div.append(hist);}
  }
  function abrirCierre(accion){
   objetivo={accion,reporte};cierreClave=crypto.randomUUID();const c=reporte.cierre;
   $('op-cierre-titulo').textContent=accion==='cerrada'?'Cerrar la semana':'Reabrir la semana';
   const tot=k=>reporte.empleados.reduce((n,e)=>n+(e.totales[k]||0),0);
-  $('op-cierre-texto').textContent=`${fechaCorta(reporte.semana.lunes)} al ${fechaCorta(reporte.semana.domingo)} · ${hm(tot('trabajado'))} h computables · ${tot('faltas')} faltas sin justificar · ${tot('justificadas')} justificadas.`;
+  $('op-cierre-texto').textContent=`${fechaCorta(reporte.semana.lunes)} al ${fechaCorta(reporte.semana.domingo)} · ${hm(tot('trabajado'))} h trabajadas · ${tot('faltas')} faltas sin justificar · ${tot('justificadas')} justificadas.`;
   $('op-cierre-excepcion-label').classList.toggle('oculto',accion!=='cerrada'||!c.sin_respuesta);$('op-cierre-excepcion').checked=false;
   $('op-cierre-motivo').value=accion==='cerrada'?'Revisión semanal completada':'';$('op-cierre-error').textContent='';$('op-cierre').showModal();
  }

@@ -1,6 +1,37 @@
 // Solo interpreta el reporte de horas existente. No cambia jornadas ni totales.
 const categorias = { permiso: ['P', 'Permiso'], vacaciones: ['V', 'Vacaciones'], incapacidad: ['I', 'Incapacidad'], otro: ['J', 'Ausencia justificada'] };
-const estado = (tipo, simbolo, titulo) => ({ tipo, simbolo, titulo });
+
+// Fase 4 (30-nov-2026): en la casilla se ven como mucho CINCO estados, con
+// color y palabra: asistio · tarde · falto · permiso · descanso. `vista` es
+// null cuando el día todavía no tiene nada que decir (por venir, hoy antes de
+// la entrada). `revisar` marca un día con algo por resolver, sin ser un
+// estado aparte. `tipo`, `simbolo` y `titulo` siguen igual (filtros y balance).
+export const VISTAS = ['asistio', 'tarde', 'falto', 'permiso', 'descanso'];
+const PALABRAS = {
+  Asistió: 'Asistió', Tarde: 'Tarde', 'Salió antes': 'Salió', Incompleta: 'Incomp.', Faltó: 'Faltó',
+  Permiso: 'Perm.', Vacaciones: 'Vacac.', Incapacidad: 'Incap.', Justificada: 'Justif.',
+  Descanso: 'Desc.', 'Sin horario': 'Sin hor.', Revisar: 'Revisar', '': '',
+};
+const palabraAusencia = { permiso: 'Permiso', vacaciones: 'Vacaciones', incapacidad: 'Incapacidad', otro: 'Justificada' };
+const vistaDe = (tipo, dia, titulo) => {
+  const turnos = (dia.turnos || []).length;
+  switch (tipo) {
+    case 'completa': case 'curso': case 'fuera_jornada': return ['asistio', 'Asistió', false];
+    case 'parcial': return ['tarde', dia.retardo ? 'Tarde' : dia.salida_antes ? 'Salió antes' : 'Incompleta', false];
+    case 'falta': return ['falto', 'Faltó', false];
+    case 'justificada': return ['permiso', palabraAusencia[dia.ausencia?.categoria || dia.ajustes?.falta?.categoria] || 'Justificada', false];
+    case 'descanso': case 'no_laboraba': return ['descanso', tipo === 'no_laboraba' ? '' : 'Descanso', false];
+    case 'revision':
+      if (turnos) return ['asistio', 'Asistió', true];
+      if (dia.sin_jornada) return ['descanso', 'Sin horario', true];
+      return [null, titulo === 'Sin registro: revisar' ? 'Revisar' : '', true];
+    default: return [null, '', false];
+  }
+};
+const armar = (tipo, simbolo, titulo, dia) => {
+  const [vista, palabra, revisar] = vistaDe(tipo, dia, titulo);
+  return { tipo, simbolo, titulo, vista, palabra, corta: PALABRAS[palabra] ?? palabra, revisar };
+};
 
 export function fechaDeCorte(reporte, alternativa) {
   const fecha=new Date(reporte?.generado);
@@ -9,6 +40,7 @@ export function fechaDeCorte(reporte, alternativa) {
 }
 
 export function asistenciaDelDia(dia, hoy) {
+  const estado = (tipo, simbolo, titulo) => armar(tipo, simbolo, titulo, dia);
   const turnos = dia.turnos || [];
   const notas = dia.notas || [];
   if (dia.empleado === false) {

@@ -644,9 +644,12 @@ if (PARTES.has('C')) {
     await pagina.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await pagina.setCookie({ name: 'xabor_sesion', value: COOKIES.adminN, url: servidor.base });
     await pagina.goto(servidor.base + '/personal', { waitUntil: 'networkidle0' });
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    // Fase 4: Personal abre en «Hoy», no en el directorio.
+    await pagina.waitForSelector('#pestanas:not(.oculto)', ESPERA);
     await pagina.click('#tab-checador');
     await pagina.waitForSelector('#ch-revisar-bloque:not(.oculto)', ESPERA);
+    // «Para resolver» ya venía pintado desde Hoy: esperar también las checadas del día (Asistencia).
+    await pagina.waitForFunction(() => document.querySelectorAll('#ch-checadas .fila').length > 0, ESPERA);
     assert.match(await textoDe(pagina, '#ch-sin-pin'), /no pueden? checar porque no tienen? PIN: #5 Sin PIN Todavía/);
     const texto = await textoDe(pagina, '#ch-revisar');
     assert.match(texto, /reloj de la tablet desfasado/i);

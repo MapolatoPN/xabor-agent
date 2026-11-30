@@ -9,7 +9,7 @@
  const post=(url,b)=>api(url,{method:'POST',body:JSON.stringify(b)});
  const error=r=>{if(r.status===401||r.status===403)manejarError(r);$('pn-error').textContent=r.datos?.error||'No se pudo consultar. Revisa la conexión e inténtalo de nuevo.';};
  root.innerHTML=`<div class="barra"><h2 style="margin:0">Prenómina semanal</h2><label>Semana del lunes<input type="date" id="pn-semana"></label><button class="btn sec" id="pn-cargar" type="button">Ver semana</button></div>
- <p class="pista">1. Cierra la semana en Checador. 2. Revisa sueldos, extras y ajustes. 3. Guarda y descarga la preparación.</p>
+ <p class="pista">1. Cierra la semana en Asistencia. 2. Revisa sueldos, extras y ajustes. 3. Guarda y descarga la preparación.</p>
  <details class="pista"><summary>Cómo se calculan los importes</summary><p>Sueldo base por semana, de lunes a domingo, en pesos mexicanos. Los importes son una propuesta para revisión administrativa; no ejecutan pagos ni incluyen impuestos o timbrado.</p></details>
  <div class="error" id="pn-error" role="alert"></div><div id="pn-resumen" class="resumen" aria-live="polite"></div><div id="pn-lista" class="lista"></div>
  <div id="pn-final" class="oculto"><label>Nota de la preparación<textarea id="pn-motivo" maxlength="500">Revisión de prenómina semanal</textarea></label><div class="acciones"><button type="button" class="btn sec" id="pn-calcular">Actualizar cálculo</button><button type="button" class="btn" id="pn-guardar">Guardar preparación</button></div></div>
@@ -62,7 +62,7 @@
    card.append(acciones,ajustes);const label=txt('label','');label.className='chk';const check=document.createElement('input');check.type='checkbox';check.id='pn-revisado-'+e.id;check.checked=e.revisado;check.disabled=e.bloqueos.length>0;check.onchange=()=>{draft.revisados=draft.revisados.filter(id=>id!==e.id);if(check.checked)draft.revisados.push(e.id);calcular();};label.append(check,document.createTextNode('Revisé sueldo, extras, incidencias y conceptos adicionales'));card.append(label);$('pn-lista').append(card);
   }
   $('pn-pendientes').textContent=r.bloqueos.length?`${r.bloqueos.length} pendientes. ${r.bloqueos.slice(0,3).join(' · ')}`:'Importes revisados. Puedes guardar esta preparación.';$('pn-guardar').disabled=r.bloqueos.length>0;
-  if(r.cierre_estado!=='cerrada')$('pn-pendientes').append(btn('Ir al cierre en Checador',()=>{mostrarPestana('checador');if(typeof HS_LUNES!=='undefined'){HS_LUNES=semana;cargarHoras();}}));
+  if(r.cierre_estado!=='cerrada')$('pn-pendientes').append(btn('Ir al cierre en Asistencia',()=>{mostrarPestana('checador');if(typeof HS_LUNES!=='undefined'){HS_LUNES=semana;cargarHoras();}}));
   for(const h of r.historial){const div=document.createElement('div');div.className='fila';div.append(txt('div',`Versión ${h.id} · ${h.estado==='vigente'?'Preparada':'Requiere revisión'} · ${h.autor} · ${fechaHoraLocal(h.created_at)} · ${h.motivo}`,'pista'),btn('Descargar CSV',()=>descargar(h.id)));$('pn-historial').append(div);}
  }
  async function calcular(){

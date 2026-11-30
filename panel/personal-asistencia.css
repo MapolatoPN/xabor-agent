@@ -40,7 +40,38 @@
 .as-detalle h4 { font-size:15px; overflow-wrap:anywhere; }
 .as-detalle p { font-size:13px; line-height:1.6; margin:5px 0; overflow-wrap:anywhere; }
 .as-detalle .atajos { margin-top:10px; }
+/* Fase 4: cinco estados con color y palabra; borde punteado = algo por resolver. */
+.as-v-asistio { background:#ECFDF5; color:#065F46; }
+.as-v-tarde { background:#FFF7ED; color:#9A3412; }
+.as-v-falto { background:#FEF2F2; color:#B91C1C; }
+.as-v-permiso { background:#F5F3FF; color:#6D28D9; }
+.as-v-descanso { background:#F1F3F5; color:#6B7280; }
+.as-v-nada { background:var(--sup); color:var(--sub); border-color:var(--line); }
+.as-dia.as-revisar, .as-muestra.as-v-revisar { border:2px dashed #D97706; }
+.as-muestra.as-v-revisar { background:#fff; }
+.as-dia .as-palabra { font-size:12px; font-weight:800; line-height:1.15; max-width:100%; overflow-wrap:anywhere; text-align:center; }
+.as-palabra .corta { display:none; }
+/* Hoy: una fila por persona, el estado a la derecha. */
+.hoy-resumen { font-size:17px; font-weight:800; margin:6px 0 10px; }
+.hoy-resolver { display:block; width:100%; min-height:48px; margin:0 0 12px; padding:10px 14px; border-radius:11px; border:1px solid #FDBA74; background:#FFF7ED; color:#9A3412; font-size:15px; font-weight:800; text-align:left; cursor:pointer; }
+.hoy-resolver.vacio { border-color:var(--line); background:var(--bg); color:var(--sub); cursor:default; }
+/* .fila es flex en personal.html: con dos clases gana la rejilla y el estado queda en su propia columna. */
+.fila.hoy-fila { display:grid; grid-template-columns:28px minmax(0,1fr) minmax(0,1.1fr); align-items:center; gap:10px; min-height:56px; }
+.hoy-icono { font-size:20px; text-align:center; }
+.hoy-quien strong, .hoy-estado b { display:block; font-size:15px; overflow-wrap:anywhere; }
+.hoy-quien small, .hoy-estado small { display:block; color:var(--sub); font-size:12px; margin-top:2px; overflow-wrap:anywhere; }
+.hoy-falta .hoy-estado b, .hoy-sin_llegar .hoy-estado b { color:#B91C1C; }
+.hoy-tarde .hoy-estado b { color:#9A3412; }
+.hoy-descansa, .hoy-ausencia { opacity:.75; }
+/* Cerrar semana, arriba de la asistencia. */
+.hs-cierre { margin:8px 0 14px; }
+.hs-cierre:empty { display:none; }
+.hs-cierre .cierre-pendientes { font-weight:800; color:#9A3412; margin:6px 0; }
 @media(max-width:760px) {
+ .as-palabra .larga { display:none; }
+ .as-palabra .corta { display:inline; }
+ .as-dia .as-palabra { font-size:10px; }
+ .fila.hoy-fila { grid-template-columns:22px minmax(0,1fr) minmax(0,1fr); gap:8px; padding:10px; }
  .asistencia { padding-top:14px; }
  .as-encabezado { display:none; }
  .as-fila:not(.as-encabezado) { grid-template-columns:repeat(7,minmax(0,1fr)); background:var(--sup); border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; gap:5px; }

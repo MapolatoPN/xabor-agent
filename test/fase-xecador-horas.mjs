@@ -485,7 +485,8 @@ if (PARTES.has('C')) {
     await pagina.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await pagina.setCookie({ name: 'xabor_sesion', value: COOKIES.adminN, url: servidor.base });
     await pagina.goto(servidor.base + '/personal', { waitUntil: 'networkidle0' });
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    // Fase 4: Personal abre en «Hoy», no en el directorio.
+    await pagina.waitForSelector('#pestanas:not(.oculto)', ESPERA);
     await pagina.click('#tab-checador');
     await pagina.waitForSelector('#hs-lista details', ESPERA);
     // Hacia atrás, semana por semana, hasta la del 2 de noviembre.
@@ -501,7 +502,7 @@ if (PARTES.has('C')) {
     const tarjeta = `#hs-lista details[data-empleado="${ANA.id}"]`;
     const resumenAna = await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent);
     assert.match(resumenAna, /Ana Semana/);
-    assert.match(resumenAna, /33:59 h computables · 48:00 h programadas/);
+    assert.match(resumenAna, /33:59 h trabajadas · 48:00 h programadas/);
     assert.match(resumenAna, /1 falta/);
     assert.match(resumenAna, /1 retardo · 1 min/);
     assert.match(resumenAna, /Extra 2:00/);
@@ -523,7 +524,7 @@ if (PARTES.has('C')) {
     await pagina.type('#aj-motivo', 'Vacaciones');
     await pagina.click('#aj-confirmar');
     await pagina.waitForFunction((sel) => document.querySelector(sel)?.textContent.includes('Falta justificada'), ESPERA, miercoles);
-    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /33:59 h computables · 48:00 h programadas/);
+    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /33:59 h trabajadas · 48:00 h programadas/);
     assert.strictEqual(await pagina.$eval(tarjeta, (el) => el.open), true, 'al recargar sigue abierta');
     assert.ok(!/\bfalta\b/i.test((await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent)).replace('Falta justificada', '')), 'ya sin faltas');
     // Autorizar extra el martes (13 min fuera): 10 min.
@@ -538,7 +539,7 @@ if (PARTES.has('C')) {
     await pagina.$eval('#aj-minutos', (el) => { el.value = '10'; });
     await pagina.click('#aj-confirmar');
     await pagina.waitForFunction((sel) => document.querySelector(sel)?.textContent.includes('Extra 0:10'), ESPERA, martes);
-    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /34:09 h computables · 48:00 h programadas/);
+    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /34:09 h trabajadas · 48:00 h programadas/);
     // Cambiarla: el diálogo trae lo autorizado y manda la referencia del último ajuste (si no, 409).
     await pagina.$$eval(`${martes} button`, (bs) => bs.find((b) => b.textContent === 'Cambiar extra').click());
     await pagina.waitForSelector('#dlg-ajuste[open]', ESPERA);
@@ -547,7 +548,7 @@ if (PARTES.has('C')) {
     await pagina.type('#aj-motivo', 'Solo el cierre');
     await pagina.click('#aj-confirmar');
     await pagina.waitForFunction((sel) => document.querySelector(sel)?.textContent.includes('Extra 0:05'), ESPERA, martes);
-    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /34:04 h computables · 48:00 h programadas/);
+    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /34:04 h trabajadas · 48:00 h programadas/);
     const filas =(await pool.query(`SELECT fecha::text, tipo, minutos, justificada, motivo FROM xecador_ajustes_dia WHERE empleado_id = $1 AND fecha IN ('2026-11-03', '2026-11-04') ORDER BY id`, [ANA.id])).rows;
     assert.deepStrictEqual(filas.map((f) => [f.fecha, f.tipo, f.minutos, f.justificada, f.motivo]),
       [['2026-11-04', 'falta', null, true, 'Vacaciones'], ['2026-11-03', 'extra', 10, null, 'Cierre de caja'],

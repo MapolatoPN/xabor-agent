@@ -590,8 +590,11 @@ if (PARTES.has('C')) {
     await pagina.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
     await pagina.setCookie({ name: 'xabor_sesion', value: COOKIES.adminN, url: servidor.base });
     await pagina.goto(servidor.base + '/personal', { waitUntil: 'networkidle0' });
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    // Fase 4: Personal abre en «Hoy», no en el directorio.
+    await pagina.waitForSelector('#pestanas:not(.oculto)', ESPERA);
     await pagina.click('#tab-checador');
+    // «Para resolver» ya estaba pintado desde Hoy: esperar también las checadas del día (Asistencia).
+    await pagina.waitForFunction(() => document.querySelectorAll('#ch-checadas .fila').length > 0, ESPERA);
     const linea = `#ch-revisar [data-alerta="reentrada|c:${ABEL_S1}"]`;
     const fila = `#ch-revisar .incidencia:has([data-alerta="reentrada|c:${ABEL_S1}"])`;
     await pagina.waitForSelector(linea, ESPERA);
@@ -621,9 +624,14 @@ if (PARTES.has('C')) {
     // «Editar a mano» en la tarjeta de Hugo: el día de la alerta.
     const [hugo] = await alertasDe(HUGO);
     if (hugo) {
+      // Desde Hoy, donde vive «Para resolver» (Fase 4).
+      await pagina.click('#tab-hoy');
+      await pagina.waitForNetworkIdle();
       await pagina.$$eval(`#ch-revisar .incidencia:has([data-alerta="${hugo.motivo}|${hugo.ancla}"]) .inc-acciones button`,
         (bs) => bs.find((b) => b.textContent === 'Editar a mano').click());
       await pagina.waitForFunction((f) => document.getElementById('ch-fecha').value === f, ESPERA, hugo.fecha);
+      // Fase 4: lleva a Asistencia, donde están las checadas del día.
+      await pagina.waitForFunction(() => document.getElementById('tab-checador').getAttribute('aria-selected') === 'true' && !document.getElementById('checador').classList.contains('oculto'), ESPERA);
     }
     await ctx.close();
   });

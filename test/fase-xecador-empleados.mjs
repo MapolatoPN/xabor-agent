@@ -1295,7 +1295,22 @@ if (PARTES.has('C')) {
     if (cookie) await pagina.setCookie({ name: 'xabor_sesion', value: cookie, url: servidor.base });
     if (antes) await antes(pagina);
     await pagina.goto(servidor.base + '/personal', { waitUntil: esperar });
+    // Fase 4: Personal abre en «Hoy»; el directorio vive en «Equipo».
+    if (await pagina.$eval('#pestanas', (el) => !el.classList.contains('oculto')).catch(() => false)) {
+      await pagina.click('#tab-empleados');
+      // «Equipo» vuelve a pedir la lista: que termine antes de tomar una tarjeta.
+      await pagina.waitForNetworkIdle({ idleTime: 200, timeout: 8000 }).catch(() => {});
+    }
     return { pagina, ctx };
+  };
+  // Espera a ver el directorio; si la página quedó en otra pestaña (recargó, reintentó), abre «Equipo».
+  const equipo = async (pagina) => {
+    await pagina.waitForSelector('#pestanas:not(.oculto)', ESPERA);
+    if (await pagina.$eval('#tab-empleados', (b) => b.getAttribute('aria-selected') !== 'true')) {
+      await pagina.click('#tab-empleados');
+      await pagina.waitForNetworkIdle({ idleTime: 200, timeout: 8000 }).catch(() => {});
+    }
+    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
   };
   const textoDe = (pagina, sel) => pagina.$eval(sel, (el) => el.innerText);
   const visible = (pagina, sel) => pagina.$eval(sel, (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length));
@@ -1339,7 +1354,7 @@ if (PARTES.has('C')) {
 
   await t('C4. alta desde el celular: número sugerido, búsqueda, duplicado, baja y sin scroll horizontal', async () => {
     const { pagina, ctx } = await abrir(C_COOKIE);
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     assert.match(await textoDe(pagina, '#lista'), /Todavía no hay empleados/);
 
     await pagina.click('#btn-nuevo');
@@ -1404,7 +1419,7 @@ if (PARTES.has('C')) {
 
   await t('C5. si apagan el módulo a media sesión, la pantalla deja de aparentar que funciona', async () => {
     const { pagina, ctx } = await abrir(C_COOKIE);
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     await http('PATCH', `/api/superadmin/negocios/${C_NEG}/modulos`, { cookie: COOKIES.super, cuerpo: { modulos: { personal: 'no_configurado' } } });
     await pagina.click('#ver-bajas');
     await pagina.waitForFunction(() => document.getElementById('estado').innerText.includes('no está habilitado'), ESPERA);
@@ -1417,7 +1432,7 @@ if (PARTES.has('C')) {
 
   await t('C9. editar desde el celular: cambiar el número y recuperar el anterior', async () => {
     const { pagina, ctx } = await abrir(C_COOKIE);
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     const editar = async (numero) => {
       const tarjeta = await pagina.$('#lista .emp:not(.baja)');
       await (await tarjeta.$$('button'))[0].click();
@@ -1443,7 +1458,7 @@ if (PARTES.has('C')) {
 
   await t('C10. en el celular: historial con autor, aviso al cambiar el nombre y sin HTML del cliente', async () => {
     const { pagina, ctx } = await abrir(C_COOKIE);
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     // José: alta, #1 → #15 y #15 → #1 (C9).
     await (await (await pagina.$('#lista .emp:not(.baja)')).$$('button'))[2].click();
     await pagina.waitForSelector('#dlg-historial[open]', ESPERA);
@@ -1504,7 +1519,7 @@ if (PARTES.has('C')) {
         req.continue().catch(() => {});
       });
     } });
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     await pagina.click('#btn-nuevo');
     await pagina.waitForSelector('#dlg-empleado[open]', ESPERA);
     const numero = Number(await pagina.$eval('#emp-numero', (el) => el.value));
@@ -1550,7 +1565,7 @@ if (PARTES.has('C')) {
       await p.setRequestInterception(true);
       p.on('request', (req) => { if (req.method() === 'POST' && req.url().endsWith(EMP_C)) posts++; req.continue().catch(() => {}); });
     } });
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     await pagina.click('#btn-nuevo');
     await pagina.waitForSelector('#dlg-empleado[open]', ESPERA);
     await pagina.type('#emp-nombre', 'Doble Clic');
@@ -1614,7 +1629,7 @@ if (PARTES.has('C')) {
         req.continue().catch(() => {});
       });
     } });
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     const estadoLista = () => pagina.evaluate(() => ({
       marcada: document.getElementById('ver-bajas').checked,
       bajas: document.querySelectorAll('#lista .emp.baja').length,
@@ -1734,6 +1749,9 @@ if (PARTES.has('C')) {
       });
       if (grupo) await pagina.click('#' + grupo);
       await pagina.click('#tab-personal');
+      // Fase 4: Personal abre en «Hoy»; el directorio vive en «Equipo».
+      await pagina.waitForFunction(() => !!document.getElementById('marco-personal')?.contentDocument?.querySelector('#pestanas:not(.oculto)'), { timeout: 15000 });
+      await pagina.evaluate(() => document.getElementById('marco-personal').contentDocument.getElementById('tab-empleados').click());
       await pagina.waitForFunction(() => {
         const d = document.getElementById('marco-personal')?.contentDocument;
         return !!d && !!d.querySelector('#directorio:not(.oculto)') && d.querySelectorAll('#lista .emp').length > 0;
@@ -1778,7 +1796,7 @@ if (PARTES.has('C')) {
     await sucursal(C_NEG, 'Matriz C');
     const norte = await sucursal(C_NEG, 'Norte C');
     const { pagina, ctx } = await abrir(C_COOKIE);
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     await pagina.click('#btn-nuevo');
     await pagina.waitForSelector('#dlg-empleado[open]', ESPERA);
     await pagina.$eval('#emp-numero', (el) => { el.value = '800'; });
@@ -1978,7 +1996,7 @@ if (PARTES.has('C')) {
     assert.strictEqual(await visible(pagina, '#directorio'), false, 'nada que parezca utilizable');
     cortar = false;
     await pagina.click('#btn-reintentar');
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     await ctx.close();
   });
 
@@ -1996,7 +2014,7 @@ if (PARTES.has('C')) {
         return req.continue();
       });
     } });
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    await equipo(pagina);
     const bajasAntes = (await q1(`SELECT COUNT(*) FILTER (WHERE estatus = 'baja')::int n FROM xecador_empleados WHERE negocio_id = $1`, [C_NEG])).n;
 
     modo = 'guardar';

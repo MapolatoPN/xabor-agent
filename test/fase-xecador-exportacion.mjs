@@ -645,7 +645,8 @@ if (PARTES.has('C')) {
     });
     await pagina.setCookie({ name: 'xabor_sesion', value: COOKIES.adminN, url: servidor.base });
     await pagina.goto(servidor.base + '/personal', { waitUntil: 'networkidle0' });
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
+    // Fase 4: Personal abre en «Hoy», no en el directorio.
+    await pagina.waitForSelector('#pestanas:not(.oculto)', ESPERA);
     await pagina.click('#tab-checador');
     await pagina.waitForFunction(() => document.querySelectorAll('#ex-empleado option').length > 1, ESPERA);
     const opciones = await pagina.$$eval('#ex-empleado option', (os) => os.map((o) => o.textContent));

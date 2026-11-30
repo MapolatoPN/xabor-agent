@@ -165,7 +165,7 @@ try{
   await page.click('#tab-checador');await page.waitForFunction(()=>!!HORAS_REPORTE);
   await page.evaluate(()=>{HS_LUNES='2026-11-09';return cargarHoras();});
   await page.waitForFunction(()=>document.getElementById('hs-cierre').textContent.includes('Semana abierta'));
-  await page.evaluate(()=>[...document.querySelectorAll('#hs-cierre button')].find(b=>b.textContent==='Revisar y cerrar semana').click());
+  await page.evaluate(()=>[...document.querySelectorAll('#hs-cierre button')].find(b=>b.textContent==='Cerrar semana').click());
   await page.waitForSelector('#op-cierre[open]');await page.click('#op-cierre-guardar');
   await page.waitForFunction(()=>document.getElementById('op-cierre-error').textContent.includes('respuesta'));
   await page.click('#op-cierre-excepcion');await page.click('#op-cierre-guardar');
