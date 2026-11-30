@@ -109,7 +109,11 @@ try{
   assert.equal((await api('/api/checador/semana/responder',{pase,semana:'2026-11-02',huella:w.empleado.huella,decision:'aceptada'},'tablet')).status,201);
   assert.equal((await semana()).cierre.estado,'cerrada');
   const c=await api(H+'/correcciones',{accion:'agregar',empleado_id:e.id,tipo:'entrada',hora:'2026-11-02T08:00',motivo:'Checada que faltaba'});assert.equal(c.status,201);
+  assert.equal((await api(H+'/correcciones',{accion:'agregar',empleado_id:e.id,tipo:'salida',hora:'2026-11-02T16:00',motivo:'Salida que faltaba'})).status,201);
   const cambiada=await semana();assert.equal(cambiada.cierre.estado,'requiere_revision');assert(cambiada.cierre.bloqueos.length>0);
+  const persona=cambiada.empleados.find(x=>x.id===e.id);assert.equal(persona.totales.incompletos,0);assert(persona.avisos.includes('asistencia_en_ausencia'));
+  assert(cambiada.cierre.bloqueos.some(b=>b.texto.includes('ausencia aprobada')));
+  assert.equal((await api('/api/checador/semana/responder',{pase,semana:'2026-11-02',huella:persona.huella,decision:'aceptada'},'tablet')).datos.codigo,'SEMANA_PENDIENTE');
   assert.equal((await api(H+'/cierres/'+cerrada.base+'.csv')).texto,snapshot,'la copia aprobada no se reescribe');
  });
  await t('11. reabrir conserva el motivo y dos administradores no pisan un cierre',async()=>{
@@ -229,7 +233,12 @@ try{
   const vista=await browser.newPage();vista.on('pageerror',e=>errores.push(e.message));
   await vista.setCookie({name:'xabor_sesion',value:cookie(uid).split('=')[1],url:server.base});
   await vista.goto(server.base+'/personal',{waitUntil:'networkidle0'});await vista.waitForFunction(()=>!!window.XaborPersonalOperacion);
-  await vista.evaluate(id=>window.XaborPersonalOperacion.ver(id),permiso.id);
+  await vista.click('#tab-checador');await vista.waitForFunction(()=>!!HORAS_REPORTE);
+  await vista.evaluate(()=>{HS_LUNES='2026-11-02';return cargarHoras();});
+  assert.match(await vista.$eval('#hs-lista',e=>e.textContent),/Checada durante una ausencia aprobada/);
+  assert(!(await vista.$eval('#hs-lista',e=>e.textContent)).includes('asistencia_en_ausencia'));
+  await vista.$eval('#hs-lista details',e=>e.open=true);
+  await vista.evaluate(()=>[...document.querySelectorAll('#hs-lista button')].find(b=>b.textContent==='Ver periodo').click());
   await vista.waitForSelector(`[data-ausencia="${permiso.id}"]`);
   assert.match(await vista.$eval(`[data-ausencia="${permiso.id}"]`,e=>e.textContent),/Permiso acordado/);
   assert.deepEqual(errores,[]);await vista.close();
