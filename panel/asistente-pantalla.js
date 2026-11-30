@@ -15,6 +15,12 @@
 // después del cierre, el resumen del día; un día que no abre, el cierre de
 // ayer. Con ventas en curso, igual que siempre (pintarDia).
 //
+// Mejora 4 (29-nov-2026): con su bandera, la línea «3 de 14 cosas revisadas»
+// pasa a ser el botón «Revisé 12 cosas · 3 avisos», que abre (nace cerrada)
+// la lista de lo que revisó: lo que muestra, lo que encontró y no muestra con
+// su porqué, lo que salió sin novedad y lo que no pudo revisar. La nota del
+// orden la calcula el servidor con las tarjetas que de verdad salieron.
+//
 // Los datos los arma el servidor (src/asistenteRestaurante/pantalla.js) y
 // solo para quien puede verlos: administrador de la sucursal, con el asistente
 // encendido, «Mostrar en Reportes» y en la lista de quién lo ve. Si no,
@@ -51,6 +57,7 @@
     estado: null, estadoEn: 0, pidiendoEstado: null,
     cont: null, datos: null, cargando: false, error: '', temporizador: null,
     abiertos: new Set(), quitados: new Set(), errores: new Map(),
+    revisadoAbierto: false, // Mejora 4: la lista «qué revisé» nace cerrada
   };
 
   // Quien entra directo a #reportes/asistente llega antes de saber si puede
@@ -214,9 +221,27 @@
 .asp-g-ventas .asp-icono { background:#EFF6FF; color:#1D4ED8; } .asp-g-ventas .asp-etiqueta { color:#1D4ED8; }
 .asp-g-clientes .asp-icono { background:#F3E8FF; color:#6B21A8; } .asp-g-clientes .asp-etiqueta { color:#6B21A8; }
 .asp-g-menu .asp-icono { background:#ECFDF5; color:#047857; } .asp-g-menu .asp-etiqueta { color:#047857; }
+.asp-titulo.con-lista { align-items:center; justify-content:flex-start; gap:8px 12px; }
+.asp-revise { min-height:44px; box-sizing:border-box; background:#fff; border:1px solid #CED4DA; border-radius:9999px; padding:0 14px; font:inherit; font-size:0.8rem; font-weight:600; color:#1A1D23; display:inline-flex; align-items:center; gap:6px; cursor:pointer; }
+.asp-revise:hover { border-color:#9CA3AF; }
+.asp-revise svg { transition:transform .15s; } .asp-revise[aria-expanded="true"] svg { transform:rotate(180deg); }
+.asp-revisado { padding:20px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px 32px; }
+.asp-revisado[hidden] { display:none; }
+.asp-col { display:flex; flex-direction:column; gap:20px; min-width:0; }
+.asp-rv-grupo { display:flex; flex-direction:column; gap:8px; min-width:0; }
+.asp-rv-grupo h3 { margin:0; display:flex; align-items:center; gap:8px; font-size:0.85rem; font-weight:700; }
+.asp-cuenta { background:#F1F3F5; border-radius:9999px; padding:1px 8px; font-size:0.75rem; font-weight:700; color:#374151; font-variant-numeric:tabular-nums; }
+.asp-lista { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:7px; }
+.asp-lista li { display:flex; gap:8px; align-items:flex-start; font-size:0.82rem; line-height:1.4; overflow-wrap:anywhere; }
+.asp-lista li svg { flex:none; margin-top:2px; }
+.asp-por { color:#6B7280; }
+.asp-nada { margin:0; font-size:0.82rem; color:#6B7280; }
+.asp-pie-lista { grid-column:1 / -1; margin:0; font-size:0.75rem; line-height:1.5; color:#6B7280; border-top:1px solid #F1F3F5; padding-top:12px; }
 @media (max-width: 600px) {
   .asp-dia { padding:16px; gap:18px; } .asp-venta-num { font-size:1.9rem; }
   .asp-tarjeta { padding:14px; } .asp-cifra { align-items:flex-start; text-align:left; }
+  .asp-revisado { padding:16px; display:flex; flex-direction:column; gap:18px; }
+  .asp-col { display:contents; }
 }
 `;
     global.document.head.appendChild(s);
@@ -815,6 +840,86 @@
     }
   }
 
+  // ─── Mejora 4: qué revisé ───────────────────────────────────────────────
+  // Íconos de cada grupo, como en la maqueta: punto azul (te muestro), raya
+  // gris (no te muestro), palomita verde (sin novedad) y aviso ámbar (no pude).
+  function marca(tipo) {
+    const s = global.document.createElementNS(SVG, 'svg');
+    s.setAttribute('width', '14'); s.setAttribute('height', '14'); s.setAttribute('viewBox', '0 0 24 24');
+    s.setAttribute('aria-hidden', 'true');
+    const p = (d) => { const n = global.document.createElementNS(SVG, 'path'); n.setAttribute('d', d); s.appendChild(n); };
+    if (tipo === 'muestro') {
+      s.setAttribute('fill', '#1D4ED8');
+      const c = global.document.createElementNS(SVG, 'circle');
+      c.setAttribute('cx', '12'); c.setAttribute('cy', '12'); c.setAttribute('r', '5');
+      s.appendChild(c);
+      return s;
+    }
+    s.setAttribute('fill', 'none'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
+    if (tipo === 'noMuestro') { s.setAttribute('stroke', '#6B7280'); s.setAttribute('stroke-width', '2.5'); p('M7 12h10'); }
+    else if (tipo === 'sinNovedad') { s.setAttribute('stroke', '#047857'); s.setAttribute('stroke-width', '2.5'); p('M5 12l5 5l9 -10'); }
+    else { s.setAttribute('stroke', '#B45309'); s.setAttribute('stroke-width', '2.2'); p('M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0 -18'); p('M12 8v5'); p('M12 16.5v.01'); }
+    return s;
+  }
+
+  const lista = (x) => (Array.isArray(x) ? x.filter((i) => i && typeof i === 'object') : []);
+
+  // La lista que abre «Revisé 12 cosas · 3 avisos». En la computadora, dos
+  // columnas: el grupo más largo solo a la derecha y los demás a la izquierda;
+  // en el celular, una sola columna en el orden de siempre.
+  function pintarRevisado(R) {
+    const sec = el('section', 'asp-caja asp-revisado');
+    sec.id = 'asp-revisado';
+    sec.setAttribute('aria-label', 'Qué revisé');
+    sec.hidden = !E.revisadoAbierto;
+    const mas = Number.isSafeInteger(R.noMuestroMas) && R.noMuestroMas > 0 ? R.noMuestroMas : 0;
+    const grupos = [
+      { tipo: 'muestro', nombre: 'Te muestro abajo', items: lista(R.muestro), extra: 0, nada: 'Nada esta vez.' },
+      { tipo: 'noMuestro', nombre: 'Encontré y no te muestro', items: lista(R.noMuestro), extra: mas, nada: 'Nada: todo lo que encontré está abajo.' },
+      { tipo: 'sinNovedad', nombre: 'Sin novedad', items: lista(R.sinNovedad), extra: 0, nada: 'Nada.' },
+      { tipo: 'noPude', nombre: 'No pude revisar', items: lista(R.noPude), extra: 0, nada: 'Nada: hubo datos para todo.' },
+    ];
+    // «Te muestro abajo» siempre arriba a la izquierda; de los otros tres, el
+    // más largo va solo en la columna derecha.
+    let largo = 1;
+    grupos.forEach((g, i) => { if (i > 1 && g.items.length + g.extra > grupos[largo].items.length + grupos[largo].extra) largo = i; });
+    const izq = el('div', 'asp-col');
+    const der = el('div', 'asp-col');
+    grupos.forEach((g, i) => {
+      const caja = el('div', 'asp-rv-grupo');
+      caja.style.order = String(i + 1);
+      const h = el('h3');
+      h.appendChild(global.document.createTextNode(g.nombre));
+      h.appendChild(el('span', 'asp-cuenta', entero(g.items.length + g.extra)));
+      caja.appendChild(h);
+      if (!g.items.length) {
+        caja.appendChild(el('p', 'asp-nada', g.nada));
+      } else {
+        const ul = el('ul', 'asp-lista');
+        for (const it of g.items) {
+          const li = el('li');
+          li.appendChild(marca(g.tipo));
+          const s = el('span', null, it.texto || '');
+          const por = g.tipo === 'sinNovedad' ? (it.detalle ? ` (${it.detalle})` : '') : (it.porque ? ` · ${it.porque}` : '');
+          if (por) { s.appendChild(global.document.createTextNode(' ')); s.appendChild(el('span', 'asp-por', por.trim())); }
+          li.appendChild(s);
+          ul.appendChild(li);
+        }
+        caja.appendChild(ul);
+        if (g.extra) caja.appendChild(el('p', 'asp-nada', `y ${entero(g.extra)} más`));
+      }
+      (i === largo ? der : izq).appendChild(caja);
+    });
+    sec.appendChild(izq);
+    if (der.childNodes.length) sec.appendChild(der);
+    if (R.lunes) {
+      const pie = el('p', 'asp-pie-lista', R.lunes);
+      pie.style.order = '5';
+      sec.appendChild(pie);
+    }
+    return sec;
+  }
+
   // ─── La pestaña ─────────────────────────────────────────────────────────
   function pintar() {
     const cont = E.cont;
@@ -852,13 +957,32 @@
 
     raiz.appendChild(pintarDia(D.comoVa));
 
-    const tit = el('div', 'asp-titulo');
+    // Mejora 4: con su bandera llega `notaOrden` (y `revisado`, salvo en una
+    // corrida de antes). Sin ella, la línea de siempre.
+    const conLista = Object.prototype.hasOwnProperty.call(D, 'notaOrden');
+    const R = conLista && D.revisado && typeof D.revisado === 'object' && D.revision ? D.revisado : null;
+    const tit = el('div', R ? 'asp-titulo con-lista' : 'asp-titulo');
     tit.appendChild(el('h2', null, !D.revision || D.revision.esHoy ? 'Lo que vi para hoy' : `Lo que vi el ${fechaCorta(D.revision.fecha)}`));
-    if (D.revision) {
+    if (R) {
+      const b = boton('asp-revise', [String(R.titulo || 'Qué revisé'), icono('abajo', 16)], () => {
+        E.revisadoAbierto = !E.revisadoAbierto;
+        b.setAttribute('aria-expanded', E.revisadoAbierto ? 'true' : 'false');
+        const s = $('asp-revisado');
+        if (s) s.hidden = !E.revisadoAbierto;
+      });
+      b.setAttribute('aria-expanded', E.revisadoAbierto ? 'true' : 'false');
+      b.setAttribute('aria-controls', 'asp-revisado');
+      tit.appendChild(b);
+      if (D.notaOrden) tit.appendChild(el('span', 'asp-nota', D.notaOrden));
+    } else if (D.revision && conLista) {
+      tit.appendChild(el('span', 'asp-nota',
+        `${entero((D.tarjetas || []).length)} de ${entero(D.revision.candidatos)} cosas revisadas${D.notaOrden ? ` · ${D.notaOrden}` : ''}`));
+    } else if (D.revision) {
       tit.appendChild(el('span', 'asp-nota',
         `${entero((D.tarjetas || []).length)} de ${entero(D.revision.candidatos)} cosas revisadas · ${D.orden === 'decision' ? 'primero lo que pide una decisión' : 'las de control van primero'}`));
     }
     raiz.appendChild(tit);
+    if (R) raiz.appendChild(pintarRevisado(R));
 
     if (!D.revision) {
       raiz.appendChild(el('div', 'asp-caja asp-vacio', 'Todavía no hay revisión. El asistente revisa las ventas cada mañana, entre las 6:00 y las 12:00.'));

@@ -33,6 +33,7 @@ import { fechaOperativaDe } from '../services/cortesCaja.js';
 import { accionDe, accionesEncendidas } from './acciones.js';
 import { TIPOS_DECISION, reglasV2Encendidas } from './recomendaciones.js';
 import { armarEncabezado, encabezadoV2Encendido, leerHistoria, leerHorario } from './encabezado.js';
+import { armarRevisado, notaDeOrden, revisionesDeCorrida, revisionesEncendidas } from './revisiones.js';
 
 export const DIAS_REVISION = 7;     // la revisión más vieja que todavía se enseña
 export const MAXIMO_TARJETAS = 10;
@@ -331,6 +332,27 @@ async function tarjetasDe(db, negocioId, corridaId, usuarioId, acciones, v2) {
 }
 
 /**
+ * Mejora 4: la lista «qué revisé» de la corrida, de ESTA sucursal. null si la
+ * corrida es de antes (sin lista). Los hallazgos que no salieron llevan su
+ * título corto y su motivo; ninguno lleva datos de la persona.
+ */
+export async function revisadoDe(db, { negocioId, corridaId, tarjetas, v2 }) {
+  const { rows: [c] } = await db.query(
+    'SELECT revisiones FROM asistente_restaurante_corridas WHERE negocio_id = $1 AND id = $2', [negocioId, corridaId]);
+  const revisiones = revisionesDeCorrida(c?.revisiones);
+  if (!revisiones) return null;
+  const { rows } = await db.query(`
+    SELECT h.id::text AS id, h.tipo, h.impacto::float AS impacto, h.motivo, h.titulo,
+           h.contenido->'pantalla'->>'encabezado' AS encabezado,
+           EXISTS (SELECT 1 FROM asistente_restaurante_silenciados s WHERE s.negocio_id = h.negocio_id AND s.firma = h.firma) AS silenciado
+      FROM asistente_restaurante_hallazgos h
+     WHERE h.negocio_id = $1 AND h.corrida_id = $2
+     ORDER BY h.id
+     LIMIT 300`, [negocioId, corridaId]);
+  return armarRevisado({ revisiones, hallazgos: rows, tarjetas, v2 });
+}
+
+/**
  * Todo lo que pinta la pestaña, para ESTE usuario en ESTA sucursal. Quien
  * llama ya comprobó que puede verla (avisos.puedeVer). Cada parte falla sola:
  * si «Cómo va el día» no se pudo leer, las tarjetas salen igual.
@@ -380,6 +402,22 @@ export async function leerPantalla(db, { negocioId, usuarioId, ahora = new Date(
   }
   const tarjetas = corrida ? await tarjetasDe(db, negocioId, corrida.id, usuarioId, acciones, v2) : [];
 
+  // Mejora 4: «Revisé 12 cosas · 3 avisos» y su lista, solo con su bandera.
+  // Si la bandera o la lista fallan, la línea de siempre.
+  let verRevisado = false;
+  let revisado = null;
+  if (corrida) {
+    try { verRevisado = await revisionesEncendidas(db, negocioId); } catch (e) {
+      console.error(`[Asistente] bandera de la lista de revisiones de ${negocioId}:`, e.message);
+    }
+    if (verRevisado) {
+      try { revisado = await revisadoDe(db, { negocioId, corridaId: corrida.id, tarjetas, v2 }); } catch (e) {
+        console.error(`[Asistente] lista de revisiones de ${negocioId}:`, e.message);
+        revisado = null;
+      }
+    }
+  }
+
   let gastoMesUsd = null;
   try { gastoMesUsd = Math.round((await gastoDelMes(db, negocioId, negocio.tz, ahora)) * 100) / 100; } catch { gastoMesUsd = null; }
 
@@ -394,6 +432,9 @@ export async function leerPantalla(db, { negocioId, usuarioId, ahora = new Date(
     } : null,
     // Mejora 2: cómo van ordenadas (la nota de arriba de las tarjetas lo dice).
     orden: v2 ? 'decision' : 'control',
+    // Mejora 4 (solo con su bandera): la nota del orden según las tarjetas
+    // que salieron, y la lista de lo revisado (null en una corrida de antes).
+    ...(verRevisado ? { notaOrden: notaDeOrden({ tarjetas, v2 }), revisado } : {}),
     tarjetas,
     ia: {
       encendida: ajustes.ia, topeUsd: ajustes.topeUsd, gastoMesUsd,
