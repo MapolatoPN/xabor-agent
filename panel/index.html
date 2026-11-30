@@ -1437,6 +1437,9 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
      antes iba por WhatsApp al dueño. Huella = sha256 del archivo;
      fase-avisos-panel la exige y dice el valor correcto. -->
 <script src="/avisos-panel.js?v=23c219da"></script>
+<!-- Bitácora de cuentas (175): el bloque «Cambios después de la precuenta» del
+     Corte. Huella = sha256 del archivo; fase-restaurante-bitacora-cambios la exige. -->
+<script src="/bitacora-cuentas.js?v=70253a1f"></script>
 <!-- Asistente del restaurante (Fase 4): su pestaña en Reportes. Ya no va en
      la campanita, que es para atender clientes. Huella = sha256 del archivo;
      fase-asistente-f4-panel la exige. -->
@@ -2295,6 +2298,9 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
            a cocina y no se cobró, por qué y con la clave de quién. Solo lo
            recibe el administrador; para cualquier otro rol queda oculto. -->
       <div id="corte-cancelaciones" style="display:none;background:#fff;border:1px solid #e5e2da;border-radius:12px;padding:18px;margin-bottom:16px;"></div>
+      <!-- Cambios después de la precuenta (migración 175): lo dibuja
+           /bitacora-cuentas.js; la vista en vivo es /bitacora-cuentas. -->
+      <div id="corte-bitacora-precuenta" style="display:none;background:#fff;border:1px solid #e5e2da;border-radius:12px;padding:18px;margin-bottom:16px;"></div>
 
       <div style="background:#fff;border-radius:12px;border:1px solid #e5e2da;overflow:hidden;margin-bottom:16px;">
         <div style="padding:12px 18px;border-bottom:1px solid #f1f0ed;font-weight:700;font-size:0.88rem;">Pedidos del día</div>
@@ -3297,7 +3303,7 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
           <select id="usr-tipo" onchange="cambiarTipoUsuario()"
             style="width:100%;padding:9px 12px;border:1px solid #e5e2da;border-radius:8px;font-size:0.9rem;margin-bottom:14px;box-sizing:border-box;background:#fff;">
             <option value="operador">Operador (correo y contraseña)</option>
-            <option value="mesero">Mesero (solo nombre y PIN)</option>
+            <option value="mesero">Mesero o cajera (solo nombre y PIN)</option>
           </select>
 
           <div id="usr-campos-mesero" style="display:none;">
@@ -3307,7 +3313,7 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
             <label style="font-size:0.8rem;font-weight:700;color:#555;display:block;margin-bottom:4px;">Confirmar PIN</label>
             <input id="usr-pin2" type="password" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="••••"
               style="width:100%;padding:9px 12px;border:1px solid #e5e2da;border-radius:8px;font-size:0.9rem;margin-bottom:14px;box-sizing:border-box;">
-            <div style="font-size:0.78rem;color:#888;margin-bottom:14px;">El mesero no necesita correo ni invitación: usa su PIN para abrir mesas en este negocio. No tiene acceso a configuración ni al resto del panel.</div>
+            <div style="font-size:0.78rem;color:#888;margin-bottom:14px;">El mesero no necesita correo ni invitación: usa su PIN para abrir mesas en este negocio. No tiene acceso a configuración ni al resto del panel. Sirve también para cada cajera: con su nombre y su PIN, lo que quite, descuente o revierta en Mesas queda a su nombre en la bitácora.</div>
           </div>
 
           <div id="usr-campos-operador">
@@ -10242,6 +10248,7 @@ async function cargarCorte() {
   pintarMovimientosCorte(data);
   pintarPedidosDelDia(data);
   cargarCancelacionesCorte(CORTE_FECHA, data.timezone);
+  window.cargarBitacoraCorte?.(CORTE_FECHA, data.timezone);
 
   cargarHistorialCortes();
 }
@@ -12920,7 +12927,7 @@ async function cargarUsuarios() {
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-bottom:1px solid #f0ede6;flex-wrap:wrap;">
         <div>
           <div style="font-weight:700;font-size:0.92rem;">${escaparHTML(u.nombre)} ${u.activo ? '' : '<span style="color:#ef4444;font-size:0.75rem;font-weight:600;">(inactivo)</span>'}</div>
-          <div style="color:#888;font-size:0.8rem;">${u.rol === 'mesero' ? 'Mesero · acceso por PIN' : escaparHTML(u.email || '') + (u.rol === 'admin' ? ' · Administrador' : ' · Operador')} · alta ${new Date(u.created_at).toLocaleDateString('es-MX')}</div>
+          <div style="color:#888;font-size:0.8rem;">${u.rol === 'mesero' ? 'Mesero o cajera · acceso por PIN' : escaparHTML(u.email || '') + (u.rol === 'admin' ? ' · Administrador' : ' · Operador')} · alta ${new Date(u.created_at).toLocaleDateString('es-MX')}</div>
           ${usrLineaPin(u)}
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">

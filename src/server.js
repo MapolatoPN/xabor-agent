@@ -202,6 +202,7 @@ import {
   registrarPrecuentas, estadoCandado, banderasMesas, verificarPersonaCobro, firmaDeConsumo,
   crearAutorizacionRemota, estadoAutorizacionRemota, listarAutorizacionesRemotas, resolverAutorizacionRemota,
 } from './services/candadoPrecuenta.js';
+import { verificarQuienCambia, reporteBitacoraPrecuenta } from './services/bitacoraCuentas.js';
 import { verifyPasswordAsync } from './services/password.js';
 import { tomarLugares, limpiarLlave, purgarLimitesVencidos } from './services/limitesPersistentes.js';
 import { cerrarSesion, cargarSesionesRevocadas, purgarSesionesRevocadas } from './services/sesionesRevocadas.js';
@@ -3088,6 +3089,14 @@ app.get('/autorizaciones', (req, res) => {
   res.sendFile(join(__dirname, '../panel/autorizaciones.html'));
 });
 
+// Bitácora de cuentas (175): qué se cambió en las cuentas de mesa después de
+// imprimir la precuenta y quién, en vivo. Igual que /autorizaciones: fuera de
+// /app (no abre el WebSocket de comandas ni imprime) y vacía hasta que su JS
+// llama a /api/restaurante/bitacora-precuenta (solo administrador).
+app.get('/bitacora-cuentas', (req, res) => {
+  res.sendFile(join(__dirname, '../panel/bitacora-cuentas.html'));
+});
+
 // Página pública de creación de contraseña -- el token vive en la query
 // string y se valida client-side vía GET /api/auth/invitacion/:token; el
 // HTML en sí no contiene ningún dato sensible.
@@ -3381,6 +3390,10 @@ function manejarErrorRestaurante(res, e) {
     // Autorización a distancia (140).
     AUTORIZACION_REMOTA_INVALIDA: 409, AUTORIZACIONES_SATURADAS: 429, AUTORIZACION_NO_ENCONTRADA: 404,
     AUTORIZACION_NO_PENDIENTE: 409, DECISION_INVALIDA: 400, SIN_CLAVE_PROPIA: 409,
+    // Quién hace el cambio tras la precuenta (175, services/bitacoraCuentas.js).
+    // IDENTIFICACION_REQUERIDA lleva el folio en `detalle`: la pantalla pide
+    // nombre y PIN y reintenta.
+    IDENTIFICACION_REQUERIDA: 409, QUIEN_PIN_INCORRECTO: 401, QUIEN_REQUERIDO: 400,
   };
   const status = mapa[e.code];
   // `detalle` (cuando existe) lleva lo necesario para que la caja refresque
@@ -3446,6 +3459,11 @@ async function quienCobra(req) {
   return verificarPersonaCobro(req.negocioId, c.usuario_id, c.pin, `cobra:${req.usuarioId || 'sin-usuario'}:${req.ip}`);
 }
 const sesionRestaurante = (req) => ({ usuarioId: req.usuarioId || null, rol: req.rol || null });
+// Quién hace el cambio (175): `quien` = { usuario_id, pin } de la persona,
+// aunque la sesión sea de otra. Se verifica aquí, fuera de la transacción;
+// el servicio decide si hacía falta. Nunca se toma ya resuelto del cuerpo.
+const quienCambiaDelCuerpo = (req) =>
+  verificarQuienCambia(req.negocioId, req.body?.quien, `cambia:${req.usuarioId || 'sin-usuario'}:${req.ip}`);
 
 app.get('/api/restaurante/mesas', requireOperacionRestaurante, requireModulo('restaurante'), async (req, res) => {
   try { res.json(await listarMesas(req.negocioId)); } catch (e) { manejarErrorRestaurante(res, e); }
@@ -3675,7 +3693,7 @@ app.patch('/api/restaurante/cuentas/:cuentaId/items/:itemId/notas', requireOpera
 app.patch('/api/restaurante/cuentas/:cuentaId/items/:itemId/cantidad', requireOperacionRestaurante, requireModulo('restaurante'), async (req, res) => {
   try {
     const item = await cambiarCantidadItem(req.params.itemId, req.params.cuentaId, req.negocioId, req.body?.cantidad, req.usuarioId,
-      { supervisor: await supervisorDelCuerpo(req), sesion: sesionRestaurante(req) });
+      { supervisor: await supervisorDelCuerpo(req), sesion: sesionRestaurante(req), identificado: await quienCambiaDelCuerpo(req) });
     res.json({ ok: true, item });
   } catch (e) { responderAccionMesa(req, res, e); }
 });
@@ -3683,7 +3701,7 @@ app.patch('/api/restaurante/cuentas/:cuentaId/items/:itemId/cantidad', requireOp
 app.delete('/api/restaurante/cuentas/:cuentaId/items/:itemId', requireOperacionRestaurante, requireModulo('restaurante'), async (req, res) => {
   try {
     const item = await quitarItemPendiente(req.params.itemId, req.params.cuentaId, req.negocioId, req.usuarioId,
-      { supervisor: await supervisorDelCuerpo(req), sesion: sesionRestaurante(req) });
+      { supervisor: await supervisorDelCuerpo(req), sesion: sesionRestaurante(req), identificado: await quienCambiaDelCuerpo(req) });
     res.json({ ok: true, item });
   } catch (e) { responderAccionMesa(req, res, e); }
 });
@@ -3725,7 +3743,8 @@ app.post('/api/restaurante/cuentas/:cuentaId/items/:itemId/cancelar', requireOpe
     // la clave de un administrador; la de staff se rechaza con CANDADO_PRECUENTA.
     const item = await cancelarItem(req.params.itemId, req.params.cuentaId, req.negocioId, req.usuarioId, motivo.texto,
       { motivoCodigo: motivo.codigo, autorizadoPor: autoriza.id, cantidad: req.body?.cantidad,
-        supervisor: autoriza.rol === 'admin' ? autoriza : null, sesion: sesionRestaurante(req) });
+        supervisor: autoriza.rol === 'admin' ? autoriza : null, sesion: sesionRestaurante(req),
+        identificado: await quienCambiaDelCuerpo(req) });
     let impresion = { trabajos: 0, sinRuta: [], avisos: [] };
     if (item.ya_enviado) {
       const leyenda = [item.persona ? `Orden ${item.persona.numero}` : null, motivo.texto, item.comanda_num ? `Ronda ${item.comanda_num}` : null,
@@ -3761,6 +3780,21 @@ app.get('/api/restaurante/cancelaciones', requireAdminSeguro, requireModulo('res
     const fecha = esFechaValida(req.query.fecha) ? req.query.fecha : fechaOperativaHoy(tz);
     const { inicio, fin } = rangoUtcDeFecha(fecha, tz);
     res.json({ fecha, ...(await reporteCancelaciones(req.negocioId, inicio.toISOString(), fin.toISOString())) });
+  } catch (e) { manejarErrorRestaurante(res, e); }
+});
+
+// Bitácora de cambios tras la precuenta (175): por cuenta, lo que decía cada
+// precuenta, lo que cambió después, quién (y con qué sesión) y si se cerró
+// por menos. Solo el administrador. El día de hoy incluye además las cuentas
+// abiertas con precuenta (las que siguen sin cerrarse), para verlo en vivo.
+app.get('/api/restaurante/bitacora-precuenta', requireAdminSeguro, requireModulo('restaurante'), async (req, res) => {
+  try {
+    const tz = await zonaHorariaNegocio(req.negocioId);
+    const hoy = fechaOperativaHoy(tz);
+    const fecha = esFechaValida(req.query.fecha) ? req.query.fecha : hoy;
+    const { inicio, fin } = rangoUtcDeFecha(fecha, tz);
+    const r = await reporteBitacoraPrecuenta(req.negocioId, inicio.toISOString(), fin.toISOString(), { incluirAbiertas: fecha === hoy });
+    res.json({ fecha, hoy, timezone: tz, generado: new Date().toISOString(), ...r });
   } catch (e) { manejarErrorRestaurante(res, e); }
 });
 
@@ -3822,7 +3856,8 @@ app.post('/api/restaurante/cuentas/:cuentaId/cobros-partes', requireAuthSeguro, 
 // borrar nada; queda quién revirtió, cuándo y por qué.
 app.post('/api/restaurante/cuentas/:cuentaId/cobros/:cobroId/revertir', requireAdminSeguro, requireModulo('restaurante'), async (req, res) => {
   try {
-    res.json(await revertirCobro(req.params.cuentaId, req.negocioId, req.params.cobroId, { usuarioId: req.usuarioId, motivo: req.body?.motivo }));
+    res.json(await revertirCobro(req.params.cuentaId, req.negocioId, req.params.cobroId,
+      { usuarioId: req.usuarioId, motivo: req.body?.motivo, identificado: await quienCambiaDelCuerpo(req) }));
   } catch (e) { manejarErrorRestaurante(res, e); }
 });
 
@@ -4097,7 +4132,10 @@ app.post('/api/restaurante/cuentas/:cuentaId/cerrar', requireAuthSeguro, require
 // permisos que cerrar: quien cobra (admin o staff), no el mesero.
 app.post('/api/restaurante/cuentas/:cuentaId/liberar', requireAuthSeguro, requireModulo('restaurante'), async (req, res) => {
   try {
-    const r = await liberarCuenta(req.params.cuentaId, req.negocioId, req.usuarioId, req.body || {});
+    // Campo por campo: `identificado` lo pone la verificación del PIN, nunca el cuerpo.
+    const r = await liberarCuenta(req.params.cuentaId, req.negocioId, req.usuarioId, {
+      motivo_codigo: req.body?.motivo_codigo, motivo: req.body?.motivo, identificado: await quienCambiaDelCuerpo(req),
+    });
     console.log(`[Restaurante] mesa_liberada negocio=${req.negocioId} cuenta=${r.cuentaId} mesa=${r.mesa} motivo=${req.body?.motivo_codigo} usuario=${req.usuarioId || '-'}`);
     res.json(r);
   } catch (e) { manejarErrorRestaurante(res, e); }
@@ -4122,12 +4160,12 @@ app.post('/api/restaurante/cuentas/:cuentaId/ticket', requireAuthSeguro, require
 app.post('/api/restaurante/cuentas/:cuentaId/descuento', requireAuthSeguro, requireModulo('restaurante'), async (req, res) => {
   try {
     const r = await aplicarDescuentoCuenta(req.params.cuentaId, req.negocioId, req.body || {},
-      { usuarioId: req.usuarioId, rol: req.rol, supervisor: await supervisorDelCuerpo(req) });
+      { usuarioId: req.usuarioId, rol: req.rol, supervisor: await supervisorDelCuerpo(req), identificado: await quienCambiaDelCuerpo(req) });
     res.json({ ok: true, ...r });
   } catch (e) { responderAccionMesa(req, res, e); }
 });
 app.delete('/api/restaurante/cuentas/:cuentaId/descuento', requireAuthSeguro, requireModulo('restaurante'), async (req, res) => {
-  try { res.json(await quitarDescuentoCuenta(req.params.cuentaId, req.negocioId)); }
+  try { res.json(await quitarDescuentoCuenta(req.params.cuentaId, req.negocioId, { usuarioId: req.usuarioId })); }
   catch (e) { manejarErrorRestaurante(res, e); }
 });
 
@@ -4164,7 +4202,7 @@ app.post('/api/restaurante/cuentas/:cuentaId/mover', requireOperacionRestaurante
 });
 
 app.post('/api/restaurante/cuentas/:cuentaId/reabrir', requireAdminSeguro, requireModulo('restaurante'), async (req, res) => {
-  try { res.json({ ok: true, cuenta: await reabrirCuenta(req.params.cuentaId, req.negocioId) }); }
+  try { res.json({ ok: true, cuenta: await reabrirCuenta(req.params.cuentaId, req.negocioId, { usuarioId: req.usuarioId }) }); }
   catch (e) { manejarErrorRestaurante(res, e); }
 });
 

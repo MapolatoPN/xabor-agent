@@ -381,6 +381,10 @@ const SCRIPTS = [
   '169-asistente-revisiones',
   '170-personal-calendario',
   '171-personal-prenomina',
+  // 175: bitácora de cambios a la cuenta de mesa tras la precuenta. Solo
+  // amplía los tipos de la bitácora de la 140. Va antes del binario: aplicar
+  // o quitar un descuento escribe ahí en la misma transacción.
+  '175-restaurante-bitacora-cambios',
 ];
 
 for (const nombre of CHECKS) {

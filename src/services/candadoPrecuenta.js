@@ -32,6 +32,9 @@ import { hayAutorizadores, ROLES_SUPERVISOR, INTENTOS_PIN, VENTANA_PIN_MS } from
 
 export const BANDERA_CANDADO = 'restaurante_candado_precuenta';
 export const BANDERA_COBRO_IDENTIFICADO = 'restaurante_cobro_identificado';
+// Quién hace lo que baja la cuenta tras la precuenta (175). Las reglas viven
+// en services/bitacoraCuentas.js; aquí solo se lee, junto con las otras dos.
+export const BANDERA_IDENTIFICAR_CAMBIOS = 'restaurante_identificar_cambios';
 
 function errorCodigo(mensaje, code, detalle = null) {
   return Object.assign(new Error(mensaje), { code }, detalle ? { detalle } : {});
@@ -40,11 +43,12 @@ function errorCodigo(mensaje, code, detalle = null) {
 export async function banderasMesas(negocioId, cliente = pool) {
   const { rows } = await cliente.query(
     `SELECT clave, valor FROM configuracion WHERE negocio_id = $1 AND clave = ANY($2::text[])`,
-    [negocioId, [BANDERA_CANDADO, BANDERA_COBRO_IDENTIFICADO]]);
+    [negocioId, [BANDERA_CANDADO, BANDERA_COBRO_IDENTIFICADO, BANDERA_IDENTIFICAR_CAMBIOS]]);
   const valor = new Map(rows.map(r => [r.clave, String(r.valor ?? '').trim()]));
   return {
     candado: valor.get(BANDERA_CANDADO) === 'true',
     cobroIdentificado: valor.get(BANDERA_COBRO_IDENTIFICADO) === 'true',
+    identificarCambios: valor.get(BANDERA_IDENTIFICAR_CAMBIOS) === 'true',
   };
 }
 
@@ -179,6 +183,7 @@ export async function estadoCandado(negocioId, cuentaId, cliente = pool) {
   return {
     activo: banderas.candado,
     cobroIdentificado: banderas.cobroIdentificado,
+    identificarCambios: banderas.identificarCambios,
     precuenta: precuenta ? sinFirma : null,
     // Sin precuenta no hay nada que comparar.
     vigente,

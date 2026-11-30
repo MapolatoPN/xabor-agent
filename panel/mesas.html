@@ -633,8 +633,8 @@
 <!-- Quién cobra (140): con el cobro identificado, cobrar y cerrar piden el PIN
      de la persona que recibe el dinero, aunque la sesión sea de otra. -->
 <dialog id="dlg-cobra">
-  <h2>¿Quién cobra?</h2>
-  <div class="sub" style="font-size:13px;color:var(--sub);">El cobro queda a nombre de quien da su PIN.</div>
+  <h2 id="cb-titulo">¿Quién cobra?</h2>
+  <div class="sub" id="cb-sub" style="font-size:13px;color:var(--sub);">El cobro queda a nombre de quien da su PIN.</div>
   <label for="cb-persona">Persona</label>
   <select id="cb-persona"></select>
   <label for="cb-pin">Su PIN</label>
@@ -1282,12 +1282,20 @@ async function confirmarCancelar() {
   btn.disabled = true;
   try {
     const it = CANCELANDO.item;
-    const cuerpo = { motivo_codigo: CANCELANDO.motivo, motivo: detalle, pin, cantidad: CANCELANDO.cantidad };
-    const r = await fetch(`/api/restaurante/cuentas/${CUENTA.id}/items/${it.id}/cancelar`, {
-      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(cuerpo),
-    });
-    const j = await r.json().catch(() => ({}));
+    const cuerpo = { motivo_codigo: CANCELANDO.motivo, motivo: detalle, pin, cantidad: CANCELANDO.cantidad,
+      ...(CANCELANDO.quien ? { quien: CANCELANDO.quien } : {}) };
+    const url = `/api/restaurante/cuentas/${CUENTA.id}/items/${it.id}/cancelar`;
+    let r = await apiCrudo(url, 'POST', cuerpo);
+    // Quién lo pide (175): el platillo salió en una precuenta impresa y el
+    // negocio pide nombre y PIN. Lo firmado se queda mientras el diálogo siga
+    // abierto: viaja también si después hace falta la clave de un supervisor
+    // (aquí o a distancia), sin volver a pedirlo.
+    if (!r.ok && r.j?.code === 'IDENTIFICACION_REQUERIDA') {
+      r = await conQuien((extra) => apiCrudo(url, 'POST', { ...cuerpo, ...extra }), r);
+      if (r.cancelado) return;
+      if (r.extra?.quien) { cuerpo.quien = r.extra.quien; CANCELANDO.quien = r.extra.quien; }
+    }
+    const j = r.j || {};
     if (!r.ok) {
       aviso.textContent = j.error || 'No se pudo quitar.';
       if (j.code === 'PIN_INCORRECTO') { $('ca-pin').value = ''; $('ca-pin').focus(); }
@@ -2040,7 +2048,11 @@ function abrirReverso(cobroId, total, tipo = 'consumo') {
 async function confirmarReverso() {
   const motivo = $('rv-motivo').value.trim();
   if (!motivo) { msg('El motivo es obligatorio'); return; }
-  await api(`/api/restaurante/cuentas/${CUENTA.id}/cobros/${REVERSO}/revertir`, { method: 'POST', body: JSON.stringify({ motivo }) });
+  // accionCuenta pide quién lo hace si el negocio lo exige (175) y ya muestra
+  // el error del servidor si algo falla.
+  try {
+    await accionCuenta(`/api/restaurante/cuentas/${CUENTA.id}/cobros/${REVERSO}/revertir`, 'POST', { motivo });
+  } catch (e) { avisarSiNoSeMostro(e); return; }
   $('dlg-reverso').close();
   REVERSO = null;
   msg('Cobro revertido');
@@ -2102,11 +2114,15 @@ async function confirmarLiberar() {
   const btn = $('lb-confirmar');
   btn.disabled = true;
   try {
-    const r = await fetch(`/api/restaurante/cuentas/${CUENTA.id}/liberar`, {
-      method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ motivo_codigo: LIBERANDO.motivo, motivo: detalle }),
-    });
-    const j = await r.json().catch(() => ({}));
+    const enviar = (extra) => apiCrudo(`/api/restaurante/cuentas/${CUENTA.id}/liberar`, 'POST',
+      { motivo_codigo: LIBERANDO.motivo, motivo: detalle, ...extra });
+    let r = await enviar({});
+    // Liberar una mesa que ya tuvo precuenta puede pedir quién lo hace (175).
+    if (!r.ok && r.j?.code === 'IDENTIFICACION_REQUERIDA') {
+      r = await conQuien(enviar, r);
+      if (r.cancelado) return;
+    }
+    const j = r.j || {};
     if (!r.ok) { aviso.textContent = j.error || 'No se pudo liberar la mesa.'; return; }
     LIBERANDO = null;
     $('dlg-liberar').close();
@@ -2242,7 +2258,11 @@ function avisoCandadoHTML(c) {
   if (k.vigente === false) {
     return `<div class="candado-cuenta vencida" id="cu-candado">La cuenta cambió desde la precuenta ${esc(pc.folio)} (${money(pc.total)}): imprime una nueva antes de cobrar.</div>`;
   }
-  return `<div class="candado-cuenta" id="cu-candado">${k.activo ? '🔒 ' : ''}Precuenta ${esc(pc.folio)} · ${money(pc.total)}${cuando ? ` · ${cuando}` : ''}${pc.solicitadaPorNombre ? ` · ${esc(pc.solicitadaPorNombre)}` : ''}${k.activo ? '<br><small>Quitar o descontar lo que ya salió en ella pide la clave de un supervisor.</small>' : ''}</div>`;
+  const avisos = [
+    k.activo ? 'Quitar o descontar lo que ya salió en ella pide la clave de un supervisor.' : '',
+    k.identificarCambios ? 'Quitar, descontar o revertir pide quién lo hace y su PIN: queda en la bitácora.' : '',
+  ].filter(Boolean);
+  return `<div class="candado-cuenta" id="cu-candado">${k.activo ? '🔒 ' : ''}Precuenta ${esc(pc.folio)} · ${money(pc.total)}${cuando ? ` · ${cuando}` : ''}${pc.solicitadaPorNombre ? ` · ${esc(pc.solicitadaPorNombre)}` : ''}${avisos.map(a => `<br><small>${a}</small>`).join('')}</div>`;
 }
 
 async function apiCrudo(path, metodo, cuerpo) {
@@ -2272,6 +2292,12 @@ async function accionCuenta(path, metodo, cuerpo = {}, { cobra = false, vencida 
   const enviar = (extra) => apiCrudo(path, metodo, { ...cuerpo, ...extra });
   let r = cobra ? await conCobra(enviar) : { ...(await enviar({})), extra: {} };
   if (r.cancelado) throw CANCELADO();
+  // Quién hace el cambio (175) va antes que la clave del supervisor: el
+  // servidor lo pide primero, y lo que se firme aquí viaja en el reintento.
+  if (!r.ok && r.j?.code === 'IDENTIFICACION_REQUERIDA') {
+    r = await conQuien(enviar, r, r.extra || {});
+    if (r.cancelado) throw CANCELADO();
+  }
   if (!r.ok && pideSupervisor(r.j)) {
     const extra = r.extra || {};
     // `campos`: { supervisor_pin } con la clave escrita aquí, o
@@ -2429,29 +2455,71 @@ async function conCobra(enviar) {
   }
 }
 async function pedirCobra(aviso = '') {
-  if (!PERSONAS_COBRO) {
-    try {
-      const r = await api('/api/restaurante/meseros');
-      PERSONAS_COBRO = (r.meseros || []).filter(m => m.tiene_pin || m.tiene_clave);
-    } catch { PERSONAS_COBRO = null; return null; }
-  }
+  if (!(await cargarPersonasConPin())) return null;
+  return abrirDialogoPersona({
+    titulo: '¿Quién cobra?', sub: 'El cobro queda a nombre de quien da su PIN.', aviso,
+    previo: COBRA_RECORDADO?.usuario_id || YO, falta: 'Elige quién cobra.',
+  });
+}
+// El mismo diálogo sirve para «¿quién cobra?» y para «¿quién hace este
+// cambio?» (175). En el segundo no se preselecciona a nadie: la sesión de la
+// caja suele ser de otra persona y la bitácora diría su nombre.
+function abrirDialogoPersona({ titulo, sub, aviso = '', previo = null, falta }) {
   return new Promise((resolver) => {
-    COBRA_DLG = { resolver };
-    const previo = COBRA_RECORDADO?.usuario_id || YO;
+    COBRA_DLG = { resolver, falta };
+    $('cb-titulo').textContent = titulo;
+    $('cb-sub').textContent = sub;
     $('cb-persona').innerHTML = PERSONAS_COBRO.length
-      ? PERSONAS_COBRO.map(m => `<option value="${esc(m.id)}" ${m.id === previo ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')
+      ? (previo ? '' : '<option value="">— Elige quién —</option>')
+        + PERSONAS_COBRO.map(m => `<option value="${esc(m.id)}" ${m.id === previo ? 'selected' : ''}>${esc(m.nombre)}</option>`).join('')
       : '<option value="">— Nadie tiene PIN: créalo en Usuarios —</option>';
     $('cb-pin').value = '';
     $('cb-aviso').textContent = aviso;
     $('dlg-cobra').showModal();
-    $('cb-pin').focus();
+    (previo ? $('cb-pin') : $('cb-persona')).focus();
   });
+}
+async function cargarPersonasConPin() {
+  if (PERSONAS_COBRO) return true;
+  try {
+    const r = await api('/api/restaurante/meseros');
+    PERSONAS_COBRO = (r.meseros || []).filter(m => m.tiene_pin || m.tiene_clave);
+    return true;
+  } catch { PERSONAS_COBRO = null; return false; }
+}
+
+// ─── Quién hace el cambio (175) ──────────────────────────────────────────────
+// Después de imprimir la precuenta, lo que BAJA la cuenta (quitar, rebajar o
+// cancelar, descontar, revertir un cobro, liberar la mesa) puede pedir nombre
+// y PIN: lo decide el servidor (bandera del negocio) y aquí solo se pide lo que
+// dijo que falta. No se recuerda: cada cambio queda a nombre de quien lo firmó.
+async function pedirQuien(detalle = '', aviso = '') {
+  if (!(await cargarPersonasConPin())) return null;
+  return abrirDialogoPersona({
+    titulo: '¿Quién hace este cambio?',
+    sub: `${detalle ? `${detalle} ` : ''}Queda en la bitácora a nombre de quien da su PIN.`,
+    aviso, previo: null, falta: 'Elige quién hace el cambio.',
+  });
+}
+// `primera`: la respuesta que dijo IDENTIFICACION_REQUERIDA. Reintenta con
+// `quien` hasta que el PIN sea bueno o la persona se arrepienta.
+async function conQuien(enviar, primera, extra = {}) {
+  const detalle = primera?.j?.error || '';
+  let aviso = '';
+  for (;;) {
+    const quien = await pedirQuien(detalle, aviso);
+    if (!quien) return { ok: false, cancelado: true, j: { code: 'CANCELADO' }, extra };
+    const conEl = { ...extra, quien };
+    const r = await enviar(conEl);
+    if (!r.ok && ['QUIEN_PIN_INCORRECTO', 'QUIEN_REQUERIDO'].includes(r.j?.code)) { aviso = r.j.error || 'PIN incorrecto'; continue; }
+    return { ...r, extra: conEl };
+  }
 }
 function confirmarCobra() {
   if (!COBRA_DLG) return;
   const usuario_id = $('cb-persona').value;
   const pin = $('cb-pin').value.trim();
-  if (!usuario_id) { $('cb-aviso').textContent = 'Elige quién cobra.'; return; }
+  if (!usuario_id) { $('cb-aviso').textContent = COBRA_DLG.falta || 'Elige quién cobra.'; return; }
   if (!/^\d{4,6}$/.test(pin)) { $('cb-aviso').textContent = 'Escribe su PIN (4 a 6 dígitos).'; return; }
   const d = COBRA_DLG; COBRA_DLG = null;
   $('dlg-cobra').close();

@@ -24,7 +24,11 @@ import {
 import { configDolares, pagoDeMesaEnDolares, etiquetaPagoMesaEnDolares, FORMA_DOLARES } from './dolares.js';
 // Candado de precuenta y cobro identificado (140): las reglas viven allá; aquí
 // se piden DENTRO de cada transacción, con la cuenta ya bloqueada.
-import { exigirSupervisor, exigirPrecuentaVigente, itemEnPrecuenta, registrarBitacora, firmaDeLaCuenta, solicitudRemota } from './candadoPrecuenta.js';
+import { exigirSupervisor, exigirPrecuentaVigente, itemEnPrecuenta, registrarBitacora, firmaDeLaCuenta, solicitudRemota, ultimaPrecuenta } from './candadoPrecuenta.js';
+// Bitácora de cambios tras la precuenta (175): quién hace lo que baja la
+// cuenta (bandera 'restaurante_identificar_cambios') y el rastro de los
+// descuentos, ventas revertidas y reaperturas.
+import { exigirQuienCambia, anotarCambioIdentificado } from './bitacoraCuentas.js';
 
 function errorCodigo(mensaje, code) {
   return Object.assign(new Error(mensaje), { code });
@@ -412,7 +416,9 @@ export async function cancelarItem(itemId, cuentaId, negocioId, usuarioId, motiv
   // `supervisor`: quien autorizó, si es administrador con clave (140). Con el
   // candado encendido y el platillo en una precuenta impresa, la clave de
   // staff ya no basta.
-  const { motivoCodigo = null, autorizadoPor = null, cantidad = null, supervisor = null, sesion = { usuarioId } } = opciones;
+  // `identificado`: quien dio su nombre y PIN (175). Si la bandera lo pide y
+  // el platillo salió en una precuenta impresa, sin él no se quita.
+  const { motivoCodigo = null, autorizadoPor = null, cantidad = null, supervisor = null, sesion = { usuarioId }, identificado = null } = opciones;
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -436,11 +442,17 @@ export async function cancelarItem(itemId, cuentaId, negocioId, usuarioId, motiv
       throw errorCodigo(`La cantidad a quitar debe estar entre 1 y ${item.cantidad}`, 'CANTIDAD_INVALIDA');
     }
     await exigirConsumoQueCubraLoCobrado(client, cuentaId, itemId, quitar * Number(item.precio_unitario));
+    const quien = await exigirQuienCambia(client, {
+      negocioId: nid, cuentaId, accion: 'cancelar_platillo', identificado,
+      afecta: (p) => itemEnPrecuenta(client, itemId, p.id),
+    });
     await exigirSupervisor(client, {
       negocioId: nid, cuentaId, accion: 'cancelar_platillo', supervisor, sesion, vinculo: itemId,
       detalle: { producto: item.producto, cantidad: quitar, importe: redondear(quitar * Number(item.precio_unitario)), motivo: texto },
       afecta: (p) => itemEnPrecuenta(client, itemId, p.id),
     });
+    // Lo pidió quien dio su PIN; si nadie, la sesión (como siempre).
+    const pide = quien?.id || usuarioId;
     let cancelado;
     if (quitar === item.cantidad) {
       ({ rows: [cancelado] } = await client.query(
@@ -449,7 +461,7 @@ export async function cancelarItem(itemId, cuentaId, negocioId, usuarioId, motiv
                 motivo_cancelacion = $5, cancelado_at = NOW()
           WHERE id = $1
           RETURNING id, producto, cantidad, modificadores, comanda_num, persona`,
-        [itemId, usuarioId, autorizadoPor, motivoCodigo, texto]));
+        [itemId, pide, autorizadoPor, motivoCodigo, texto]));
     } else {
       await client.query(`UPDATE restaurante_cuenta_items SET cantidad = cantidad - $2 WHERE id = $1`, [itemId, quitar]);
       ({ rows: [cancelado] } = await client.query(
@@ -459,7 +471,7 @@ export async function cancelarItem(itemId, cuentaId, negocioId, usuarioId, motiv
          VALUES ($1,$2,$3,$4,$5,$6,$7,'cancelado',$8,$9,$10,$11,$12,$13,NOW(),$14,$15)
          RETURNING id, producto, cantidad, modificadores, comanda_num, persona`,
         [cuentaId, nid, item.producto, quitar, item.precio_unitario, JSON.stringify(item.modificadores || []), item.notas,
-         item.comanda_num, item.agregado_por, usuarioId, autorizadoPor, motivoCodigo, texto, item.created_at, item.persona ? JSON.stringify(item.persona) : null]));
+         item.comanda_num, item.agregado_por, pide, autorizadoPor, motivoCodigo, texto, item.created_at, item.persona ? JSON.stringify(item.persona) : null]));
     }
     const { rows: [evento] } = await client.query(
       `INSERT INTO restaurante_item_eventos
@@ -467,7 +479,11 @@ export async function cancelarItem(itemId, cuentaId, negocioId, usuarioId, motiv
           motivo_codigo, motivo, solicitado_por, autorizado_por)
        VALUES ($1,$2,$3,'cancelado',$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
       [nid, cuentaId, cancelado.id, item.producto, JSON.stringify(item.modificadores || []), quitar, item.precio_unitario,
-       item.comanda_num, motivoCodigo, texto, usuarioId, autorizadoPor]);
+       item.comanda_num, motivoCodigo, texto, pide, autorizadoPor]);
+    await anotarCambioIdentificado(client, {
+      negocioId: nid, cuentaId, quien, sesionUsuarioId: usuarioId, accion: 'cancelar_platillo', ref: evento.id,
+      detalle: { producto: item.producto, cantidad: quitar, importe: redondear(quitar * Number(item.precio_unitario)) },
+    });
     await client.query('UPDATE restaurante_cuentas SET updated_at = NOW() WHERE id = $1', [cuentaId]);
     await client.query('COMMIT');
     return {
@@ -565,7 +581,7 @@ async function pendienteEditable(client, itemId, cuentaId) {
   return i || null;
 }
 
-export async function cambiarCantidadItem(itemId, cuentaId, negocioId, cantidad, usuarioId = null, { supervisor = null, sesion = { usuarioId } } = {}) {
+export async function cambiarCantidadItem(itemId, cuentaId, negocioId, cantidad, usuarioId = null, { supervisor = null, sesion = { usuarioId }, identificado = null } = {}) {
   const nid = validarNegocioId(negocioId);
   const n = parseInt(cantidad, 10);
   if (!Number.isFinite(n) || n < 1 || n > 99) {
@@ -573,9 +589,14 @@ export async function cambiarCantidadItem(itemId, cuentaId, negocioId, cantidad,
   }
   const rows = await enCuentaBloqueada(cuentaId, nid, async (client, cta) => {
     let autoriza = null;
+    let quien = null;
     const item = cta?.estado === 'abierta' ? await pendienteEditable(client, itemId, cuentaId) : null;
     if (item && n < item.cantidad) {
       await exigirConsumoQueCubraLoCobrado(client, cuentaId, itemId, (item.cantidad - n) * Number(item.precio_unitario));
+      quien = await exigirQuienCambia(client, {
+        negocioId: nid, cuentaId, accion: 'reducir_cantidad', identificado,
+        afecta: (p) => itemEnPrecuenta(client, itemId, p.id),
+      });
       autoriza = await exigirSupervisor(client, {
         negocioId: nid, cuentaId, accion: 'reducir_cantidad', supervisor, sesion, vinculo: itemId,
         detalle: { producto: item.producto, antes: item.cantidad, despues: n, importe: redondear((item.cantidad - n) * Number(item.precio_unitario)) },
@@ -601,10 +622,16 @@ export async function cambiarCantidadItem(itemId, cuentaId, negocioId, cantidad,
         WHERE p.antes > x.cantidad
        RETURNING id
      )
-     SELECT id, producto, cantidad FROM cambio`,
-      [itemId, cuentaId, nid, n, usuarioId, autoriza?.id || null]
+     SELECT id, producto, cantidad, (SELECT id FROM evento) AS evento_id FROM cambio`,
+      [itemId, cuentaId, nid, n, quien?.id || usuarioId, autoriza?.id || null]
     );
-    return r;
+    if (r[0]?.evento_id) {
+      await anotarCambioIdentificado(client, {
+        negocioId: nid, cuentaId, quien, sesionUsuarioId: usuarioId, accion: 'reducir_cantidad', ref: r[0].evento_id,
+        detalle: { producto: item.producto, antes: item.cantidad, despues: n },
+      });
+    }
+    return r.map(({ evento_id, ...fila }) => fila);
   });
   if (!rows.length) {
     if (await itemTieneCobro(itemId, cuentaId)) throw errorCodigo('Ese producto ya tiene un cobro: revierte el cobro antes de cambiarlo', 'ITEM_TIENE_COBRO');
@@ -613,13 +640,18 @@ export async function cambiarCantidadItem(itemId, cuentaId, negocioId, cantidad,
   return rows[0];
 }
 
-export async function quitarItemPendiente(itemId, cuentaId, negocioId, usuarioId = null, { supervisor = null, sesion = { usuarioId } } = {}) {
+export async function quitarItemPendiente(itemId, cuentaId, negocioId, usuarioId = null, { supervisor = null, sesion = { usuarioId }, identificado = null } = {}) {
   const nid = validarNegocioId(negocioId);
   const rows = await enCuentaBloqueada(cuentaId, nid, async (client, cta) => {
     let autoriza = null;
+    let quien = null;
     const item = cta?.estado === 'abierta' ? await pendienteEditable(client, itemId, cuentaId) : null;
     if (item) {
       await exigirConsumoQueCubraLoCobrado(client, cuentaId, itemId, item.cantidad * Number(item.precio_unitario));
+      quien = await exigirQuienCambia(client, {
+        negocioId: nid, cuentaId, accion: 'quitar_platillo', identificado,
+        afecta: (p) => itemEnPrecuenta(client, itemId, p.id),
+      });
       autoriza = await exigirSupervisor(client, {
         negocioId: nid, cuentaId, accion: 'quitar_platillo', supervisor, sesion, vinculo: itemId,
         detalle: { producto: item.producto, cantidad: item.cantidad, importe: redondear(item.cantidad * Number(item.precio_unitario)) },
@@ -639,10 +671,16 @@ export async function quitarItemPendiente(itemId, cuentaId, negocioId, usuarioId
        SELECT $3, $2, id, 'quitado_antes_de_enviar', producto, modificadores, cantidad, precio_unitario, $4, $5::uuid FROM borrado
        RETURNING id
      )
-     SELECT id, producto FROM borrado`,
-      [itemId, cuentaId, nid, usuarioId, autoriza?.id || null]
+     SELECT id, producto, (SELECT id FROM evento) AS evento_id FROM borrado`,
+      [itemId, cuentaId, nid, quien?.id || usuarioId, autoriza?.id || null]
     );
-    return r;
+    if (r[0]?.evento_id) {
+      await anotarCambioIdentificado(client, {
+        negocioId: nid, cuentaId, quien, sesionUsuarioId: usuarioId, accion: 'quitar_platillo', ref: r[0].evento_id,
+        detalle: { producto: item.producto, cantidad: item.cantidad },
+      });
+    }
+    return r.map(({ evento_id, ...fila }) => fila);
   });
   if (!rows.length) {
     if (await itemTieneCobro(itemId, cuentaId)) throw errorCodigo('Ese producto ya tiene un cobro: revierte el cobro antes de quitarlo', 'ITEM_TIENE_COBRO');
@@ -791,7 +829,18 @@ export function dividirEnPartesIguales(saldo, partes) {
 // 10 % -- y queda a su nombre. Así la caja trabaja con una sesión de staff y
 // el administrador autoriza solo con su clave. Con el candado encendido y
 // una precuenta impresa, cualquier descuento pide esa clave.
-export async function aplicarDescuentoCuenta(cuentaId, negocioId, { tipo, valor, motivo }, { usuarioId, rol, supervisor = null }) {
+// Bitácora (175): cada descuento deja su fila 'descuento_aplicado' con el que
+// había antes (cambiarlo ya no borra el anterior sin rastro), y con la
+// bandera 'restaurante_identificar_cambios' y una precuenta impresa, quien lo
+// aplica da su nombre y PIN (`identificado`).
+function descuentoDeFila(c) {
+  return Number(c?.descuento_monto) > 0 ? {
+    tipo: c.descuento_tipo, valor: Number(c.descuento_valor), monto: Number(c.descuento_monto),
+    motivo: c.descuento_motivo || null, por: c.descuento_por || null,
+  } : null;
+}
+
+export async function aplicarDescuentoCuenta(cuentaId, negocioId, { tipo, valor, motivo }, { usuarioId, rol, supervisor = null, identificado = null }) {
   const nid = validarNegocioId(negocioId);
   const t = String(tipo || '').trim();
   if (!['porcentaje', 'importe'].includes(t)) throw errorCodigo('El descuento es por porcentaje o por importe', 'DESCUENTO_INVALIDO');
@@ -804,9 +853,11 @@ export async function aplicarDescuentoCuenta(cuentaId, negocioId, { tipo, valor,
   try {
     await client.query('BEGIN');
     const { rows } = await client.query(
-      `SELECT c.id, c.estado FROM restaurante_cuentas c WHERE c.id = $1 AND c.negocio_id = $2 FOR UPDATE`, [cuentaId, nid]);
+      `SELECT c.id, c.estado, c.descuento_tipo, c.descuento_valor, c.descuento_monto, c.descuento_motivo, c.descuento_por
+         FROM restaurante_cuentas c WHERE c.id = $1 AND c.negocio_id = $2 FOR UPDATE`, [cuentaId, nid]);
     if (!rows.length) throw errorCodigo('Cuenta no encontrada', 'CUENTA_NO_ENCONTRADA');
     if (rows[0].estado !== 'abierta') throw errorCodigo('La cuenta no está abierta', 'CUENTA_NO_ABIERTA');
+    const antes = descuentoDeFila(rows[0]);
     const { rows: [tot] } = await client.query(`SELECT ${SQL_TOTALES} FROM restaurante_cuentas c WHERE c.id = $1`, [cuentaId]);
     const subtotal = Number(tot.subtotal), pagado = Number(tot.pagado);
     // Descuento CONGELADO (083): con cualquier pago vigente ya no se agrega,
@@ -820,6 +871,7 @@ export async function aplicarDescuentoCuenta(cuentaId, negocioId, { tipo, valor,
     if (monto <= 0) throw errorCodigo('El descuento debe ser mayor a cero', 'DESCUENTO_INVALIDO');
     const sesion = { usuarioId, rol };
     const detalle = { tipo: t, valor: v, monto, subtotal };
+    const quien = await exigirQuienCambia(client, { negocioId: nid, cuentaId, accion: 'descuento', identificado });
     // Una autorización a distancia del descuento vale para ESTE consumo y
     // este motivo: si la cuenta o el motivo cambian, hay que pedirla otra vez.
     const vinculo = `${await firmaDeLaCuenta(client, cuentaId)}|${String(motivo ?? '').trim()}`;
@@ -849,15 +901,25 @@ export async function aplicarDescuentoCuenta(cuentaId, negocioId, { tipo, valor,
         `Ya hay pagos por $${pagado.toFixed(2)}: con este descuento el total quedaría en $${total.toFixed(2)}, por debajo de lo cobrado`,
         'DESCUENTO_INCOMPATIBLE');
     }
+    // `descuento_por` sigue siendo quien lo autorizó; sin supervisor, quien
+    // dio su PIN, y si nadie, la sesión (como siempre).
+    const por = autoriza?.id || quien?.id || usuarioId;
     await client.query(
       `UPDATE restaurante_cuentas
           SET descuento_tipo = $2, descuento_valor = $3, descuento_monto = $4, descuento_motivo = $5,
               descuento_por = $6, descuento_at = NOW(), updated_at = NOW()
         WHERE id = $1`,
-      [cuentaId, t, v, monto, autorizacion.motivo, autoriza?.id || usuarioId]);
+      [cuentaId, t, v, monto, autorizacion.motivo, por]);
+    const precuenta = await ultimaPrecuenta(client, cuentaId);
+    await registrarBitacora(client, {
+      negocioId: nid, cuentaId, tipo: 'descuento_aplicado',
+      detalle: { tipo: t, valor: v, monto, subtotal, motivo: autorizacion.motivo,
+        ...(antes ? { antes } : {}), ...(precuenta ? { precuenta: precuenta.folio } : {}), identificado: Boolean(quien) },
+      solicitadoPor: quien?.id || usuarioId, autorizadoPor: autoriza?.id || null, sesionUsuarioId: usuarioId,
+    });
     await client.query('COMMIT');
     return {
-      descuento: { tipo: t, valor: v, monto, motivo: autorizacion.motivo, por: autoriza?.id || usuarioId,
+      descuento: { tipo: t, valor: v, monto, motivo: autorizacion.motivo, por,
         ...(autoriza?.nombre ? { autorizoNombre: autoriza.nombre } : {}) },
       subtotal, total, pagado, saldo: redondear(total - pagado),
     };
@@ -871,24 +933,43 @@ export async function aplicarDescuentoCuenta(cuentaId, negocioId, { tipo, valor,
 
 // Quitar el descuento deja la cuenta como estaba: el total vuelve al
 // consumo completo. Solo sobre cuentas abiertas; con pagos registrados el
-// saldo simplemente sube, nunca queda negativo.
-export async function quitarDescuentoCuenta(cuentaId, negocioId) {
+// saldo simplemente sube, nunca queda negativo. Si había descuento, deja en
+// la bitácora cuál era y quién lo quitó (175). Quitarlo SUBE la cuenta: no
+// pide a nadie que se identifique.
+export async function quitarDescuentoCuenta(cuentaId, negocioId, { usuarioId = null } = {}) {
   const nid = validarNegocioId(negocioId);
-  const { rows } = await pool.query(
-    `UPDATE restaurante_cuentas
-        SET descuento_tipo = NULL, descuento_valor = NULL, descuento_monto = 0, descuento_motivo = NULL,
-            descuento_por = NULL, descuento_at = NULL, updated_at = NOW()
-      WHERE id = $1 AND negocio_id = $2 AND estado = 'abierta'
-        AND NOT EXISTS (SELECT 1 FROM restaurante_cuenta_pagos p WHERE p.cuenta_id = restaurante_cuentas.id AND p.revertido_at IS NULL)
-      RETURNING id`, [cuentaId, nid]);
-  if (!rows.length) {
-    const { rows: chk } = await pool.query(
-      `SELECT 1 FROM restaurante_cuentas c WHERE c.id = $1 AND c.negocio_id = $2 AND c.estado = 'abierta'
-          AND EXISTS (SELECT 1 FROM restaurante_cuenta_pagos p WHERE p.cuenta_id = c.id AND p.revertido_at IS NULL)`, [cuentaId, nid]);
-    if (chk.length) throw errorCodigo('La cuenta ya tiene pagos: el descuento está congelado. Revierte los cobros para cambiarlo.', 'DESCUENTO_CONGELADO');
-    throw errorCodigo('Cuenta no encontrada o no abierta', 'CUENTA_NO_ABIERTA');
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [cta] } = await client.query(
+      `SELECT c.id, c.estado, c.descuento_tipo, c.descuento_valor, c.descuento_monto, c.descuento_motivo, c.descuento_por
+         FROM restaurante_cuentas c WHERE c.id = $1 AND c.negocio_id = $2 FOR UPDATE`, [cuentaId, nid]);
+    if (!cta || cta.estado !== 'abierta') throw errorCodigo('Cuenta no encontrada o no abierta', 'CUENTA_NO_ABIERTA');
+    const { rows: pagos } = await client.query(
+      `SELECT 1 FROM restaurante_cuenta_pagos p WHERE p.cuenta_id = $1 AND p.revertido_at IS NULL LIMIT 1`, [cuentaId]);
+    if (pagos.length) throw errorCodigo('La cuenta ya tiene pagos: el descuento está congelado. Revierte los cobros para cambiarlo.', 'DESCUENTO_CONGELADO');
+    const antes = descuentoDeFila(cta);
+    await client.query(
+      `UPDATE restaurante_cuentas
+          SET descuento_tipo = NULL, descuento_valor = NULL, descuento_monto = 0, descuento_motivo = NULL,
+              descuento_por = NULL, descuento_at = NULL, updated_at = NOW()
+        WHERE id = $1`, [cuentaId]);
+    if (antes) {
+      const precuenta = await ultimaPrecuenta(client, cuentaId);
+      await registrarBitacora(client, {
+        negocioId: nid, cuentaId, tipo: 'descuento_quitado',
+        detalle: { antes, ...(precuenta ? { precuenta: precuenta.folio } : {}) },
+        solicitadoPor: usuarioId, sesionUsuarioId: usuarioId,
+      });
+    }
+    await client.query('COMMIT');
+    return { ok: true };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
   }
-  return { ok: true };
 }
 
 // ─── Ticket de cuenta pagada ────────────────────────────────────────────────
@@ -1379,7 +1460,9 @@ export async function cobrarParteIgual(cuentaId, negocioId, { partes, pagos, cob
 // porciones vuelven a estar disponibles para cobrarse; si ya no queda ninguna
 // parte igual vigente, la división del remanente se libera. Una cuenta con
 // venta contabilizada exige antes el reverso de la venta.
-export async function revertirCobro(cuentaId, negocioId, cobroId, { usuarioId, motivo } = {}) {
+// Con la bandera de la 175 y una precuenta impresa, quien revierte da su
+// nombre y PIN (`identificado`) y el reverso queda a su nombre.
+export async function revertirCobro(cuentaId, negocioId, cobroId, { usuarioId, motivo, identificado = null } = {}) {
   const nid = validarNegocioId(negocioId);
   if (!UUID_RE.test(String(cobroId || ''))) throw errorCodigo('cobroId inválido', 'COBRO_INVALIDO');
   const texto = String(motivo || '').trim();
@@ -1394,15 +1477,24 @@ export async function revertirCobro(cuentaId, negocioId, cobroId, { usuarioId, m
       if (rows[0].venta_folio) throw errorCodigo('La cuenta tiene una venta contabilizada: revierte la venta antes que el cobro', 'VENTA_CONTABILIZADA');
       throw errorCodigo('La cuenta no está abierta', 'CUENTA_NO_ABIERTA');
     }
+    const { rows: existe } = await client.query(
+      `SELECT 1 FROM restaurante_cuenta_pagos WHERE cuenta_id = $1 AND cobro_id = $2 AND revertido_at IS NULL LIMIT 1`, [cuentaId, cobroId]);
+    if (!existe.length) throw errorCodigo('Cobro no encontrado o ya revertido', 'COBRO_NO_ENCONTRADO');
+    const quien = await exigirQuienCambia(client, { negocioId: nid, cuentaId, accion: 'revertir_cobro', identificado });
+    const revierte = quien?.id || usuarioId;
     const { rows: pagos } = await client.query(
       `UPDATE restaurante_cuenta_pagos SET revertido_at = NOW(), revertido_por = $3, motivo_reverso = $4
         WHERE cuenta_id = $1 AND cobro_id = $2 AND revertido_at IS NULL RETURNING id, monto, tipo_cobro`,
-      [cuentaId, cobroId, usuarioId, texto]);
+      [cuentaId, cobroId, revierte, texto]);
     if (!pagos.length) throw errorCodigo('Cobro no encontrado o ya revertido', 'COBRO_NO_ENCONTRADO');
     const { rows: porciones } = await client.query(
       `UPDATE restaurante_cuenta_porciones SET revertido_at = NOW(), revertido_por = $3, motivo_reverso = $4
         WHERE cuenta_id = $1 AND cobro_id = $2 AND revertido_at IS NULL RETURNING id, item_id`,
-      [cuentaId, cobroId, usuarioId, texto]);
+      [cuentaId, cobroId, revierte, texto]);
+    await anotarCambioIdentificado(client, {
+      negocioId: nid, cuentaId, quien, sesionUsuarioId: usuarioId, accion: 'revertir_cobro', ref: String(cobroId).toLowerCase(),
+      detalle: { monto: redondear(pagos.reduce((s, p) => s + Number(p.monto), 0)), motivo: texto },
+    });
     const { rows: [quedan] } = await client.query(
       `SELECT count(*)::int AS n FROM restaurante_cuenta_pagos WHERE cuenta_id = $1 AND tipo_cobro = 'parte' AND revertido_at IS NULL`, [cuentaId]);
     if (quedan.n === 0) await client.query(`UPDATE restaurante_cuentas SET division_remanente = NULL WHERE id = $1`, [cuentaId]);
@@ -1621,7 +1713,9 @@ export const MOTIVOS_LIBERAR = Object.freeze([
   { codigo: 'otro', texto: 'Otro' },
 ]);
 
-export async function liberarCuenta(cuentaId, negocioId, usuarioId, { motivo_codigo: codigo, motivo } = {}) {
+// Liberar una mesa que ya tuvo precuenta impresa (se le quitó todo después),
+// con la bandera de la 175, pide quién lo hace (`identificado`).
+export async function liberarCuenta(cuentaId, negocioId, usuarioId, { motivo_codigo: codigo, motivo, identificado = null } = {}) {
   const nid = validarNegocioId(negocioId);
   const detalle = String(motivo ?? '').trim().slice(0, 200);
   if (!codigo) throw errorCodigo('Elige el motivo', 'MOTIVO_REQUERIDO');
@@ -1643,12 +1737,16 @@ export async function liberarCuenta(cuentaId, negocioId, usuarioId, { motivo_cod
       [cuentaId]);
     if (c.vivos) throw errorCodigo('La mesa tiene platillos: cóbralos o quítalos antes de liberarla', 'CUENTA_CON_CONSUMO');
     if (c.pagos) throw errorCodigo('La mesa tiene cobros registrados: reviértelos antes de liberarla', 'CUENTA_CON_PAGOS');
+    const quien = await exigirQuienCambia(client, { negocioId: nid, cuentaId, accion: 'liberar', identificado });
     await client.query(
       `UPDATE restaurante_cuentas
           SET estado = 'cancelada', cerrada_por = $2, cerrada_at = NOW(),
               liberada_motivo_codigo = $3, liberada_motivo = $4, updated_at = NOW()
         WHERE id = $1`,
-      [cuentaId, usuarioId || null, def.codigo, texto]);
+      [cuentaId, quien?.id || usuarioId || null, def.codigo, texto]);
+    await anotarCambioIdentificado(client, {
+      negocioId: nid, cuentaId, quien, sesionUsuarioId: usuarioId || null, accion: 'liberar', ref: cuentaId, detalle: { motivo: texto },
+    });
     await client.query('COMMIT');
     return { ok: true, cuentaId: cta.id, mesa: cta.mesa_numero, motivo: texto };
   } catch (e) {
@@ -1691,6 +1789,8 @@ export async function revertirVentaCuenta(cuentaId, negocioId, usuarioId, motivo
     // La reapertura respeta el índice único de mesa abierta: si la mesa ya
     // fue tomada por otra cuenta, el reverso falla completo (rollback) con
     // MESA_OCUPADA -- mover la otra cuenta primero.
+    const { rows: [venta] } = await client.query(
+      `SELECT (datos->>'total')::numeric AS total FROM pedidos_activos WHERE folio = $1 AND negocio_id = $2`, [cta.venta_folio, nid]);
     await client.query(
       `UPDATE restaurante_cuentas
        SET estado = 'abierta', cerrada_por = NULL, cerrada_at = NULL,
@@ -1698,6 +1798,13 @@ export async function revertirVentaCuenta(cuentaId, negocioId, usuarioId, motivo
        WHERE id = $1`,
       [cuentaId]
     );
+    // Bitácora (175): quién la revirtió, con qué motivo y por cuánto era.
+    await registrarBitacora(client, {
+      negocioId: nid, cuentaId, tipo: 'venta_revertida',
+      detalle: { venta_folio: cta.venta_folio, motivo: String(motivo).trim().slice(0, 300),
+        ...(venta?.total != null ? { total: Number(venta.total) } : {}) },
+      solicitadoPor: usuarioId || null, sesionUsuarioId: usuarioId || null,
+    });
     await client.query('COMMIT');
     return { ok: true, ventaRevertida: cta.venta_folio, ventaCancelada: rowCount === 1 };
   } catch (e) {
@@ -1750,7 +1857,8 @@ export async function moverMesa(cuentaId, negocioId, nuevaMesa, { usuarioId = nu
 // Reapertura (solo admin en la ruta): vuelve a 'abierta' -- el índice único
 // parcial vuelve a aplicar, así que si la mesa ya fue ocupada por otra
 // cuenta nueva, la reapertura pierde con MESA_OCUPADA.
-export async function reabrirCuenta(cuentaId, negocioId) {
+// La reapertura deja en la bitácora quién la hizo (175).
+export async function reabrirCuenta(cuentaId, negocioId, { usuarioId = null } = {}) {
   const nid = validarNegocioId(negocioId);
   try {
     // Una cuenta con venta CONTABILIZADA nunca se reabre en silencio: la
@@ -1758,10 +1866,18 @@ export async function reabrirCuenta(cuentaId, negocioId) {
     // ingreso al volver a cerrar. El camino correcto es el reverso
     // explícito de admin (revertirVentaCuenta).
     const { rows } = await pool.query(
-      `UPDATE restaurante_cuentas SET estado = 'abierta', cerrada_por = NULL, cerrada_at = NULL, updated_at = NOW()
-       WHERE id = $1 AND negocio_id = $2 AND estado = 'cerrada' AND venta_folio IS NULL
-       RETURNING id, mesa_numero`,
-      [cuentaId, nid]
+      `WITH reabierta AS (
+         UPDATE restaurante_cuentas SET estado = 'abierta', cerrada_por = NULL, cerrada_at = NULL, updated_at = NOW()
+          WHERE id = $1 AND negocio_id = $2 AND estado = 'cerrada' AND venta_folio IS NULL
+          RETURNING id, negocio_id, mesa_numero
+       ), bitacora AS (
+         INSERT INTO restaurante_cuenta_bitacora (negocio_id, cuenta_id, tipo, detalle, solicitado_por, sesion_usuario_id)
+         SELECT negocio_id, id, 'cuenta_reabierta', '{}'::jsonb,
+                (SELECT u.id FROM usuarios u WHERE u.id = $3::uuid), (SELECT u.id FROM usuarios u WHERE u.id = $3::uuid)
+           FROM reabierta
+       )
+       SELECT id, mesa_numero FROM reabierta`,
+      [cuentaId, nid, usuarioId]
     );
     if (!rows.length) {
       const { rows: chk } = await pool.query(

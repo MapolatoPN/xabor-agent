@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Bitácora de cuentas · Mesas</title>
+<link rel="icon" href="/favicon.ico">
+<!--
+  Bitácora de cuentas de Mesas (migración 175), en vivo.
+
+  Qué le pasó a cada cuenta DESPUÉS de imprimir su precuenta: platillos
+  quitados o rebajados, descuentos, cobros revertidos, mesas liberadas sin
+  cobrar, cuentas que se cerraron por menos de lo que decía la precuenta o que
+  siguen abiertas. Y quién lo hizo: con «quién hace el cambio» encendido en la
+  sucursal, la persona que dio su nombre y su PIN; si no, la sesión abierta.
+
+  Página propia, fuera de /app (como /autorizaciones): no abre el WebSocket de
+  comandas ni imprime nada. Se vuelve a pedir sola cada 15 s mientras se mira
+  el día de hoy. Sin sesión de administrador no muestra nada: la ruta
+  /api/restaurante/bitacora-precuenta lo exige.
+-->
+<style>
+  :root {
+    --bg:#0f172a; --sup:#1e293b; --card:#1f2937; --line:#374151; --texto:#f9fafb; --sub:#94a3b8;
+    --accent:#f97316; --rojo:#ef4444;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,sans-serif; -webkit-tap-highlight-color:transparent; }
+  html, body { overflow-x:hidden; }
+  body { background:var(--bg); color:var(--texto); min-height:100dvh; }
+  header.xb { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--sup);
+              border-bottom:1px solid var(--line); position:sticky; top:0; z-index:20; }
+  header.xb .marca { font-weight:900; letter-spacing:2px; font-size:15px; }
+  header.xb .marca span { font-weight:700; letter-spacing:0; color:var(--accent); margin-left:6px; }
+  main { max-width:760px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin-bottom:4px; }
+  .nota { font-size:13px; color:var(--sub); line-height:1.4; }
+  .barra { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin:14px 0; }
+  .barra input[type=date] { font-size:15px; padding:8px 10px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--texto); }
+  .barra button { min-height:40px; padding:0 14px; border-radius:10px; border:1px solid var(--line); background:transparent; color:var(--texto); font-weight:700; cursor:pointer; }
+  .barra .act { font-size:12px; color:var(--sub); margin-left:auto; }
+  .vacio { padding:26px 12px; text-align:center; color:var(--sub); font-size:14px; border:1px dashed var(--line); border-radius:12px; margin-top:12px; }
+  /* El dibujo (bitacora-cuentas.js) toma sus colores de estas variables. */
+  #bitacora.bc { --bc-texto:#f9fafb; --bc-sub:#94a3b8; --bc-linea:#374151; --bc-card:#1f2937; --bc-fondo:#111827;
+                 --bc-rojo:#f87171; --bc-rojo-fondo:#3b1212; --bc-ambar:#fbbf24; --bc-ambar-fondo:#3a2a07;
+                 --bc-verde:#34d399; --bc-azul:#93c5fd; }
+  #bitacora .bc-titulo { display:none; }
+</style>
+</head>
+<body>
+<header class="xb"><div class="marca">XABOR<span>Bitácora de cuentas</span></div></header>
+<main>
+  <h1>Cambios después de la precuenta</h1>
+  <p class="nota">Cada cuenta de mesa que cambió después de imprimir su precuenta: qué se quitó, rebajó o descontó, cuánto y quién lo hizo. También las que se cerraron por menos o siguen abiertas.</p>
+  <div class="barra">
+    <input type="date" id="fecha" aria-label="Día">
+    <button type="button" id="btn-hoy">Hoy</button>
+    <span class="act" id="actualizado"></span>
+  </div>
+  <div id="estado" class="vacio">Cargando…</div>
+  <div id="bitacora"></div>
+</main>
+<script src="/bitacora-cuentas.js?v=70253a1f"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+let FECHA = /^\d{4}-\d{2}-\d{2}$/.test(params.get('fecha') || '') ? params.get('fecha') : '';
+let HOY = '';
+let VER_TODAS = false;
+let cargando = false;
+
+function mostrarEstado(texto) {
+  $('estado').textContent = texto;
+  $('estado').style.display = '';
+  $('bitacora').innerHTML = '';
+}
+
+async function cargar() {
+  if (cargando) return;
+  cargando = true;
+  let r;
+  try {
+    const resp = await fetch('/api/restaurante/bitacora-precuenta' + (FECHA ? '?fecha=' + encodeURIComponent(FECHA) : ''), { credentials: 'same-origin' });
+    r = { ok: resp.ok, status: resp.status, datos: await resp.json().catch(() => ({})) };
+  } catch {
+    r = { ok: false, status: 0, datos: { error: 'Sin conexión. Se reintenta sola.' } };
+  } finally { cargando = false; }
+  if (r.status === 401) { location.href = '/login?redirect=' + encodeURIComponent(location.pathname + location.search); return; }
+  if (r.status === 403) return mostrarEstado(r.datos?.error || 'Solo un administrador del negocio puede ver la bitácora.');
+  if (!r.ok) {
+    if (!$('bitacora').innerHTML) mostrarEstado(r.datos?.error || 'No se pudo cargar. Se reintenta sola.');
+    $('actualizado').textContent = 'Sin actualizar: ' + (r.datos?.error || 'error');
+    return;
+  }
+  const d = r.datos;
+  // FECHA vacía = «hoy»: pasada la medianoche sigue en el día nuevo sola.
+  HOY = d.hoy;
+  $('fecha').value = d.fecha;
+  $('fecha').max = d.hoy;
+  $('estado').style.display = 'none';
+  window.BitacoraCuentas.pintar($('bitacora'), d, { tz: d.timezone, verTodas: VER_TODAS });
+  const h = window.BitacoraCuentas.hora(d.generado, d.timezone);
+  $('actualizado').textContent = d.fecha === d.hoy ? `En vivo · actualizado ${h}` : `Día cerrado · consultado ${h}`;
+}
+
+$('fecha').addEventListener('change', () => {
+  FECHA = $('fecha').value || '';
+  history.replaceState(null, '', FECHA ? '?fecha=' + FECHA : location.pathname);
+  $('bitacora').innerHTML = '';
+  mostrarEstado('Cargando…');
+  cargar();
+});
+$('btn-hoy').addEventListener('click', () => {
+  FECHA = '';
+  history.replaceState(null, '', location.pathname);
+  cargar();
+});
+$('bitacora').addEventListener('click', (ev) => {
+  const b = ev.target.closest('[data-bc-ver-todas]');
+  if (!b) return;
+  VER_TODAS = b.getAttribute('data-bc-ver-todas') === '1';
+  cargar();
+});
+
+// Hoy se vuelve a pedir cada 15 s (y al volver a la pestaña); un día pasado
+// ya no cambia, no se repite.
+setInterval(() => { if (!document.hidden && (!FECHA || FECHA === HOY)) cargar(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && (!FECHA || FECHA === HOY)) cargar(); });
+cargar();
+</script>
+</body>
+</html>
