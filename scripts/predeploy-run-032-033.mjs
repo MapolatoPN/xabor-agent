@@ -373,6 +373,7 @@ const SCRIPTS = [
   // tabla nueva y vacía que anota qué botón se usó. Va antes del binario: al
   // pulsar un botón, el panel escribe aquí.
   '166-asistente-acciones',
+  '167-personal-semanas',
 ];
 
 for (const nombre of CHECKS) {

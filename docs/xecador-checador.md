@@ -17,12 +17,12 @@ del 1 de enero de 2027; B4 y B5 después. Piloto en Acuña.
 | Secuencia | La red de cada tablet es solo un dato; en descanso solo se puede terminar el descanso; «Para revisar» trae los turnos que no cuadran, con «Revisada» | 133 |
 | Botones por turno | «Salida» primero y más grande pasada la mayor parte del turno; un descanso abierto más de 4 h termina el turno; el resumen CSV dice las alertas | (sin migración) |
 | B4 | Horas y faltas: cada día contra la jornada que regía, fuera de jornada solo con extra autorizada, retardos sin tolerancia, faltas justificables, dobles y triples, máximo semanal por fecha | 138 |
-| B5 | Aceptación semanal del empleado | (después) |
+| B5 | Aceptación o desacuerdo del empleado en la tablet, con versión y comentario | 167 |
 
 ## Orden de despliegue
 
 Las migraciones van en el runner del Pre-Deploy (`scripts/predeploy-run-032-033.mjs`)
-en orden: 127 → 128 → 129 → 130 → 131 → 132 → 133 → 138. Cada predeploy necesita a la
+en orden: 127 → 128 → 129 → 130 → 131 → 132 → 133 → 138 → 167. Cada predeploy necesita a la
 anterior y falla cerrado si no está (la 138 pide las tablas de jornadas y
 checadas). Para revertir: primero el código y después
 las migraciones en orden inverso (133 → 132 → 131 → 130 → 129 → 128); cada reversa se
@@ -154,7 +154,7 @@ Checador → «Exportar registro». Solo lee: no escribe nada en la base.
   correcciones con motivo, autor y fecha. Se ven las dos: lo original y lo que
   cuenta. Lo anulado sigue saliendo, marcado. También lo que quedó para
   revisar, su revisión y lo fuera de orden.
-- **Periodo.** Días completos en la hora de los negocios (America/Matamoros),
+- **Periodo.** Días completos en la zona horaria configurada del negocio,
   «hasta» incluido; el cambio de horario lo resuelve la zona. Una checada que
   una corrección movió fuera del periodo sale por su hora original.
 - **CSV.** De un empleado o de todos los que tienen algo en el periodo (con
@@ -179,14 +179,14 @@ Checador → «Exportar registro». Solo lee: no escribe nada en la base.
   descansos, con tiempo real (el cambio de horario no suma ni resta una hora);
   si falta la entrada, la salida o el inicio de un descanso, va vacío y la
   observación lo dice. Sin versión ni lo original: eso es el registro.
-- **Aceptación.** Cada semana dice «No solicitada» hasta que exista B5; nunca
-  «Aceptada» sin que el empleado acepte.
+- **Aceptación.** El registro completo y el PDF reflejan la respuesta de cada
+  semana: sin respuesta, aceptada, pide una corrección o requiere nueva aceptación.
 - **Sin cálculos de jornada.** El resumen suma el tiempo de cada turno, pero no
   calcula extras, retardos ni faltas contra la jornada asignada: eso está en
   «Horas de la semana» (B4, abajo).
 - **Formato.** Todo lo que decide cómo se ve el archivo vive en
   `src/services/exportacionFormato.js` (textos, columnas del CSV y diseño del
-  PDF), con su `VERSION` (hoy `xecador-registro-1`) en cada fila y en cada
+  PDF), con su `VERSION` (hoy `xecador-registro-2`) en cada fila y en cada
   hoja. Cuando la STPS publique las disposiciones generales se cambia ese
   archivo y se sube la versión; `exportacionService.js` solo junta los datos.
 - **Rutas.** `GET /api/personal/checador/exportar.csv` y `exportar.pdf`, con
@@ -249,19 +249,49 @@ leer: no se guarda ningún total. `horasService.js` junta los datos.
   tipo: 'extra'|'falta', minutos | justificada, motivo, base }`. Las mismas
   puertas que el resto del módulo; solo el administrador del negocio.
 
-## Requisitos acordados para B5 (aceptación semanal)
+## Operación para Xabor Pro (candidato, migración 167)
 
-Anotados el 7-nov-2026 por decisión del dueño:
+Esta versión está preparada en una rama de revisión; no se publica por hacer la auditoría.
 
-- El resumen semanal del empleado muestra **cada corrección** de esa semana:
-  hora original, hora corregida, motivo y quién la hizo.
-- Si se corrige una checada de una semana **ya aceptada**, la aceptación de esa
-  semana pasa a **«requiere nueva aceptación»** y se le vuelve a pedir al
-  empleado.
-- Si el empleado no responde, el estado queda **«sin respuesta»**, nunca
-  «aceptado».
-- Además del enlace, la semana se puede revisar y aceptar en la tablet del
-  checador con su PIN.
-- Se guarda quién aceptó (o señaló como incorrecto, con comentario), cuándo y
-  desde dónde. El canal de envío va desacoplado: primero el enlace, WhatsApp
-  después.
+### Operación diaria
+
+1. **Empleados**: dar de alta, asignar jornada y generar PIN. La tarjeta muestra lo que falta.
+2. **Checador → Revisar pendientes**: corregir lo que falta desde Ver día, o confirmar con Revisada y una nota.
+3. **Ver semana**: tarjetas de horas computables, horas por revisar y faltas sin justificar. Se puede buscar a una persona o filtrar solo incidencias.
+4. **Justificar** distingue permiso, vacaciones, incapacidad y otro motivo; conserva autor, fecha y texto.
+5. **Descargar reportes**: Horas de la semana para horas y faltas; Resumen por turno para tiempo efectivo sin descansos; Registro completo o PDF para originales, correcciones y aceptación.
+
+La pantalla comparte la paleta clara, bordes, botones y acento naranja del panel. La tablet mantiene botones grandes. Configurar una tablet tiene su acceso directo y no se mezcla con la captura diaria.
+
+### Integridad de horas e históricos
+
+- La bitácora reconstruye los intervalos de relación laboral. Reactivar no convierte el tiempo de baja en faltas; las horas programadas solo incluyen días en que era empleado.
+- Las checadas aún no revisadas con PIN no válido, sin referencia, otra sucursal u otras marcas se conservan. Sus horas se separan como **pendientes**, con aviso, y no suman como computables ni como retardos hasta resolverlas. Un registro incompleto sigue requiriendo corrección.
+- Toda la petición, incluida la conversión de correcciones y las exportaciones, usa la zona del negocio. El contexto se aísla entre peticiones concurrentes con AsyncLocalStorage; la tablet recuerda solo el identificador de zona para funcionar sin conexión.
+- El formato de registro pasa a **xecador-registro-2**. El resumen se etiqueta Tiempo efectivo (sin descansos); las horas semanales dicen Horas computables (descanso pagado).
+
+### Aceptación semanal en la tablet
+
+Después de escribir su PIN, el empleado puede elegir **Revisar mi semana anterior** y navegar por semanas terminadas. Ve sus días, horas computables y cada corrección (original, resultado, motivo, autor y fecha). Puede aceptar o pedir corrección con un comentario obligatorio. Un turno incompleto, horas pendientes o una jornada faltante impiden aceptar hasta que el administrador lo resuelva.
+
+Cada respuesta se guarda en xecador_aceptaciones, ligada al negocio, empleado, tablet, semana y huella de los datos que vio. Es de solo inserción. Si después cambia la semana, el estado requiere nueva aceptación; el servidor rechaza una respuesta enviada sobre una versión anterior (409 SEMANA_CAMBIO). El administrador ve el desacuerdo y su comentario. Las exportaciones muestran el estado vigente y nunca inventan una aceptación.
+
+La revisión usa el pase corto obtenido al verificar el PIN. Volver al inicio elimina los datos personales de la pantalla. Una respuesta tardía no reabre la semana del empleado anterior. Esta entrega usa la tablet; los enlaces externos y el envío por WhatsApp siguen como ampliación posterior.
+
+### Reinicio sin conexión
+
+checador-sw.js guarda exclusivamente la pantalla estática bajo el ámbito /checador. No intercepta ni cachea API, fotos, PIN o sesiones. Tras una primera apertura con internet y la instalación del worker, la tablet puede recargarse sin red; su cola IndexedDB permanece y se sincroniza con las reglas anteriores, sin duplicados. Una tablet nueva todavía necesita conexión para vincularse por primera vez.
+
+### Publicación y reversa
+
+Publicar el commit revisado sobre la rama que esté configurada en Railway, comprobándola otra vez al publicar. El runner ejecuta predeploy-167-personal-semanas.mjs antes del nuevo binario. Es aditiva e idempotente: una tabla nueva de respuestas y una categoría opcional en los ajustes. No activa módulos ni cambia datos existentes.
+
+Para revertir, volver primero al binario anterior. La tabla y la columna nuevas pueden quedarse: el código anterior las ignora. La reversa SQL solo se permite si no hay respuestas ni categorías utilizadas; nunca borra evidencia del empleado.
+
+### Validación reproducible
+
+Base local exclusiva test_*, Node 22 y Chromium. La suite fase-personal-pro.mjs cubre los fallos de la auditoría, aislamiento de zonas, aceptación/desacuerdo, cambios de versión, recarga sin red, sincronización única, limpieza de datos personales y tamaños de 390 y 1280 px. Las siete suites anteriores del checador se ejecutan además sobre el candidato.
+
+El reconocimiento facial sigue en su rama separada. Esta entrega conserva el PIN y la foto opcional existentes. La clasificación de incidencias es por día; la gestión de saldos de vacaciones, solicitudes por periodos y nómina monetaria no forman parte de este candidato.
+
+Resultado del candidato: **223 pruebas aprobadas** (211 de las siete suites anteriores y 12 de Personal Pro), con Node 22.23.5, PostgreSQL local y Chromium. Predeploy 167 aplicado dos veces, reversa sin datos y reaplicación correctos; reversa con respuestas existentes rechazada sin pérdida. Capturas locales en informes/personal-pro/. Base de publicación verificada: 740545ee, rama feat/asistente-m3-encabezado; volver a comprobarla antes de publicar.

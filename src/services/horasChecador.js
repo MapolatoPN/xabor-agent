@@ -22,6 +22,7 @@
 //     electoral.
 //   · Un turno de más de 6 h sin ningún descanso se marca (art. 63: en jornada
 //     continua corresponde al menos media hora).
+import { empleadoEnFecha } from './periodosLaborales.js';
 import { local, celdaCsv } from './exportacionFormato.js';
 
 const MIN_MS = 6e4;
@@ -101,7 +102,7 @@ const iso = (ms) => (ms === null || ms === undefined ? null : new Date(ms).toISO
  *              en orden de creación: el último de cada día y tipo es el que manda
  * Todo lo que regresa en minutos.
  */
-export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [], fechaIngreso = null, bajaFecha = null, ahora }) {
+export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [], fechaIngreso = null, bajaFecha = null, periodos = null, ahora }) {
   const ahoraMs = new Date(ahora).getTime();
   const ultimo = new Map();
   for (const a of ajustes) ultimo.set(`${a.fecha}|${a.tipo}`, a);
@@ -115,11 +116,14 @@ export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [
     const j1 = jd ? msLocal(jd.salida <= jd.entrada ? sumarDias(fecha, 1) : fecha, jd.salida) : null;
 
     const suyos = turnos.filter((t) => fechaLocal(t.inicio) === fecha);
-    let dentro = 0, fuera = 0, incompletos = 0, enCurso = false;
+    let dentro = 0, fuera = 0, pendientes = 0, incompletos = 0, enCurso = false;
     const notas = new Set();
     for (const t of suyos) {
       if (t.entrada !== null && t.salida !== null) {
         const total = Math.max(0, t.salida - t.entrada);
+        if (t.eventos?.some(e => !e.revisada && e.revisar?.length)) {
+          pendientes += total; notas.add('pendiente_revision'); continue;
+        }
         const solapa = jd ? Math.max(0, Math.min(t.salida, j1) - Math.max(t.entrada, j0)) : 0;
         dentro += solapa;
         fuera += total - solapa;
@@ -137,14 +141,15 @@ export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [
     if (suyos.length && festivo) notas.add('festivo_trabajado');
 
     // Retardo: la entrada del primer turno del día contra la de la jornada.
-    const primera = suyos[0]?.entrada ?? null;
+    const confirmados = suyos.filter(t => !t.eventos?.some(e => !e.revisada && e.revisar?.length));
+    const primera = confirmados[0]?.entrada ?? null;
     const retardo = jd && primera !== null && primera - j0 >= MIN_MS ? Math.floor((primera - j0) / MIN_MS) : 0;
-    const ultimaSalida = suyos.at(-1)?.salida ?? null;
+    const ultimaSalida = confirmados.at(-1)?.salida ?? null;
     const salidaAntes = jd && ultimaSalida !== null && j1 - ultimaSalida >= MIN_MS ? Math.floor((j1 - ultimaSalida) / MIN_MS) : 0;
 
     // Falta: día con jornada, ya terminado, sin ningún turno, mientras era
     // empleado y que no sea de descanso obligatorio.
-    const empleado = (!fechaIngreso || fecha >= fechaIngreso) && (!bajaFecha || fecha < bajaFecha);
+    const empleado = periodos ? empleadoEnFecha(fecha, periodos) : (!fechaIngreso || fecha >= fechaIngreso) && (!bajaFecha || fecha < bajaFecha);
     let falta = false, sinLlegar = false;
     if (jd && !festivo && empleado && !suyos.length) {
       if (ahoraMs >= j1) falta = true;
@@ -165,7 +170,7 @@ export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [
         entrada: iso(t.entrada), salida: iso(t.salida),
         descansos: t.descansos.map((d) => ({ desde: iso(d.desde), hasta: iso(d.hasta) })),
       })),
-      programado: jd && !festivo ? minutos(j1 - j0) : 0,
+      empleado, pendientes: minutos(pendientes), programado: empleado && jd && !festivo ? minutos(j1 - j0) : 0,
       dentro: dentroMin, fuera: fueraMin, autorizado, trabajado: dentroMin + autorizado,
       retardo, salida_antes: salidaAntes, falta, justificada, sin_llegar: sinLlegar, en_curso: enCurso, incompletos,
       ajustes: { extra: ajusteExtra, falta: ajusteFalta },
@@ -178,13 +183,14 @@ export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [
   const maximo = maximoSemanalHoras(lunes);
   const totales = {
     programado: suma('programado'), dentro: suma('dentro'), fuera: suma('fuera'),
-    autorizado: extra, trabajado: suma('trabajado'),
+    autorizado: extra, trabajado: suma('trabajado'), pendientes: suma('pendientes'),
     extra_dobles: Math.min(extra, EXTRA_DOBLE_MAX_MIN), extra_triples: Math.max(0, extra - EXTRA_DOBLE_MAX_MIN),
     retardos: dias.filter((d) => d.retardo > 0).length, minutos_retardo: suma('retardo'),
     faltas: dias.filter((d) => d.falta && !d.justificada).length, justificadas: dias.filter((d) => d.justificada).length,
     incompletos: suma('incompletos'),
   };
   const avisos = [];
+  if (totales.pendientes) avisos.push('pendiente_revision');
   if (!dias.some((d) => !d.sin_jornada)) avisos.push('sin_jornada');
   if (dias.some((d) => d.autorizado > EXTRA_DIA_MAX_MIN)) avisos.push('extra_mas_de_3_h');
   if (dias.filter((d) => d.autorizado > 0).length > EXTRA_DIAS_MAX) avisos.push('extra_mas_de_3_dias');
@@ -195,11 +201,13 @@ export function horasDeLaSemana({ lunes, turnos = [], jornadas = [], ajustes = [
 // ── Textos y CSV ────────────────────────────────────────────────────────────
 export const TEXTOS_HORAS = {
   nota: {
+    pendiente_revision: 'Horas pendientes de revisar: todavía no se suman',
     incompleto: 'Turno incompleto: corrígelo para contar sus horas', sin_jornada: 'Sin jornada capturada',
     descanso_trabajado: 'Trabajó en su día de descanso', festivo_trabajado: 'Trabajó en día de descanso obligatorio',
     sin_descanso: 'Más de 6 h sin descanso',
   },
   aviso: {
+    pendiente_revision: 'Hay checadas para revisar. Sus horas no se suman hasta revisarlas o corregirlas.',
     sin_jornada: 'Sin jornada capturada: captúrala en Empleados para calcular sus horas',
     extra_mas_de_3_h: 'Un día pasa de 3 h de extra (LFT art. 66)',
     extra_mas_de_3_dias: 'Extra en más de 3 días de la semana (LFT art. 66)',
@@ -228,7 +236,7 @@ export function observacionesDelDia(d) {
 
 export const COLUMNAS_HORAS = [
   'Fecha', 'Día', 'Núm.', 'Empleado', 'Jornada', 'Entrada', 'Salida', 'Horas en jornada', 'Fuera de jornada',
-  'Extra autorizada', 'Horas trabajadas', 'Retardo (min)', 'Falta', 'Observaciones',
+  'Extra autorizada', 'Horas computables (descanso pagado)', 'Retardo (min)', 'Falta', 'Observaciones', 'Horas pendientes de revisión',
 ];
 
 /**
@@ -248,7 +256,7 @@ export function csvHoras(reporte) {
         d.turnos.map((t) => (t.entrada ? horaCorta(t.entrada) : '?')).join('; '),
         d.turnos.map((t) => (t.salida ? horaCorta(t.salida) : '?')).join('; '),
         d.turnos.length ? hm(d.dentro) : '', d.fuera ? hm(d.fuera) : '', d.autorizado ? hm(d.autorizado) : '',
-        d.turnos.length ? hm(d.trabajado) : '', d.retardo || '', falta, observacionesDelDia(d).join('; '),
+        d.turnos.length ? hm(d.trabajado) : '', d.retardo || '', falta, observacionesDelDia(d).join('; '), d.pendientes ? hm(d.pendientes) : '',
       ], [3, 12, 13]);
     }
     const t = e.totales;
@@ -258,7 +266,7 @@ export function csvHoras(reporte) {
       t.retardos ? `${t.retardos} (${t.minutos_retardo} min)` : '',
       t.faltas || t.justificadas ? `${t.faltas}${t.justificadas ? ` y ${t.justificadas} justificada(s)` : ''}` : '',
       [t.autorizado ? `Extra: ${hm(t.extra_dobles)} dobles, ${hm(t.extra_triples)} triples` : '',
-        ...e.avisos.map((a) => TEXTOS_HORAS.aviso[a] || a)].filter(Boolean).join('; '),
+        ...e.avisos.map((a) => TEXTOS_HORAS.aviso[a] || a)].filter(Boolean).join('; '), hm(t.pendientes || 0),
     ], [3]);
   }
   return lineas.join('\r\n') + '\r\n';

@@ -1,3 +1,4 @@
+import { zonaPersonal } from './contextoPersonal.js';
 // XECADOR · Formato de la exportación del registro de jornada (Parte B6).
 //
 // La STPS todavía no publica las disposiciones generales del registro
@@ -13,7 +14,7 @@
 // lo original y lo que cuenta) y el RESUMEN por turno, para leerlo (ver abajo).
 import { turnoVencido } from './turnoChecador.js';
 
-export const VERSION = 'xecador-registro-1';
+export const VERSION = 'xecador-registro-2';
 export const ZONA = 'America/Matamoros';
 
 // ── Textos ──────────────────────────────────────────────────────────────────
@@ -30,6 +31,7 @@ export const TEXTOS = {
   // La aceptación semanal del empleado llega después (Parte B5). Mientras no se
   // pida, cada semana dice «No solicitada»; nunca «Aceptada» sin que la acepte.
   aceptacion: {
+    en_desacuerdo: 'Pide una corrección', requiere_nueva_aceptacion: 'Requiere nueva aceptación',
     no_solicitada: 'No solicitada', sin_respuesta: 'Sin respuesta', aceptada: 'Aceptada',
     senalada: 'Señalada como incorrecta', requiere_nueva: 'Requiere nueva aceptación',
   },
@@ -50,15 +52,21 @@ export const TEXTOS = {
 const t = (grupo, clave) => (clave === null || clave === undefined ? '' : TEXTOS[grupo][clave] ?? String(clave));
 
 // ── Fechas en la hora de los negocios ───────────────────────────────────────
-const PARTES = new Intl.DateTimeFormat('en-CA', {
-  timeZone: ZONA, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+const formateadores = new Map();
+function partes() {
+ const zona = zonaPersonal();
+ if (formateadores.has(zona)) return formateadores.get(zona);
+ const fmt = new Intl.DateTimeFormat('en-CA', {
+  timeZone: zona, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
+ formateadores.set(zona, fmt); return fmt;
+}
 /** { fecha: 'AAAA-MM-DD', hora: 'HH:MM:SS' } en America/Matamoros, o null. */
 export function local(valor) {
   if (valor === null || valor === undefined) return null;
   const d = valor instanceof Date ? valor : new Date(valor);
   if (Number.isNaN(d.getTime())) return null;
-  const p = Object.fromEntries(PARTES.formatToParts(d).map((x) => [x.type, x.value]));
+  const p = Object.fromEntries(partes().formatToParts(d).map((x) => [x.type, x.value]));
   return { fecha: `${p.year}-${p.month}-${p.day}`, hora: `${p.hour}:${p.minute}:${p.second}` };
 }
 const fechaLocal = (v) => local(v)?.fecha ?? '';
@@ -127,8 +135,8 @@ export const COLUMNAS_CSV = [
   { titulo: 'Folio', valor: (f) => f.folio },
   { titulo: 'Corrige a', valor: (f) => f.corrige ?? '' },
   { titulo: 'Acción', valor: (f) => t('accion', f.accion) },
-  { titulo: `Fecha (${ZONA})`, valor: (f) => fechaLocal(f.hora) },
-  { titulo: `Hora (${ZONA})`, valor: (f) => horaLocal(f.hora) },
+  { titulo: `Fecha (${zonaPersonal()})`, valor: (f) => fechaLocal(f.hora) },
+  { titulo: `Hora (${zonaPersonal()})`, valor: (f) => horaLocal(f.hora) },
   { titulo: 'Tipo', valor: (f) => t('tipo', f.tipo) },
   { titulo: 'Origen', valor: (f) => t('origen', f.origen) },
   { titulo: 'Sucursal', valor: (f) => f.sucursal ?? '', texto: true },
@@ -159,7 +167,7 @@ export function celdaCsv(valor, { texto = false } = {}) {
 
 /** El CSV completo, con encabezado y fin de línea CRLF (sin BOM: lo pone la ruta). */
 export function csv(reporte) {
-  const lineas = [COLUMNAS_CSV.map((c) => celdaCsv(c.titulo)).join(',')];
+  const lineas = [COLUMNAS_CSV.map((c) => celdaCsv(c.titulo.replace(ZONA, zonaPersonal()))).join(',')];
   for (const f of filasDelRegistro(reporte)) lineas.push(COLUMNAS_CSV.map((c) => celdaCsv(c.valor(f), c)).join(','));
   return lineas.join('\r\n') + '\r\n';
 }
@@ -322,7 +330,7 @@ export const COLUMNAS_RESUMEN = [
   { titulo: 'Entrada', valor: (r) => r.entrada },
   { titulo: 'Descanso', valor: (r) => r.descanso },
   { titulo: 'Salida', valor: (r) => r.salida },
-  { titulo: 'Horas trabajadas', valor: (r) => r.horas },
+  { titulo: 'Tiempo efectivo (sin descansos)', valor: (r) => r.horas },
   { titulo: 'Observaciones', valor: (r) => r.observaciones },
 ];
 
@@ -331,7 +339,7 @@ export const filasDelResumen = (reporte) => reporte.empleados.flatMap((emp) => t
 
 /** El CSV del resumen, con encabezado y fin de línea CRLF (sin BOM: lo pone la ruta). */
 export function csvResumen(reporte) {
-  const lineas = [COLUMNAS_RESUMEN.map((c) => celdaCsv(c.titulo)).join(',')];
+  const lineas = [COLUMNAS_RESUMEN.map((c) => celdaCsv(c.titulo.replace(ZONA, zonaPersonal()))).join(',')];
   for (const r of filasDelResumen(reporte)) lineas.push(COLUMNAS_RESUMEN.map((c) => celdaCsv(c.valor(r), c)).join(','));
   return lineas.join('\r\n') + '\r\n';
 }
@@ -414,7 +422,7 @@ function htmlEmpleado(reporte, emp) {
     <div class="datos">
       <div><b>Empleado:</b> #${e(emp.numero)} ${e(emp.nombre)}${emp.puesto ? ` · ${e(emp.puesto)}` : ''}</div>
       <div><b>Estatus:</b> ${e(t('estatus', emp.estatus))}${baja}${emp.fecha_ingreso ? ` · <b>Ingreso:</b> ${e(fechaLarga(emp.fecha_ingreso))}` : ''}${emp.sucursal ? ` · <b>Sucursal:</b> ${e(emp.sucursal)}` : ''}</div>
-      <div><b>Periodo:</b> del ${e(fechaLarga(p.desde))} al ${e(fechaLarga(p.hasta))} · horas de ${e(ZONA)}</div>
+      <div><b>Periodo:</b> del ${e(fechaLarga(p.desde))} al ${e(fechaLarga(p.hasta))} · horas de ${e(zonaPersonal())}</div>
       <div><b>Generado:</b> ${e(fechaHoraLocal(reporte.generado.at))}${reporte.generado.por ? ` por ${e(reporte.generado.por)}` : ''} · formato ${e(VERSION)}</div>
     </div>
     <h2>Jornada asignada</h2>

@@ -37,8 +37,8 @@
 <script>if (window.self !== window.top) document.documentElement.classList.add('en-panel');</script>
 <style>
   :root {
-    --bg:#0f172a; --sup:#1e293b; --card:#1f2937; --line:#374151; --texto:#f9fafb; --sub:#94a3b8;
-    --ok:#10b981; --accent:#f97316; --rojo:#ef4444;
+    --bg:#F8F9FA; --sup:#FFFFFF; --card:#FFFFFF; --line:#E9ECEF; --texto:#1A1D23; --sub:#6B7280;
+    --ok:#10B981; --accent:#FF6B35; --rojo:#DC2626;
   }
   * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,sans-serif; -webkit-tap-highlight-color:transparent; }
   html, body { overflow-x:hidden; }
@@ -52,7 +52,7 @@
   /* Dentro del panel, el encabezado y el menú son los del panel. */
   html.en-panel header.xb { display:none; }
 
-  main { flex:1; width:100%; max-width:760px; margin:0 auto; padding:16px; }
+  main { flex:1; width:100%; max-width:1120px; margin:0 auto; padding:16px; }
   h1 { font-size:20px; margin-bottom:12px; }
 
   .barra { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-bottom:12px; }
@@ -62,7 +62,7 @@
 
   input, textarea, select { width:100%; background:var(--bg); color:var(--texto); border:1px solid var(--line);
                     border-radius:10px; padding:12px; font-size:16px; }
-  input[type=date], input[type=time] { color-scheme:dark; min-width:0; }
+  input[type=date], input[type=time] { color-scheme:light; min-width:0; }
   input[type=checkbox] { width:20px; height:20px; margin:0; flex:none; }
   dialog label.chk { display:flex; align-items:center; gap:10px; color:var(--texto); font-weight:600; font-size:15px; min-height:44px; }
   textarea { resize:vertical; min-height:72px; }
@@ -85,7 +85,7 @@
   .emp .acc .btn { flex:1 1 120px; font-size:14px; }
   .emp.baja { opacity:.75; }
   .etq { font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.4px; padding:3px 8px;
-         border-radius:99px; background:#3a1414; color:#fca5a5; margin-left:6px; vertical-align:middle; }
+         border-radius:99px; background:#FEF2F2; color:#B91C1C; margin-left:6px; vertical-align:middle; }
   /* Pestañas: Empleados | Checador */
   .pestanas { display:flex; gap:8px; margin-bottom:14px; border-bottom:1px solid var(--line); }
   .pestanas button { background:none; border:none; color:var(--sub); font-size:16px; font-weight:800; padding:10px 6px;
@@ -107,21 +107,21 @@
   .fila .btn { min-height:40px; padding:8px 12px; font-size:14px; }
   .fila .info { flex:1 1 180px; display:grid; gap:2px; min-width:0; }
   .fila .info .det { flex:none; }
-  .fila.aviso { border-color:#7c5f10; }
+  .fila.aviso { border-color:#FCD34D; }
   .fila.aviso .det { color:var(--texto); }
   .marca-foto { font-size:12px; color:var(--sub); }
   .chk-linea { display:flex; align-items:center; gap:10px; font-size:15px; font-weight:700; min-height:44px; }
   .codigo-tablet { font-size:34px; font-weight:900; letter-spacing:4px; text-align:center; background:var(--bg);
                    border:1px solid var(--line); border-radius:14px; padding:14px 8px; margin-top:12px; font-variant-numeric:tabular-nums; }
   #ft-imagen { width:100%; border-radius:12px; margin-top:10px; background:#000; min-height:120px; }
-  .emp .pausa { grid-column:1 / -1; font-size:13px; color:#fca5a5; }
+  .emp .pausa { grid-column:1 / -1; font-size:13px; color:#B91C1C; }
 
   /* Correcciones (Parte B2): la original no se borra; se ve lo que cuenta. */
   .fila.anulada .cuando, .fila.anulada .que { text-decoration:line-through; opacity:.6; }
-  .etq.amarilla { background:#3a2e0b; color:#fcd34d; }
-  .etq.azul { background:#10243f; color:#93c5fd; }
+  .etq.amarilla { background:#FFFBEB; color:#92400E; }
+  .etq.azul { background:#EFF6FF; color:#1D4ED8; }
   /* Solo un dato (la red de la tablet): no es una alarma. */
-  .etq.gris { background:#262b36; color:#cbd5e1; }
+  .etq.gris { background:#F1F3F5; color:#4B5563; }
   .fila .correcciones { flex-basis:100%; display:grid; gap:4px; border-top:1px dashed var(--line); padding-top:6px; margin-top:2px; }
   .fila .correcciones div { font-size:13px; color:var(--sub); overflow-wrap:anywhere; }
   .fila .original { flex-basis:100%; font-size:13px; color:var(--sub); }
@@ -131,7 +131,7 @@
   .exportar .ex-quien { grid-column:1 / -1; }
   .exportar-acc { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
   .exportar-acc .btn { flex:1 1 140px; }
-  .error-linea { color:#fca5a5; font-size:14px; margin-top:8px; overflow-wrap:anywhere; }
+  .error-linea { color:#B91C1C; font-size:14px; margin-top:8px; overflow-wrap:anywhere; }
   .error-linea:empty { display:none; }
   /* Horas de la semana (Parte B4): una tarjeta por empleado; sus días al tocarla. */
   .semana-nav { display:flex; align-items:center; gap:8px; font-weight:800; font-variant-numeric:tabular-nums; }
@@ -143,17 +143,19 @@
   details.horas-emp > summary .que { font-weight:800; overflow-wrap:anywhere; }
   details.horas-emp > summary .det { color:var(--sub); font-size:14px; flex:1 1 120px; font-variant-numeric:tabular-nums; }
   details.horas-emp > summary .etq { margin-left:0; }
+  details.horas-emp > summary::after { content:'⌄'; margin-left:auto; color:var(--sub); }
+  details.horas-emp[open] > summary::after { content:'⌃'; }
   details.horas-emp[open] > summary { border-bottom:1px solid var(--line); }
   .horas-dias { display:grid; gap:8px; padding:10px; }
   .horas-dias .fila { background:var(--sup); }
   .horas-dias .fila .etq { margin-left:0; }
-  .horas-nota { font-size:13px; color:#fcd34d; overflow-wrap:anywhere; }
+  .horas-nota { font-size:13px; color:#92400E; overflow-wrap:anywhere; }
   .horas-nota.sub { color:var(--sub); }
   dialog .radios { display:grid; gap:2px; margin-top:10px; }
   dialog .radios label.chk { min-height:40px; font-size:15px; }
 
   /* «Expediente incompleto»: no impide checar, solo avisa qué falta. */
-  .emp .falta { grid-column:1 / -1; font-size:13px; color:#fcd34d; background:#3a2e0b; border:1px solid #7c5f10;
+  .emp .falta { grid-column:1 / -1; font-size:13px; color:#92400E; background:#FFFBEB; border:1px solid #FCD34D;
                 border-radius:10px; padding:6px 10px; overflow-wrap:anywhere; }
 
   /* Jornada: un renglón por día (casilla, entrada, salida). */
@@ -182,11 +184,11 @@
   dialog h2 { font-size:18px; margin-bottom:6px; }
   dialog .pista { font-size:13px; color:var(--sub); line-height:1.5; margin-top:6px; }
   dialog label { display:block; font-size:13px; color:var(--sub); margin-top:12px; margin-bottom:4px; font-weight:700; }
-  dialog .error { color:#fca5a5; font-size:14px; margin-top:10px; min-height:1em; }
+  dialog .error { color:#B91C1C; font-size:14px; margin-top:10px; min-height:1em; }
   dialog .acciones { display:flex; gap:8px; margin-top:16px; }
   dialog .acciones .btn { flex:1; min-height:50px; }
 
-  dialog .pista.alerta { color:#fcd34d; }
+  dialog .pista.alerta { color:#92400E; }
   .hist { list-style:none; display:grid; gap:10px; margin-top:12px; }
   .hist li { background:var(--bg); border:1px solid var(--line); border-radius:12px; padding:10px 12px; }
   .hist .cab { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline; }
@@ -199,6 +201,24 @@
            font-size:15px; font-weight:700; max-width:calc(100vw - 32px); text-align:center;
            /* Solo informa: un toque encima llega al botón de abajo. */
            pointer-events:none; }
+
+  .btn { font-weight:600; border-radius:8px; }
+  .btn.sec { background:#fff; border:1px solid #DEE2E6; }
+  .btn.sec:hover { background:#F1F3F5; }
+  .btn:focus-visible, button:focus-visible { outline:3px solid #FF6B35; outline-offset:3px; }
+  .bloque { padding:22px; box-shadow:0 1px 2px #00000004; }
+  .intro { color:var(--sub); font-size:14px; margin:-4px 0 20px; line-height:1.5; }
+  .atajos { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:18px; }
+  .indicadores { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin:14px 0; }
+  .indicador { padding:16px; border:1px solid var(--line); border-radius:12px; background:var(--sup); }
+  .indicador strong { display:block; font-size:24px; font-variant-numeric:tabular-nums; margin-top:4px; }
+  .indicador span { font-size:12px; color:var(--sub); }
+  .bloque, .emp, details.horas-emp { scroll-margin-top:16px; }
+  .etq.verde { background:#ECFDF5; color:#047857; }
+  .pista-bloque { max-width:80ch; }
+  #lista { grid-template-columns:repeat(auto-fit,minmax(min(100%,440px),1fr)); }
+  .emp .acc .btn { flex:0 1 auto; }
+  @media(max-width:600px) { main { padding:12px; } .bloque { padding:16px; } .indicadores { gap:6px; } .indicador { padding:10px; } .indicador strong { font-size:20px; } }
 </style>
 </head>
 <body>
@@ -209,6 +229,7 @@
 
 <main>
   <h1>Empleados</h1>
+  <p class="intro">Tu equipo, sus horarios y su asistencia, en un mismo lugar.</p>
 
   <!-- Mientras se averigua si hay sesión, rol y módulo, no se muestra nada
        que parezca utilizable. -->
@@ -231,6 +252,12 @@
 
   <!-- Checador: avisos, checadas del día, tablets y configuración -->
   <section id="checador" class="oculto">
+    <nav class="atajos" aria-label="Ir a una sección del checador">
+      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-revisar-bloque')">Revisar pendientes</button>
+      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-horas-bloque')">Ver semana</button>
+      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-exportar-bloque')">Descargar reportes</button>
+      <button class="btn sec" type="button" onclick="irSeccionPersonal('ch-tablets-bloque')">Configurar tablet</button>
+    </nav>
     <div class="bloque oculto" id="ch-avisos-bloque">
       <div class="bloque-cab"><h2>Avisos</h2></div>
       <div class="lista" id="ch-avisos"></div>
@@ -238,13 +265,13 @@
     <div class="bloque oculto" id="ch-sin-pin"></div>
     <div class="bloque oculto" id="ch-revisar-bloque">
       <div class="bloque-cab"><h2>Para revisar</h2></div>
-      <p class="pista-bloque">Checadas que traen algo raro (sin conexión con el reloj desfasado, un PIN que no era…) y turnos que no cuadran (sin salida, descanso sin cerrar, repetidas, de más de 12 h…). Si falta o sobra una checada, corrígela desde «Ver día»: la alerta se quita sola. Si lo que pasó es real, márcala como revisada.</p>
+      <p class="pista-bloque">Abre el día para corregir una checada. Si el registro es correcto, márcalo como revisado con una nota. Las horas pendientes se muestran por separado hasta resolverlas.</p>
       <div class="lista" id="ch-revisar"></div>
     </div>
     <div class="bloque">
       <div class="bloque-cab"><h2>Checadas</h2><input type="date" id="ch-fecha" aria-label="Día de las checadas">
         <button class="btn sec" id="ch-agregar" type="button">+ Agregar</button></div>
-      <p class="pista-bloque">Una checada no se borra ni se cambia: se corrige con un registro nuevo que dice quién, cuándo y por qué. Aquí se ven las dos.</p>
+      <p class="pista-bloque">Consulta el día o agrega una checada que faltó. Cada corrección conserva el original y su motivo.</p>
       <div class="lista" id="ch-checadas"></div>
     </div>
     <div class="bloque" id="ch-horas-bloque">
@@ -254,28 +281,31 @@
           <span id="hs-semana"></span>
           <button class="btn sec" id="hs-siguiente" type="button" aria-label="Semana siguiente">›</button>
         </div></div>
-      <p class="pista-bloque">De lunes a domingo, contra la jornada de cada quien; el descanso se paga. Lo checado antes de su entrada o después de su salida solo cuenta si lo autorizas como extra. Una entrada después de la hora de su jornada es retardo. Toca a un empleado para ver sus días.</p>
+      <p class="pista-bloque">Horas computables = tiempo dentro del horario + extra autorizada. El descanso se paga. Las horas pendientes de revisión se muestran aparte. Abre un empleado para ver cada día.</p>
+      <div class="barra"><input type="search" id="hs-buscar" aria-label="Buscar en la semana" placeholder="Buscar empleado en esta semana"><label class="bajas"><input type="checkbox" id="hs-incidencias"> Solo con incidencias</label></div>
+      <div class="indicadores" id="hs-resumen" aria-live="polite"></div>
+      <p class="pista-bloque">El empleado puede revisar la semana anterior y responder desde la tablet con su PIN. Si cambias un registro, se le pide revisarlo de nuevo.</p>
       <div class="lista" id="hs-lista"></div>
       <div class="exportar-acc"><button class="btn sec" id="hs-csv" type="button">Horas de la semana (CSV)</button></div>
       <div class="error-linea" id="hs-error" role="alert"></div>
     </div>
     <div class="bloque" id="ch-exportar-bloque">
       <h2>Exportar registro</h2>
-      <p class="pista-bloque"><b>Resumen:</b> un renglón por turno con su entrada, descansos, salida y horas trabajadas, fácil de leer. <b>Registro completo:</b> cada checada y cada corrección (quién, cuándo y por qué); es el que sirve para una revisión o una inspección. Los CSV pueden ser de todos los empleados (hasta un año); el PDF, de uno (hasta tres meses).</p>
+      <p class="pista-bloque"><b>Resumen por turno:</b> entradas, salidas y tiempo efectivo, sin descansos.<br><b>Registro completo:</b> checadas, correcciones y aceptación del empleado.<br>Para horas computables y faltas, usa «Horas de la semana (CSV)».</p>
       <div class="exportar">
         <label class="ex-quien">Empleado<select id="ex-empleado" aria-label="Empleado del registro"></select></label>
         <label>Desde<input type="date" id="ex-desde" aria-label="Desde"></label>
         <label>Hasta<input type="date" id="ex-hasta" aria-label="Hasta"></label>
       </div>
       <div class="exportar-acc">
-        <button class="btn" id="ex-resumen" type="button">Resumen (CSV)</button>
+        <button class="btn" id="ex-resumen" type="button">Resumen por turno (CSV)</button>
         <button class="btn sec" id="ex-csv" type="button">Registro completo (CSV)</button>
         <button class="btn sec" id="ex-pdf" type="button">Registro en PDF</button>
       </div>
       <div class="error-linea" id="ex-error" role="alert"></div>
     </div>
-    <div class="bloque">
-      <div class="bloque-cab"><h2>Tablets</h2><button class="btn" id="ch-nueva" type="button">+ Autorizar tablet</button></div>
+    <div class="bloque" id="ch-tablets-bloque">
+      <div class="bloque-cab"><h2>Tablets autorizadas</h2><button class="btn" id="ch-nueva" type="button">+ Autorizar tablet</button></div>
       <p class="pista-bloque">Cada tablet checa para una sola sucursal. En la tablet abre <strong id="ch-url"></strong> y escribe el código que se genera aquí.</p>
       <div class="lista" id="ch-tablets"></div>
     </div>
@@ -505,6 +535,7 @@
       <label for="aj-minutos">Minutos que cuentan como extra</label>
       <input type="number" id="aj-minutos" min="0" step="1" inputmode="numeric">
     </div>
+    <div id="aj-categoria-bloque"><label for="aj-categoria">Tipo de incidencia</label><select id="aj-categoria"><option value="permiso">Permiso</option><option value="vacaciones">Vacaciones</option><option value="incapacidad">Incapacidad</option><option value="otro">Otro motivo</option></select></div>
     <label for="aj-motivo">Motivo</label>
     <textarea id="aj-motivo" maxlength="300" placeholder="Obligatorio: por qué"></textarea>
     <div class="error" id="aj-error" role="alert"></div>
@@ -551,6 +582,7 @@ let JORNADA_DE = null;   // empleado cuya jornada se edita
 let JORNADA_PREVIA = false;   // ¿ya tenía jornada? (un cambio rige de hoy en adelante)
 let PIN_DE = null;       // empleado al que se le genera PIN
 
+let ZONA_PERSONAL = 'America/Matamoros';
 const TIPO_BAJA = { renuncia: 'Renuncia', despido: 'Despido', termino_contrato: 'Término de contrato', otro: 'Otro' };
 const TIPO_JORNADA = { diurna: 'Diurna', nocturna: 'Nocturna', mixta: 'Mixta' };
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];   // ISO: 1 = lunes
@@ -558,7 +590,7 @@ const DIAS_CORTOS = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
 // Hoy en la zona de los negocios, como 'AAAA-MM-DD' (el valor de un input date).
 function hoyLocal() {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Matamoros', year: 'numeric', month: '2-digit', day: '2-digit' })
+  return new Intl.DateTimeFormat('en-CA', { timeZone: ZONA_PERSONAL, year: 'numeric', month: '2-digit', day: '2-digit' })
     .format(new Date());
 }
 
@@ -576,11 +608,11 @@ const enLista = (xs) => xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join('
 // Una hora del servidor (con zona) en la zona de los negocios: «9:05 a. m.».
 const horaLocal = (iso) => {
   const f = new Date(iso);
-  return isNaN(f) ? '' : f.toLocaleTimeString('es-MX', { timeZone: 'America/Matamoros', hour: 'numeric', minute: '2-digit' });
+  return isNaN(f) ? '' : f.toLocaleTimeString('es-MX', { timeZone: ZONA_PERSONAL, hour: 'numeric', minute: '2-digit' });
 };
 const fechaHoraLocal = (iso) => {
   const f = new Date(iso);
-  return isNaN(f) ? '' : f.toLocaleString('es-MX', { timeZone: 'America/Matamoros', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  return isNaN(f) ? '' : f.toLocaleString('es-MX', { timeZone: ZONA_PERSONAL, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 };
 
 // Pestaña visible: 'empleados' o 'checador'.
@@ -646,6 +678,8 @@ async function api(ruta, opciones = {}) {
       ...opciones,
       signal: corte.signal,
     });
+    const zona = r.headers.get('X-Xabor-Timezone');
+    if (zona) ZONA_PERSONAL = zona;
     const datos = await r.json().catch(() => ({}));
     return { ok: r.ok, status: r.status, datos };
   } catch {
@@ -1450,11 +1484,13 @@ let AJUSTE = null;                 // { e, d, tipo } del diálogo abierto
 let DESCARGANDO_HS = false;
 const ABIERTOS_HS = new Set();     // empleados con sus días a la vista (sobrevive a recargar)
 const NOTA_HORAS = {
-  incompleto: 'Turno incompleto: corrígelo para contar sus horas', sin_jornada: 'Sin jornada capturada',
+  incompleto: 'Turno incompleto: corrígelo para contar sus horas', pendiente_revision: 'Horas pendientes de revisión',
+  sin_jornada: 'Sin jornada capturada',
   descanso_trabajado: 'Trabajó en su día de descanso', festivo_trabajado: 'Trabajó en día de descanso obligatorio',
   sin_descanso: 'Más de 6 h sin descanso',
 };
 const AVISO_HORAS = {
+  pendiente_revision: 'Revisa las checadas pendientes antes de cerrar las horas de esta semana.',
   sin_jornada: 'Sin jornada capturada: captúrala en Empleados › Jornada para calcular sus horas.',
   extra_mas_de_3_h: 'Un día pasa de 3 h de extra (LFT art. 66).',
   extra_mas_de_3_dias: 'Extra en más de 3 días de la semana (LFT art. 66).',
@@ -1489,7 +1525,21 @@ async function cargarHoras() {
   pintarHoras(r.datos.empleados || []);
 }
 
+function irSeccionPersonal(id) {
+  const el = $(id);
+  if (el.classList.contains('oculto')) { aviso('No hay pendientes por revisar.'); return; }
+  el.scrollIntoView({behavior:'smooth',block:'start'});
+}
+let HORAS_EMPLEADOS=[];
 function pintarHoras(empleados) {
+  HORAS_EMPLEADOS=empleados;
+  const resumen = $('hs-resumen'); resumen.replaceChildren();
+  const suma = k => empleados.reduce((s,e)=>s+(e.totales[k]||0),0);
+  for (const [titulo,valor] of [['Horas computables',hm(suma('trabajado'))],['Horas por revisar',hm(suma('pendientes'))],['Faltas sin justificar',suma('faltas')]]) {
+    const div=document.createElement('div'); div.className='indicador';
+    const label=document.createElement('span'); label.textContent=titulo;
+    const n=document.createElement('strong'); n.textContent=valor; div.append(label,n); resumen.append(div);
+  }
   const cont = $('hs-lista');
   cont.replaceChildren();
   if (!empleados.length) {
@@ -1499,9 +1549,15 @@ function pintarHoras(empleados) {
     cont.append(v);
     return;
   }
-  for (const e of empleados) cont.append(tarjetaHoras(e));
+  const buscar=plano($('hs-buscar').value.trim());
+  const conIncidencias=e=>e.totales.pendientes || e.totales.incompletos || e.totales.faltas || e.totales.retardos || e.avisos.length || ['en_desacuerdo','requiere_nueva_aceptacion'].includes(e.aceptacion?.estado);
+  const visibles=empleados.filter(e=>(!buscar || plano(e.nombre).includes(buscar) || String(e.numero).includes(buscar)) && (!$('hs-incidencias').checked || conIncidencias(e)));
+  for (const e of visibles) cont.append(tarjetaHoras(e));
+  if(!visibles.length) { const p=document.createElement('p'); p.className='pista-bloque';p.textContent='No hay empleados con esos filtros.';cont.append(p); }
 }
 
+$('hs-buscar').addEventListener('input',()=>pintarHoras(HORAS_EMPLEADOS));
+$('hs-incidencias').addEventListener('change',()=>pintarHoras(HORAS_EMPLEADOS));
 function tarjetaHoras(e) {
   const t = e.totales;
   const det = document.createElement('details');
@@ -1515,8 +1571,11 @@ function tarjetaHoras(e) {
   que.textContent = `#${e.numero} ${e.nombre}`;
   const horas = document.createElement('span');
   horas.className = 'det';
-  horas.textContent = t.programado ? `${hm(t.trabajado)} h de ${hm(t.programado)}` : `${hm(t.trabajado)} h`;
+  horas.textContent = t.programado ? `${hm(t.trabajado)} h computables · ${hm(t.programado)} h programadas` : `${hm(t.trabajado)} h computables`;
   sum.append(que, horas);
+  if (t.pendientes) sum.append(etiqueta(`${hm(t.pendientes)} h por revisar`, 'amarilla'));
+  const aceptacion = {sin_respuesta:'Sin respuesta del empleado',aceptada:'Semana aceptada',en_desacuerdo:'Empleado pide corrección',requiere_nueva_aceptacion:'Volver a aceptar'};
+  if (e.aceptacion && sumarDiasLocal(HS_LUNES || lunesLocal(hoyLocal()),6)<hoyLocal()) sum.append(etiqueta(aceptacion[e.aceptacion.estado] || 'Sin respuesta',e.aceptacion.estado==='aceptada'?'verde':'gris'));
   if (t.faltas) sum.append(etiqueta(plural(t.faltas, 'falta', 'faltas'), ''));
   if (t.retardos) sum.append(etiqueta(`${plural(t.retardos, 'retardo', 'retardos')} · ${t.minutos_retardo} min`, 'amarilla'));
   if (t.autorizado) sum.append(etiqueta(`Extra ${hm(t.autorizado)}`, 'azul'));
@@ -1526,6 +1585,7 @@ function tarjetaHoras(e) {
 
   const cuerpo = document.createElement('div');
   cuerpo.className = 'horas-dias';
+  if (e.aceptacion?.comentario) { const p=document.createElement('p'); p.className='horas-nota'; p.textContent='Comentario del empleado: '+e.aceptacion.comentario; cuerpo.append(p); }
   for (const a of e.avisos) {
     const p = document.createElement('div');
     p.className = 'horas-nota';
@@ -1545,21 +1605,22 @@ function tarjetaHoras(e) {
 
 function filaDiaHoras(e, d) {
   const fila = document.createElement('div');
-  fila.className = 'fila' + ((d.falta && !d.justificada) || d.incompletos ? ' aviso' : '');
+  fila.className = 'fila' + ((d.falta && !d.justificada) || d.incompletos || d.pendientes ? ' aviso' : '');
   fila.dataset.fecha = d.fecha;
   const cuando = document.createElement('span');
   cuando.className = 'cuando';
   cuando.textContent = `${DIAS_CORTOS[d.dia - 1]} ${Number(d.fecha.slice(8, 10))}`;
   const que = document.createElement('span');
   que.className = 'que';
-  que.textContent = d.turnos.length ? `${hm(d.trabajado)} h` : d.falta ? 'Falta' : d.jornada ? '—' : d.sin_jornada ? 'Sin jornada' : 'Descanso';
+  que.textContent = d.empleado === false ? 'No laboraba' : d.turnos.length ? `${hm(d.trabajado)} h` : d.falta ? 'Falta' : d.jornada ? '—' : d.sin_jornada ? 'Sin jornada' : 'Descanso';
   const det = document.createElement('span');
   det.className = 'det';
   const partes = [];
-  if (d.jornada) partes.push(`Jornada ${d.jornada.entrada}–${d.jornada.salida}`);
+  if (d.jornada && d.empleado !== false) partes.push(`Jornada ${d.jornada.entrada}–${d.jornada.salida}`);
   for (const tu of d.turnos) {
     partes.push(`${tu.entrada ? horaLocal(tu.entrada) : '¿?'} a ${tu.salida ? horaLocal(tu.salida) : d.en_curso ? 'en turno' : '¿?'}`);
   }
+  if (d.pendientes) partes.push(`${hm(d.pendientes)} h pendientes de revisión`);
   if (d.justificada && d.ajustes.falta) partes.push(`Justificada: ${d.ajustes.falta.motivo}`);
   if (d.autorizado && d.ajustes.extra) partes.push(`Extra: ${d.ajustes.extra.motivo}`);
   det.textContent = partes.join(' · ');
@@ -1583,6 +1644,8 @@ function abrirAjuste(e, d, tipo) {
   AJUSTE = { e, d, tipo };
   const quien = `#${e.numero} ${e.nombre} · ${DIAS[d.dia - 1].toLowerCase()} ${fechaCorta(d.fecha)}`;
   const previo = d.ajustes[tipo];
+  $('aj-categoria-bloque').classList.toggle('oculto', tipo !== 'falta' || d.justificada);
+  $('aj-categoria').value = previo?.categoria || 'permiso';
   $('aj-minutos-bloque').classList.toggle('oculto', tipo !== 'extra');
   if (tipo === 'extra') {
     $('aj-titulo').textContent = 'Extra autorizada';
@@ -1623,7 +1686,7 @@ async function guardarAjuste(ev) {
     }
     cuerpo.minutos = n;
   } else {
-    cuerpo.justificada = !d.justificada;
+    cuerpo.justificada = !d.justificada; cuerpo.categoria = $('aj-categoria').value;
   }
   if (!cuerpo.motivo) { err.textContent = 'Escribe el motivo.'; return; }
   btn.disabled = true;
@@ -2082,7 +2145,7 @@ let CORR = null;   // { modo: 'corregir' | 'agregar', registro, base }
 function aEntradaLocal(iso) {
   const f = new Date(iso);
   if (isNaN(f)) return '';
-  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Matamoros', year: 'numeric', month: '2-digit',
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: ZONA_PERSONAL, year: 'numeric', month: '2-digit',
     day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(f).map((x) => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
 }

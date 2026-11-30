@@ -117,7 +117,7 @@ if (PARTES.has('A')) {
     assert.strictEqual(r.dias[1].salida_antes, 0);
     assert.deepStrictEqual(r.totales, {
       programado: 2880, dentro: 1919, fuera: 412, autorizado: 0, trabajado: 1919, extra_dobles: 0, extra_triples: 0,
-      retardos: 1, minutos_retardo: 1, faltas: 2, justificadas: 0, incompletos: 0,
+      retardos: 1, minutos_retardo: 1, faltas: 2, justificadas: 0, incompletos: 0, pendientes: 0,
     });
     assert.deepStrictEqual(r.avisos, []);
     assert.strictEqual(r.maximo_semanal_horas, 48);
@@ -220,12 +220,12 @@ if (PARTES.has('A')) {
     const filas = leerCsv(H.csvHoras({ semana: { lunes: W, domingo: '2026-11-08' }, empleados: [{ numero: 7, nombre: 'Prueba Siete', ...h }] }));
     assert.deepStrictEqual(filas[0], H.COLUMNAS_HORAS);
     assert.strictEqual(filas.length, 1 + 7 + 1);
-    assert.deepStrictEqual(filas[1], ['02/11/2026', 'lunes', '7', 'Prueba Siete', '07:00-15:00', '07:01', '15:00', '7:59', '', '', '7:59', '1', '', 'Más de 6 h sin descanso']);
+    assert.deepStrictEqual(filas[1], ['02/11/2026', 'lunes', '7', 'Prueba Siete', '07:00-15:00', '07:01', '15:00', '7:59', '', '', '7:59', '1', '', 'Más de 6 h sin descanso', '']);
     assert.deepStrictEqual(filas[4].slice(7, 14), ['8:00', '2:30', '2:00', '10:00', '', '', 'Extra: Inventario']);
     assert.strictEqual(filas[5][12], 'Justificada: =Permiso');
     assert.deepStrictEqual(filas[7].slice(4, 14), ['Descanso', '08:00', '12:00', '0:00', '4:00', '', '0:00', '', '', 'Trabajó en su día de descanso']);
     assert.deepStrictEqual(filas[8], ['02/11/2026 a 08/11/2026', 'Total', '7', 'Prueba Siete', '48:00 programadas', '', '', '15:59', '6:30', '2:00',
-      '17:59', '1 (1 min)', '3 y 1 justificada(s)', 'Extra: 2:00 dobles, 0:00 triples']);
+      '17:59', '1 (1 min)', '3 y 1 justificada(s)', 'Extra: 2:00 dobles, 0:00 triples', '0:00']);
   });
 }
 
@@ -444,7 +444,7 @@ if (PARTES.has('B')) {
     assert.deepStrictEqual(m.empleados.map((e) => e.nombre), ['Empleado de M']);
     const p = await ajuste({ empleado_id: ANA.id, fecha: '2026-11-04', tipo: 'falta', justificada: true }, COOKIES.adminM);
     assert.deepStrictEqual([p.status, p.datos.codigo], [404, 'EMPLEADO_NO_ENCONTRADO']);
-    assert.strictEqual(Number((await q1(`SELECT COUNT(*) FROM xecador_ajustes_dia WHERE fecha = '2026-11-04'`)).count), 0);
+    assert.strictEqual(Number((await q1(`SELECT COUNT(*) FROM xecador_ajustes_dia WHERE negocio_id=$1 AND fecha = '2026-11-04'`, [N])).count), 0);
   });
 
   await t('B5. el CSV de la semana: con BOM, nombre con la fecha y lo mismo que la pantalla', async () => {
@@ -501,7 +501,7 @@ if (PARTES.has('C')) {
     const tarjeta = `#hs-lista details[data-empleado="${ANA.id}"]`;
     const resumenAna = await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent);
     assert.match(resumenAna, /Ana Semana/);
-    assert.match(resumenAna, /33:59 h de 48:00/);
+    assert.match(resumenAna, /33:59 h computables · 48:00 h programadas/);
     assert.match(resumenAna, /1 falta/);
     assert.match(resumenAna, /1 retardo · 1 min/);
     assert.match(resumenAna, /Extra 2:00/);
@@ -523,7 +523,7 @@ if (PARTES.has('C')) {
     await pagina.type('#aj-motivo', 'Vacaciones');
     await pagina.click('#aj-confirmar');
     await pagina.waitForFunction((sel) => document.querySelector(sel)?.textContent.includes('Falta justificada'), ESPERA, miercoles);
-    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /33:59 h de 48:00/);
+    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /33:59 h computables · 48:00 h programadas/);
     assert.strictEqual(await pagina.$eval(tarjeta, (el) => el.open), true, 'al recargar sigue abierta');
     assert.ok(!/\bfalta\b/i.test((await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent)).replace('Falta justificada', '')), 'ya sin faltas');
     // Autorizar extra el martes (13 min fuera): 10 min.
@@ -538,7 +538,7 @@ if (PARTES.has('C')) {
     await pagina.$eval('#aj-minutos', (el) => { el.value = '10'; });
     await pagina.click('#aj-confirmar');
     await pagina.waitForFunction((sel) => document.querySelector(sel)?.textContent.includes('Extra 0:10'), ESPERA, martes);
-    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /34:09 h de 48:00/);
+    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /34:09 h computables · 48:00 h programadas/);
     // Cambiarla: el diálogo trae lo autorizado y manda la referencia del último ajuste (si no, 409).
     await pagina.$$eval(`${martes} button`, (bs) => bs.find((b) => b.textContent === 'Cambiar extra').click());
     await pagina.waitForSelector('#dlg-ajuste[open]', ESPERA);
@@ -547,7 +547,7 @@ if (PARTES.has('C')) {
     await pagina.type('#aj-motivo', 'Solo el cierre');
     await pagina.click('#aj-confirmar');
     await pagina.waitForFunction((sel) => document.querySelector(sel)?.textContent.includes('Extra 0:05'), ESPERA, martes);
-    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /34:04 h de 48:00/);
+    assert.match(await pagina.$eval(`${tarjeta} summary`, (el) => el.textContent), /34:04 h computables · 48:00 h programadas/);
     const filas =(await pool.query(`SELECT fecha::text, tipo, minutos, justificada, motivo FROM xecador_ajustes_dia WHERE empleado_id = $1 AND fecha IN ('2026-11-03', '2026-11-04') ORDER BY id`, [ANA.id])).rows;
     assert.deepStrictEqual(filas.map((f) => [f.fecha, f.tipo, f.minutos, f.justificada, f.motivo]),
       [['2026-11-04', 'falta', null, true, 'Vacaciones'], ['2026-11-03', 'extra', 10, null, 'Cierre de caja'],
