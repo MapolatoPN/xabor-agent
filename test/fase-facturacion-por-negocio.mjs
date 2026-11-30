@@ -721,7 +721,9 @@ await t('F14 el botón de factura no se enseña sin cuenta vinculada', () => {
   // Ofrecer una acción que sólo puede acabar en «este negocio no tiene
   // Facturapi» es peor que no ofrecerla.
   const panel = leer('panel/index.html');
-  assert.match(panel, /\$\{PUEDE_FACTURAR\?`<button class="btn-fila" onclick="abrirModalFactura/,
+  // Permisos por persona (176): la fila del historial ya no es solo del
+  // administrador, así que facturar lleva su propia condición en la línea.
+  assert.match(panel, /\$\{(?:isAdmin && )?PUEDE_FACTURAR\?`<button class="btn-fila" onclick="abrirModalFactura/,
     'el botón de factura dejó de depender de que haya cuenta vinculada');
 });
 

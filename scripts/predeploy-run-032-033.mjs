@@ -381,10 +381,28 @@ const SCRIPTS = [
   '169-asistente-revisiones',
   '170-personal-calendario',
   '171-personal-prenomina',
+  // 175: bitácora de cambios a la cuenta de mesa tras la precuenta. Solo
+  // amplía los tipos de la bitácora de la 140. Va antes del binario: aplicar
+  // o quitar un descuento escribe ahí en la misma transacción.
+  '175-restaurante-bitacora-cambios',
+  // 172: asistente del restaurante, Fase 5 (Pregúntale al asistente). El gasto
+  // de la IA acepta 'pregunta' y nace la tabla de preguntas, vacía. Va antes
+  // del binario: la ruta nueva escribe ahí con cada pregunta. Va después de
+  // la 175 porque se publicó después; no dependen una de la otra.
+  '172-asistente-preguntas',
+  // 173: Personal, vacaciones por aniversario y traslado de saldos. Va al
+  // final porque se publicó después de la 175 y la 172; no depende de ellas
+  // (solo de la 171 de la prenómina).
   '173-personal-vacaciones-automaticas',
+  // 176 (30-nov-2026): permisos por persona. Aditiva: perfil y casillas en
+  // usuario_negocios, vacíos para todos (el staff sigue siendo el operador de
+  // antes). Va antes del binario: la pantalla de Usuarios las escribe. Va
+  // después de la 173 porque se publicó después; no dependen una de la otra.
+  '176-permisos-por-persona',
   // 174: checador, por qué una checada quedó «sin foto». Una columna NULL en
   // xecador_checadas. Va antes del binario: la tablet nueva manda el motivo y
-  // el servidor lo escribe al registrar.
+  // el servidor lo escribe al registrar. Va al final porque se publicó después
+  // de la 176; no depende de ella (solo de las tablas del Xecador).
   '174-xecador-foto-motivo',
 ];
 

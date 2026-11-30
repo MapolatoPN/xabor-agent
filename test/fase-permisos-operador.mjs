@@ -192,7 +192,9 @@ await t('RUTAS', 'los eventos de chat del WebSocket son solo de admin; los de pe
   for (const tipo of ['nuevo_pedido', 'actualizar_estado', 'eliminar_pedido', 'pago_confirmado', 'actualizar_pago', 'cancelar_pedido']) {
     assert.ok(!tipos.includes(tipo), `${tipo} (de pedidos) ya no le llegaría al operador`);
   }
-  assert.match(SERVER, /if \(client\.rol === 'staff' && EVENTOS_WS_SOLO_ADMIN\.has\(data\?\.tipo\)\) return;/,
+  // Permisos por persona (176): el staff con «Chats» sí los recibe; sin él,
+  // como antes (lo prueba con servidor fase-permisos-por-persona, caso E).
+  assert.match(SERVER, /if \(client\.rol === 'staff' && EVENTOS_WS_SOLO_ADMIN\.has\(data\?\.tipo\) && !puedeRecibirEventoWS\(client\.rol, client\.permisos, restriccion\)\) return;/,
     'broadcastNegocio ya no filtra los eventos de chat para el operador');
 });
 

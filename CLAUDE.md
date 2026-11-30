@@ -126,6 +126,36 @@ El token se genera como `hash(contraseña)`. El middleware `requireAdmin` compar
 > negocio, cancela solo el administrador con su sesión. Queda en
 > `datos.cancelacion`: `por` (quién lo pidió) y `autorizo`/`autorizo_nombre`.
 >
+> **Bitácora de cuentas de Mesas (migración 175).** Lo que cambia una cuenta
+> después de imprimir su precuenta se ve en vivo en `/bitacora-cuentas` (solo
+> administrador) y en el Corte de caja; los datos los da
+> `GET /api/restaurante/bitacora-precuenta` (`src/services/bitacoraCuentas.js`).
+> Con la bandera `restaurante_identificar_cambios` (apagada sin fila), lo que
+> BAJA una cuenta con precuenta impresa (rebajar, quitar, cancelar, descontar,
+> revertir un cobro, liberar) pide el nombre y el PIN de quien lo hace
+> (`IDENTIFICACION_REQUERIDA`, cuerpo `quien: { usuario_id, pin }`) y queda a
+> su nombre; la sesión se anota aparte (`cambio_identificado`). Las cajeras
+> son usuarios «Mesero o cajera» (nombre y PIN). Suite:
+> `test/fase-restaurante-bitacora-cambios.mjs`.
+>
+> **Permisos por persona (Fase 1, migración 176).** Cada usuario `staff`
+> tiene un perfil (`cajera` / `encargado`, columna `usuario_negocios.perfil`)
+> y casillas sueltas encima (`permisos_agregados`, `permisos_quitados`). Sin
+> perfil = Cajera sin casillas = el operador de antes. El administrador tiene
+> todo y no se edita; el mesero no gana nada aunque su fila traiga perfil.
+> Catálogo, perfiles y el mapa de qué ruta abre cada permiso viven en
+> `src/services/permisos.js` (`RUTAS_POR_PERMISO`): `requireAdminSeguro`
+> deja pasar a un staff solo si el método + patrón exacto de la ruta
+> (`req.route.path`) está en el mapa y la persona tiene el permiso. Lo que no
+> está en el mapa sigue siendo solo de administrador (lista cerrada). Los
+> eventos de Chats del WebSocket siguen la misma regla (`PERMISO_EVENTO_WS`),
+> releída en cada envío. Se edita en Configuración › Usuarios › «Permisos»
+> (`panel/usuarios-permisos.js`, `PUT /api/admin/usuarios/:id/permisos`,
+> solo administrador, con auditoría `usuario_permisos_cambiados`). Una ruta
+> nueva de una pantalla con permiso se agrega al mapa A PROPÓSITO; la suite
+> `test/fase-permisos-por-persona.mjs` barre todas las rutas de
+> administrador como Encargado.
+>
 > **Portal del repartidor** (`/api/repartidor/*` salvo las ofertas): solo para
 > un negocio activo con el módulo «repartidores» encendido; apagarlo cierra
 > también los tokens ya emitidos. Una suite que use el portal debe encender

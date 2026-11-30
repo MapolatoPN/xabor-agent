@@ -472,9 +472,9 @@ try {
     assert.match(RUTAS, /const guardias = \[requireAdminSeguro, requireModulo\('pos'\)\];/);
     // 4 de la campanita (Fase 1) + 3 de la configuración (Fase 2) + «Enviar
     // prueba» (Fase 3) + 2 de la pestaña de Reportes (Fase 4) + el botón de la
-    // tarjeta (Mejora 1), todas con guardias.
-    assert.strictEqual((RUTAS.match(/app\.(get|post|put|patch|delete)\(/g) || []).length, 11);
-    assert.strictEqual((RUTAS.match(/\.\.\.guardias,/g) || []).length, 11, 'una ruta sin guardias');
+    // tarjeta (Mejora 1) + las 2 de las preguntas (Fase 5), todas con guardias.
+    assert.strictEqual((RUTAS.match(/app\.(get|post|put|patch|delete)\(/g) || []).length, 13);
+    assert.strictEqual((RUTAS.match(/\.\.\.guardias,/g) || []).length, 13, 'una ruta sin guardias');
     assert.match(RUTAS, /esSoporte: req\.esSoporte === true/);
   });
 

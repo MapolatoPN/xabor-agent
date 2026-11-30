@@ -94,7 +94,7 @@ import {
   ventasDeSemana, ajustesDeSemana, previewAjuste, aplicarAjuste,
   revertirAjuste, csvSemana, TIPOS_AJUSTE, MODOS_AJUSTE,
 } from './services/ajustesCierre.js';
-import { pool, initDB, obtenerConversacion, obtenerConversacionesRecientes, obtenerPertenenciaConversacion, guardarMensaje, obtenerVentas, obtenerResumenVentas, obtenerPedidosEntregados, setBotPausado, getBotPausado, upsertControlConversacion, confirmarPagoPedido, obtenerPedidosPorActivar, marcarPedidoProgramadoActivado, obtenerPedidosProgramadosPendientes, obtenerLlamadasRecientes, obtenerTranscripcionPorLlamada, obtenerPagosPendientesConLink, guardarFondoCaja, obtenerFondoCaja, seedMenuDesdeJSON, obtenerMenuCompleto, obtenerMenuParaEditor, crearCategoria, actualizarCategoria, eliminarCategoria, crearProducto, actualizarProducto, eliminarProducto, duplicarProducto, obtenerModificadoresProducto, crearGrupoModificador, actualizarGrupoModificador, eliminarGrupoModificador, crearOpcionModificador, actualizarOpcionModificador, eliminarOpcionModificador, guardarSuscripcionPush, obtenerSuscripcionesPush, eliminarSuscripcionPush, actualizarFormaPago, obtenerConfiguracion, actualizarConfiguracion, obtenerNegocioIdPorSlug, negocioEstaActivo, moduloHabilitado, obtenerEstadoModulo, obtenerModulosHabilitados, obtenerCredencialesWhatsappNegocio, obtenerMembresiaUsuarioNegocio, obtenerNegociosDeUsuario, normalizarEmail, crearSolicitudResetPassword, validarTokenReset, restablecerPasswordConToken, obtenerUsuarioPorId, obtenerUsuarioPorEmail, crearUsuarioConPassword, crearMeseroConPin, listarMeserosDelNegocio, listarMeserosEstacion, meseroVigente, verificarPinMesero, esMiembroActivoDelNegocio, obtenerUsuariosDeNegocio, obtenerMembresiaCualquierEstado, actualizarEstadoMembresia, cancelarPedidoActivo, situacionPedidoActivo, registrarDevolucion, registrarFacturaEmitida, obtenerEntregasRepartidor, marcarEstadoEntrega, marcarEntregadoRepartidor, registrarIncidenciaEntrega, TIPOS_INCIDENCIA, obtenerNombreNegocio, crearCampana, registrarEnvioCampana, completarCampana, obtenerCampanas, obtenerDestinatariosCampana, toggleClienteInterno, obtenerDiagnosticoNegocio, obtenerPlanComercial, actualizarPlanComercial, crearProspectoComercial, marcarCorreoProspectoEnviado, obtenerProspectosComerciales, obtenerProspectoComercialPorId, actualizarProspectoComercial, obtenerPagoPorReferenciaInterna, obtenerPagoClipPorId, obtenerPagoClipPorCheckoutId, asentarPagoRealVerificado, obtenerPagoVigentePorFolioClip, existePagoDeLedgerClip, pagosReconciliablesDeProveedor, marcarAnomaliaPago, registrarCandidatoCheckoutClip, listarPagosPorPedido, listarMetodosPagoNegocio, guardarMetodoPagoNegocio, obtenerMetodosPagoDisponibles, invalidarPagosVigentesDePedido, confirmarPagoManual, rechazarPagoManual, obtenerPertenenciaDocumento, obtenerDocumento, marcarDocumentoListo, marcarDocumentoError, eliminarDocumentoRegistro, obtenerPertenenciaCotizacion, obtenerCotizacion, listarCotizaciones, crearCotizacion, actualizarCotizacion, crearDocumentoSaliente } from './services/database.js';
+import { pool, initDB, obtenerConversacion, obtenerConversacionesRecientes, obtenerPertenenciaConversacion, guardarMensaje, obtenerVentas, obtenerResumenVentas, obtenerPedidosEntregados, setBotPausado, getBotPausado, upsertControlConversacion, confirmarPagoPedido, obtenerPedidosPorActivar, marcarPedidoProgramadoActivado, obtenerPedidosProgramadosPendientes, obtenerLlamadasRecientes, obtenerTranscripcionPorLlamada, obtenerPagosPendientesConLink, guardarFondoCaja, obtenerFondoCaja, seedMenuDesdeJSON, obtenerMenuCompleto, obtenerMenuParaEditor, crearCategoria, actualizarCategoria, eliminarCategoria, crearProducto, actualizarProducto, eliminarProducto, duplicarProducto, obtenerModificadoresProducto, crearGrupoModificador, actualizarGrupoModificador, eliminarGrupoModificador, crearOpcionModificador, actualizarOpcionModificador, eliminarOpcionModificador, guardarSuscripcionPush, obtenerSuscripcionesPush, eliminarSuscripcionPush, actualizarFormaPago, obtenerConfiguracion, actualizarConfiguracion, obtenerNegocioIdPorSlug, negocioEstaActivo, moduloHabilitado, obtenerEstadoModulo, obtenerModulosHabilitados, obtenerCredencialesWhatsappNegocio, obtenerMembresiaUsuarioNegocio, obtenerNegociosDeUsuario, normalizarEmail, crearSolicitudResetPassword, validarTokenReset, restablecerPasswordConToken, obtenerUsuarioPorId, obtenerUsuarioPorEmail, crearUsuarioConPassword, crearMeseroConPin, listarMeserosDelNegocio, listarMeserosEstacion, meseroVigente, verificarPinMesero, esMiembroActivoDelNegocio, obtenerUsuariosDeNegocio, fijarPermisosMembresia, obtenerMembresiaCualquierEstado, actualizarEstadoMembresia, cancelarPedidoActivo, situacionPedidoActivo, registrarDevolucion, registrarFacturaEmitida, obtenerEntregasRepartidor, marcarEstadoEntrega, marcarEntregadoRepartidor, registrarIncidenciaEntrega, TIPOS_INCIDENCIA, obtenerNombreNegocio, crearCampana, registrarEnvioCampana, completarCampana, obtenerCampanas, obtenerDestinatariosCampana, toggleClienteInterno, obtenerDiagnosticoNegocio, obtenerPlanComercial, actualizarPlanComercial, crearProspectoComercial, marcarCorreoProspectoEnviado, obtenerProspectosComerciales, obtenerProspectoComercialPorId, actualizarProspectoComercial, obtenerPagoPorReferenciaInterna, obtenerPagoClipPorId, obtenerPagoClipPorCheckoutId, asentarPagoRealVerificado, obtenerPagoVigentePorFolioClip, existePagoDeLedgerClip, pagosReconciliablesDeProveedor, marcarAnomaliaPago, registrarCandidatoCheckoutClip, listarPagosPorPedido, listarMetodosPagoNegocio, guardarMetodoPagoNegocio, obtenerMetodosPagoDisponibles, invalidarPagosVigentesDePedido, confirmarPagoManual, rechazarPagoManual, obtenerPertenenciaDocumento, obtenerDocumento, marcarDocumentoListo, marcarDocumentoError, eliminarDocumentoRegistro, obtenerPertenenciaCotizacion, obtenerCotizacion, listarCotizaciones, crearCotizacion, actualizarCotizacion, crearDocumentoSaliente } from './services/database.js';
 import { listarProveedores, esProveedorValido } from './services/paymentProviders.js';
 import { guardarIntegracionPago, listarIntegracionesPago, suspenderIntegracionPago, reactivarIntegracionPago, eliminarCredencialesPago, marcarProveedorPrincipal, probarIntegracionPago, obtenerProveedorPrincipal } from './services/integracionesService.js';
 import { crearEnlacePago, SinProveedorPrincipalError, PedidoInvalidoError } from './services/pagosService.js';
@@ -202,6 +202,8 @@ import {
   registrarPrecuentas, estadoCandado, banderasMesas, verificarPersonaCobro, firmaDeConsumo,
   crearAutorizacionRemota, estadoAutorizacionRemota, listarAutorizacionesRemotas, resolverAutorizacionRemota,
 } from './services/candadoPrecuenta.js';
+import { verificarQuienCambia, reporteBitacoraPrecuenta } from './services/bitacoraCuentas.js';
+import { permisosEfectivos, permisoDeRuta, perfilDe, PERMISO_EVENTO_WS, normalizarCambioPermisos, catalogoPermisos } from './services/permisos.js';
 import { verifyPasswordAsync } from './services/password.js';
 import { tomarLugares, limpiarLlave, purgarLimitesVencidos } from './services/limitesPersistentes.js';
 import { cerrarSesion, cargarSesionesRevocadas, purgarSesionesRevocadas } from './services/sesionesRevocadas.js';
@@ -434,6 +436,7 @@ function requireSesionNegocio(rolMinimo) {
       req.usuarioId = payload.usuarioId;
       req.negocioId = payload.negocioId;
       req.rol = 'admin';
+      req.permisos = permisosEfectivos({ rol: 'admin' });
       req.esSoporte = true;
       return next();
     }
@@ -480,6 +483,8 @@ function requireSesionNegocio(rolMinimo) {
     req.usuarioId = payload.usuarioId;
     req.negocioId = payload.negocioId;
     req.rol = membresia.rol;
+    req.membresia = membresia;
+    req.permisos = permisosEfectivos(membresia);
     next();
   };
 }
@@ -576,6 +581,7 @@ function resolverNegocioSeguro(rolMinimo) {
         req.usuarioId = payload.usuarioId;
         req.negocioId = payload.negocioId;
         req.rol = 'admin';
+        req.permisos = permisosEfectivos({ rol: 'admin' });
         req.esSoporte = true;
         req.esNegocioPorDefecto = payload.negocioId === negocioDefaultId;
         req.sesionNueva = true;
@@ -597,11 +603,21 @@ function resolverNegocioSeguro(rolMinimo) {
           code: 'MESERO_SIN_ACCESO_PANEL',
         });
       }
+      // Permisos por persona (176): una ruta de administrador deja pasar a un
+      // staff SOLO si su método + patrón exacto está en RUTAS_POR_PERMISO
+      // (services/permisos.js) y esa persona tiene el permiso. Sin req.route
+      // (un app.use de prefijo) no se abre nada. req.rol sigue siendo
+      // 'staff': lo que la ruta decida por rol dentro no cambia.
+      const permisos = permisosEfectivos(membresia);
       if (rolMinimo) {
         const nivelUsuario   = JERARQUIA_ROLES[membresia.rol] || 0;
         const nivelRequerido = JERARQUIA_ROLES[rolMinimo] || 0;
         if (nivelUsuario < nivelRequerido) {
-          return res.status(403).json({ error: 'Permiso insuficiente para esta operación' });
+          const permiso = rolMinimo === 'admin' && req.route ? permisoDeRuta(req.method, req.route.path) : null;
+          if (!permiso || !permisos.has(permiso)) {
+            return res.status(403).json({ error: 'Permiso insuficiente para esta operación' });
+          }
+          req.permisoConcedido = permiso;
         }
       }
       if (!(await accesoComercialBasico(payload.negocioId))) {
@@ -611,6 +627,7 @@ function resolverNegocioSeguro(rolMinimo) {
       req.usuarioId = payload.usuarioId;
       req.negocioId = payload.negocioId;
       req.rol = membresia.rol;
+      req.permisos = permisos;
       req.esNegocioPorDefecto = payload.negocioId === negocioDefaultId;
       req.sesionNueva = true;
       return next();
@@ -1020,6 +1037,7 @@ async function autenticarUpgradePanel(req, upgrade) {
     usuarioId: payload.usuarioId,
     negocioId: payload.negocioId,
     rol: membresia.rol, // rol fresco de DB, no el del token (pudo cambiar)
+    permisos: permisosEfectivos(membresia), // 176: se releen en cada envío (validarAcceso)
     sucursalId: null,
     terminalId: null,
     validarAcceso: async () => {
@@ -1029,7 +1047,7 @@ async function autenticarUpgradePanel(req, upgrade) {
       if (!actual?.activo || !JERARQUIA_ROLES[actual.rol]) return null;
       if (sesionAnteriorAlCambioDePassword(sesion, actual)) return null;
       if (!(await accesoComercialBasico(sesion.negocioId))) return null;
-      return { rol: actual.rol };
+      return { rol: actual.rol, permisos: permisosEfectivos(actual) };
     },
   });
 }
@@ -1200,16 +1218,32 @@ function dispararPushParaEvento(data, negocioId) {
 // cliente y la campanita es de administrador: tampoco le llega al operador.
 const EVENTOS_WS_SOLO_ADMIN = new Set(['nuevo_mensaje', 'bot_pausado', 'documento_actualizado', 'cotizacion_borrador_ia', 'aviso_panel']);
 
+// Permisos por persona (176): un evento de EVENTOS_WS_SOLO_ADMIN le llega a un
+// staff solo si tiene el permiso de la pantalla que lo muestra
+// (PERMISO_EVENTO_WS: los de Chats con 'chats'). soloAdmin (opción del envío)
+// nunca se abre. `restriccion` = null | 'admin' | el tipo de evento.
+function restriccionEventoWS(tipo, soloAdmin) {
+  if (soloAdmin) return 'admin';
+  return EVENTOS_WS_SOLO_ADMIN.has(tipo) ? tipo : null;
+}
+function puedeRecibirEventoWS(rol, permisos, restriccion) {
+  if (!restriccion || rol === 'admin') return true;
+  if (restriccion === 'admin') return false;
+  const permiso = PERMISO_EVENTO_WS[restriccion];
+  return !!permiso && rol === 'staff' && !!permisos?.has?.(permiso);
+}
+
 // Cada envío comprueba la sesión y los permisos de su clase; el panel también
 // comprueba membresía y suscripción. La cola conserva el orden de eventos.
 // Sin mensaje se usa también para cerrar conexiones inactivas revocadas.
-function enviarConSesionVigente(client, mensaje, soloAdmin = false) {
+function enviarConSesionVigente(client, mensaje, restriccion = null) {
   client.envioPendienteSesion = (client.envioPendienteSesion || Promise.resolve()).then(async () => {
     if (client.readyState !== 1) return;
     const acceso = await client.contextoWS.validarAcceso();
     if (!acceso) { client.close(1008, 'Acceso no vigente'); return; }
     client.rol = acceso.rol;
-    if (client.readyState !== 1 || (soloAdmin && client.rol !== 'admin')) return;
+    if (acceso.permisos) client.permisos = acceso.permisos;
+    if (client.readyState !== 1 || !puedeRecibirEventoWS(client.rol, client.permisos, restriccion)) return;
     if (mensaje !== undefined) client.send(mensaje);
   }).catch(e => {
     console.warn('[WS] No se pudo revalidar la sesión:', e?.code || e?.name || 'Error');
@@ -1239,11 +1273,13 @@ export function broadcastNegocio(negocioId, data, opciones = {}) {
     // El operador no ve chats ni cotizaciones (solo pedidos y mesas): esos
     // eventos llevan el TEXTO de los mensajes y no deben llegar a su panel
     // aunque comparta /ws/panel con el admin. Los de pedidos sí le llegan.
-    if (client.rol === 'staff' && EVENTOS_WS_SOLO_ADMIN.has(data?.tipo)) return;
+    // Excepción (176): el staff con el permiso de esa pantalla (Chats).
+    const restriccion = restriccionEventoWS(data?.tipo, opciones.soloAdmin);
+    if (client.rol === 'staff' && EVENTOS_WS_SOLO_ADMIN.has(data?.tipo) && !puedeRecibirEventoWS(client.rol, client.permisos, restriccion)) return;
     // opciones.sucursalId / opciones.terminalId: reservado para filtros
     // futuros más finos (no usado todavía — no se inventa comportamiento
     // no solicitado en esta fase).
-    enviarConSesionVigente(client, mensaje, opciones.soloAdmin || EVENTOS_WS_SOLO_ADMIN.has(data?.tipo));
+    enviarConSesionVigente(client, mensaje, restriccion);
     enviados++;
   });
   dispararPushParaEvento(data, negocioIdNorm);
@@ -1764,6 +1800,7 @@ wss.on('connection', (ws) => {
   ws.usuarioId  = ctx.usuarioId;
   ws.negocioId  = ctx.negocioId;
   ws.rol        = ctx.rol;
+  ws.permisos   = ctx.permisos || null;
   ws.sucursalId = ctx.sucursalId;
   ws.terminalId = ctx.terminalId;
   ws.autenticado = ctx.autenticado ?? null; // null = no aplica (panel/superadmin), false/true = print-agent
@@ -2923,6 +2960,11 @@ app.get('/api/auth/me', requireSesionNegocio(), async (req, res) => {
   // botón de salida — nunca es información sensible (el propio usuario de
   // la sesión ya lo sabe).
   const respuesta = { usuarioId: req.usuarioId, negocioId: req.negocioId, rol: req.rol, modulos, whatsappConfigurado };
+  // Permisos por persona (176): qué pantallas y acciones de administrador le
+  // abre su perfil a este staff. Solo para mostrar u ocultar: cada ruta lo
+  // vuelve a decidir (resolverNegocioSeguro + RUTAS_POR_PERMISO).
+  respuesta.permisos = [...(req.permisos || [])];
+  if (req.rol === 'staff') respuesta.perfil = perfilDe(req.membresia);
   // El plan del panel procede del alta verificada, nunca de un parámetro del
   // navegador ni del nombre de un preset asignado a un negocio anterior.
   try {
@@ -3086,6 +3128,14 @@ app.get('/personal', (req, res) => {
 // /api/restaurante/autorizaciones (solo administrador).
 app.get('/autorizaciones', (req, res) => {
   res.sendFile(join(__dirname, '../panel/autorizaciones.html'));
+});
+
+// Bitácora de cuentas (175): qué se cambió en las cuentas de mesa después de
+// imprimir la precuenta y quién, en vivo. Igual que /autorizaciones: fuera de
+// /app (no abre el WebSocket de comandas ni imprime) y vacía hasta que su JS
+// llama a /api/restaurante/bitacora-precuenta (solo administrador).
+app.get('/bitacora-cuentas', (req, res) => {
+  res.sendFile(join(__dirname, '../panel/bitacora-cuentas.html'));
 });
 
 // Página pública de creación de contraseña -- el token vive en la query
@@ -3381,6 +3431,10 @@ function manejarErrorRestaurante(res, e) {
     // Autorización a distancia (140).
     AUTORIZACION_REMOTA_INVALIDA: 409, AUTORIZACIONES_SATURADAS: 429, AUTORIZACION_NO_ENCONTRADA: 404,
     AUTORIZACION_NO_PENDIENTE: 409, DECISION_INVALIDA: 400, SIN_CLAVE_PROPIA: 409,
+    // Quién hace el cambio tras la precuenta (175, services/bitacoraCuentas.js).
+    // IDENTIFICACION_REQUERIDA lleva el folio en `detalle`: la pantalla pide
+    // nombre y PIN y reintenta.
+    IDENTIFICACION_REQUERIDA: 409, QUIEN_PIN_INCORRECTO: 401, QUIEN_REQUERIDO: 400,
   };
   const status = mapa[e.code];
   // `detalle` (cuando existe) lleva lo necesario para que la caja refresque
@@ -3446,6 +3500,11 @@ async function quienCobra(req) {
   return verificarPersonaCobro(req.negocioId, c.usuario_id, c.pin, `cobra:${req.usuarioId || 'sin-usuario'}:${req.ip}`);
 }
 const sesionRestaurante = (req) => ({ usuarioId: req.usuarioId || null, rol: req.rol || null });
+// Quién hace el cambio (175): `quien` = { usuario_id, pin } de la persona,
+// aunque la sesión sea de otra. Se verifica aquí, fuera de la transacción;
+// el servicio decide si hacía falta. Nunca se toma ya resuelto del cuerpo.
+const quienCambiaDelCuerpo = (req) =>
+  verificarQuienCambia(req.negocioId, req.body?.quien, `cambia:${req.usuarioId || 'sin-usuario'}:${req.ip}`);
 
 app.get('/api/restaurante/mesas', requireOperacionRestaurante, requireModulo('restaurante'), async (req, res) => {
   try { res.json(await listarMesas(req.negocioId)); } catch (e) { manejarErrorRestaurante(res, e); }
@@ -3675,7 +3734,7 @@ app.patch('/api/restaurante/cuentas/:cuentaId/items/:itemId/notas', requireOpera
 app.patch('/api/restaurante/cuentas/:cuentaId/items/:itemId/cantidad', requireOperacionRestaurante, requireModulo('restaurante'), async (req, res) => {
   try {
     const item = await cambiarCantidadItem(req.params.itemId, req.params.cuentaId, req.negocioId, req.body?.cantidad, req.usuarioId,
-      { supervisor: await supervisorDelCuerpo(req), sesion: sesionRestaurante(req) });
+      { supervisor: await supervisorDelCuerpo(req), sesion: sesionRestaurante(req), identificado: await quienCambiaDelCuerpo(req) });
     res.json({ ok: true, item });
   } catch (e) { responderAccionMesa(req, res, e); }
 });
@@ -3683,7 +3742,7 @@ app.patch('/api/restaurante/cuentas/:cuentaId/items/:itemId/cantidad', requireOp
 app.delete('/api/restaurante/cuentas/:cuentaId/items/:itemId', requireOperacionRestaurante, requireModulo('restaurante'), async (req, res) => {
   try {
     const item = await quitarItemPendiente(req.params.itemId, req.params.cuentaId, req.negocioId, req.usuarioId,
-      { supervisor: await supervisorDelCuerpo(req), sesion: sesionRestaurante(req) });
+      { supervisor: await supervisorDelCuerpo(req), sesion: sesionRestaurante(req), identificado: await quienCambiaDelCuerpo(req) });
     res.json({ ok: true, item });
   } catch (e) { responderAccionMesa(req, res, e); }
 });
@@ -3725,7 +3784,8 @@ app.post('/api/restaurante/cuentas/:cuentaId/items/:itemId/cancelar', requireOpe
     // la clave de un administrador; la de staff se rechaza con CANDADO_PRECUENTA.
     const item = await cancelarItem(req.params.itemId, req.params.cuentaId, req.negocioId, req.usuarioId, motivo.texto,
       { motivoCodigo: motivo.codigo, autorizadoPor: autoriza.id, cantidad: req.body?.cantidad,
-        supervisor: autoriza.rol === 'admin' ? autoriza : null, sesion: sesionRestaurante(req) });
+        supervisor: autoriza.rol === 'admin' ? autoriza : null, sesion: sesionRestaurante(req),
+        identificado: await quienCambiaDelCuerpo(req) });
     let impresion = { trabajos: 0, sinRuta: [], avisos: [] };
     if (item.ya_enviado) {
       const leyenda = [item.persona ? `Orden ${item.persona.numero}` : null, motivo.texto, item.comanda_num ? `Ronda ${item.comanda_num}` : null,
@@ -3761,6 +3821,21 @@ app.get('/api/restaurante/cancelaciones', requireAdminSeguro, requireModulo('res
     const fecha = esFechaValida(req.query.fecha) ? req.query.fecha : fechaOperativaHoy(tz);
     const { inicio, fin } = rangoUtcDeFecha(fecha, tz);
     res.json({ fecha, ...(await reporteCancelaciones(req.negocioId, inicio.toISOString(), fin.toISOString())) });
+  } catch (e) { manejarErrorRestaurante(res, e); }
+});
+
+// Bitácora de cambios tras la precuenta (175): por cuenta, lo que decía cada
+// precuenta, lo que cambió después, quién (y con qué sesión) y si se cerró
+// por menos. Solo el administrador. El día de hoy incluye además las cuentas
+// abiertas con precuenta (las que siguen sin cerrarse), para verlo en vivo.
+app.get('/api/restaurante/bitacora-precuenta', requireAdminSeguro, requireModulo('restaurante'), async (req, res) => {
+  try {
+    const tz = await zonaHorariaNegocio(req.negocioId);
+    const hoy = fechaOperativaHoy(tz);
+    const fecha = esFechaValida(req.query.fecha) ? req.query.fecha : hoy;
+    const { inicio, fin } = rangoUtcDeFecha(fecha, tz);
+    const r = await reporteBitacoraPrecuenta(req.negocioId, inicio.toISOString(), fin.toISOString(), { incluirAbiertas: fecha === hoy });
+    res.json({ fecha, hoy, timezone: tz, generado: new Date().toISOString(), ...r });
   } catch (e) { manejarErrorRestaurante(res, e); }
 });
 
@@ -3822,7 +3897,8 @@ app.post('/api/restaurante/cuentas/:cuentaId/cobros-partes', requireAuthSeguro, 
 // borrar nada; queda quién revirtió, cuándo y por qué.
 app.post('/api/restaurante/cuentas/:cuentaId/cobros/:cobroId/revertir', requireAdminSeguro, requireModulo('restaurante'), async (req, res) => {
   try {
-    res.json(await revertirCobro(req.params.cuentaId, req.negocioId, req.params.cobroId, { usuarioId: req.usuarioId, motivo: req.body?.motivo }));
+    res.json(await revertirCobro(req.params.cuentaId, req.negocioId, req.params.cobroId,
+      { usuarioId: req.usuarioId, motivo: req.body?.motivo, identificado: await quienCambiaDelCuerpo(req) }));
   } catch (e) { manejarErrorRestaurante(res, e); }
 });
 
@@ -4097,7 +4173,10 @@ app.post('/api/restaurante/cuentas/:cuentaId/cerrar', requireAuthSeguro, require
 // permisos que cerrar: quien cobra (admin o staff), no el mesero.
 app.post('/api/restaurante/cuentas/:cuentaId/liberar', requireAuthSeguro, requireModulo('restaurante'), async (req, res) => {
   try {
-    const r = await liberarCuenta(req.params.cuentaId, req.negocioId, req.usuarioId, req.body || {});
+    // Campo por campo: `identificado` lo pone la verificación del PIN, nunca el cuerpo.
+    const r = await liberarCuenta(req.params.cuentaId, req.negocioId, req.usuarioId, {
+      motivo_codigo: req.body?.motivo_codigo, motivo: req.body?.motivo, identificado: await quienCambiaDelCuerpo(req),
+    });
     console.log(`[Restaurante] mesa_liberada negocio=${req.negocioId} cuenta=${r.cuentaId} mesa=${r.mesa} motivo=${req.body?.motivo_codigo} usuario=${req.usuarioId || '-'}`);
     res.json(r);
   } catch (e) { manejarErrorRestaurante(res, e); }
@@ -4122,12 +4201,12 @@ app.post('/api/restaurante/cuentas/:cuentaId/ticket', requireAuthSeguro, require
 app.post('/api/restaurante/cuentas/:cuentaId/descuento', requireAuthSeguro, requireModulo('restaurante'), async (req, res) => {
   try {
     const r = await aplicarDescuentoCuenta(req.params.cuentaId, req.negocioId, req.body || {},
-      { usuarioId: req.usuarioId, rol: req.rol, supervisor: await supervisorDelCuerpo(req) });
+      { usuarioId: req.usuarioId, rol: req.rol, supervisor: await supervisorDelCuerpo(req), identificado: await quienCambiaDelCuerpo(req) });
     res.json({ ok: true, ...r });
   } catch (e) { responderAccionMesa(req, res, e); }
 });
 app.delete('/api/restaurante/cuentas/:cuentaId/descuento', requireAuthSeguro, requireModulo('restaurante'), async (req, res) => {
-  try { res.json(await quitarDescuentoCuenta(req.params.cuentaId, req.negocioId)); }
+  try { res.json(await quitarDescuentoCuenta(req.params.cuentaId, req.negocioId, { usuarioId: req.usuarioId })); }
   catch (e) { manejarErrorRestaurante(res, e); }
 });
 
@@ -4164,7 +4243,7 @@ app.post('/api/restaurante/cuentas/:cuentaId/mover', requireOperacionRestaurante
 });
 
 app.post('/api/restaurante/cuentas/:cuentaId/reabrir', requireAdminSeguro, requireModulo('restaurante'), async (req, res) => {
-  try { res.json({ ok: true, cuenta: await reabrirCuenta(req.params.cuentaId, req.negocioId) }); }
+  try { res.json({ ok: true, cuenta: await reabrirCuenta(req.params.cuentaId, req.negocioId, { usuarioId: req.usuarioId }) }); }
   catch (e) { manejarErrorRestaurante(res, e); }
 });
 
@@ -7133,9 +7212,47 @@ app.get('/api/admin/usuarios', requireAdminModerno, requireModulo('usuarios'), a
   // Quién tiene clave para autorizar quitar platillos (nunca el hash).
   const conPin = new Set((await listarAutorizadores(req.negocioId).catch(() => []))
     .filter(a => a.con_pin).map(a => String(a.id)));
+  // Permisos por persona (176): el perfil y los permisos que de verdad tiene
+  // (perfil + casillas), no las columnas crudas.
   res.json(Array.isArray(usuarios)
-    ? usuarios.map(u => ({ ...u, pin_autorizacion: conPin.has(String(u.id ?? u.usuario_id)) }))
+    ? usuarios.map(({ permisos_agregados, permisos_quitados, ...u }) => ({
+        ...u,
+        pin_autorizacion: conPin.has(String(u.id ?? u.usuario_id)),
+        perfil: u.rol === 'staff' ? perfilDe(u) : null,
+        permisos: [...permisosEfectivos({ ...u, permisos_agregados, permisos_quitados })],
+      }))
     : usuarios);
+});
+
+// Permisos por persona (176): catálogo para la pantalla de Usuarios.
+app.get('/api/admin/permisos/catalogo', requireAdminModerno, requireModulo('usuarios'), (req, res) => {
+  res.json(catalogoPermisos());
+});
+
+// Perfil y casillas de un operador (rol 'staff') de este negocio. Solo el
+// administrador (decisión del dueño, 30-nov-2026): el encargado no reparte
+// permisos. El administrador no se edita (tiene todo) y el mesero no entra al
+// panel. Queda en la auditoría con el antes y el después.
+app.put('/api/admin/usuarios/:usuarioId/permisos', requireAdminModerno, requireModulo('usuarios'), async (req, res) => {
+  let cambio;
+  try { cambio = normalizarCambioPermisos(req.body); }
+  catch (e) { return res.status(400).json({ error: e.message, codigo: e.code || 'PERMISOS_INVALIDOS' }); }
+  try {
+    const r = await fijarPermisosMembresia(req.params.usuarioId, req.negocioId, cambio);
+    if (!r) {
+      return res.status(404).json({ error: 'Solo se ajustan los permisos de un operador activo de tu negocio', codigo: 'NO_ES_OPERADOR' });
+    }
+    const actor = req.esSoporte ? { superadminId: req.usuarioId } : { actorUsuarioId: req.usuarioId };
+    await registrarAuditoriaPlataforma({
+      ...actor, accion: 'usuario_permisos_cambiados', negocioId: req.negocioId, usuarioId: req.params.usuarioId,
+      estadoAnterior: r.antes, estadoNuevo: r.despues,
+    }).catch(e => console.error('[Usuarios] auditoría de permisos:', e.message));
+    console.log(`[Usuarios] permisos_cambiados negocio=${req.negocioId} usuario=${req.usuarioId} para=${req.params.usuarioId} perfil=${cambio.perfil}`);
+    res.json({ ok: true, perfil: cambio.perfil, permisos: [...permisosEfectivos({ rol: 'staff', ...r.despues })] });
+  } catch (e) {
+    console.error('[PUT /api/admin/usuarios/:id/permisos] Error:', e.message);
+    res.status(500).json({ error: 'No se pudieron guardar los permisos' });
+  }
 });
 
 // Clave (PIN) para autorizar que se quite o cambie un platillo que ya salió a
