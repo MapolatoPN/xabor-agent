@@ -234,6 +234,12 @@ try {
     await page.evaluate(() => setPeriodo('semana'));
     await esperar(150);
     assert(consultas().includes('periodo=semana'), `consultas: ${consultas()}`);
+    const semana = await page.evaluate(() => ({ rango: ventasReporte.rango, activo: document.getElementById('btn-semana').classList.contains('activo') }));
+    assert(semana.activo, 'el botón de semana no quedó seleccionado');
+    assert(semana.rango.hasta === HOY_NEGOCIO, 'la semana debe terminar hoy en la zona del negocio');
+    assert(new Date(`${semana.rango.desde}T00:00:00Z`).getUTCDay() === 1, 'la semana debe empezar en lunes');
+    const diasSemana = (Date.parse(semana.rango.hasta) - Date.parse(semana.rango.desde)) / 86400000;
+    assert(diasSemana >= 0 && diasSemana < 7, 'debe seleccionar la semana actual');
     await cargarOctubre();
     assert(consultas().includes(OCT), `el rango no salió como días: ${consultas()}`);
     assert(!consultas().some(q => /T\d\d:|Z/.test(q)), `se mandó un instante del navegador: ${consultas()}`);

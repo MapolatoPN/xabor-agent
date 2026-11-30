@@ -90,11 +90,17 @@ await t('REGLA', '4. tarjeta = Σ tabla = venta neta, al centavo; propina y canc
   for (const v of r.ventas) assert.strictEqual(c(v.venta_bruta) - c(v.descuento) + c(v.envio), c(v.total), `${v.folio} no cuadra`);
 });
 
-await t('REGLA', '5. días del reporte: hoy, semana (domingo), mes, rango y errores', async () => {
+await t('REGLA', '5. días del reporte: hoy, semana (lunes), mes, rango y errores', async () => {
   const hoy = '2026-11-11'; // miércoles
   assert.deepStrictEqual(rangoDeReporte({ periodo: 'hoy' }, hoy), { desde: hoy, hasta: hoy });
-  assert.deepStrictEqual(rangoDeReporte({ periodo: 'semana' }, hoy), { desde: '2026-11-08', hasta: hoy });
-  assert.deepStrictEqual(rangoDeReporte({ periodo: 'semana' }, '2026-11-08'), { desde: '2026-11-08', hasta: '2026-11-08' });
+  assert.deepStrictEqual(rangoDeReporte({ periodo: 'semana' }, hoy), { desde: '2026-11-09', hasta: hoy });
+  assert.deepStrictEqual(rangoDeReporte({ periodo: 'semana' }, '2026-11-08'), { desde: '2026-11-02', hasta: '2026-11-08' });
+  for (const fecha of ['2026-11-23', '2026-11-24', '2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29']) {
+    assert.deepStrictEqual(rangoDeReporte({ periodo: 'semana' }, fecha), { desde: '2026-11-23', hasta: fecha });
+  }
+  assert.deepStrictEqual(rangoDeReporte({ periodo: 'semana' }, '2026-11-30'), { desde: '2026-11-30', hasta: '2026-11-30' });
+  assert.deepStrictEqual(rangoDeReporte({ periodo: 'semana' }, '2026-11-01'), { desde: '2026-10-26', hasta: '2026-11-01' });
+  assert.deepStrictEqual(rangoDeReporte({ periodo: 'semana' }, '2027-01-01'), { desde: '2026-12-28', hasta: '2027-01-01' });
   assert.deepStrictEqual(rangoDeReporte({ periodo: 'mes' }, hoy), { desde: '2026-11-01', hasta: hoy });
   assert.deepStrictEqual(rangoDeReporte({ desde: '2026-10-01', hasta: '2026-10-31' }, hoy), { desde: '2026-10-01', hasta: '2026-10-31' });
   assert.deepStrictEqual(rangoDeReporte({ desde: '2026-10-01' }, hoy), { desde: '2026-10-01', hasta: hoy }, 'sin hasta: hasta hoy');

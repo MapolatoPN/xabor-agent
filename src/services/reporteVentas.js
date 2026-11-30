@@ -90,7 +90,7 @@ export function fechaYHoraLocal(instante, tz) {
  * Días del reporte a partir de lo que pide el panel y del «hoy» operativo del
  * negocio (que decide el servidor con la zona del negocio, nunca el
  * navegador). Devuelve { desde, hasta } en AAAA-MM-DD o { error }.
- *   periodo=hoy | semana (desde el domingo, como antes) | mes (desde el día 1)
+ *   periodo=hoy | semana (desde el lunes) | mes (desde el día 1)
  *   o desde=AAAA-MM-DD[&hasta=AAAA-MM-DD] (sin hasta: hasta hoy).
  */
 export function rangoDeReporte({ periodo, desde, hasta } = {}, hoy) {
@@ -100,7 +100,7 @@ export function rangoDeReporte({ periodo, desde, hasta } = {}, hoy) {
       case 'hoy': return { desde: hoy, hasta: hoy };
       case 'semana': {
         const diaSemana = new Date(`${hoy}T00:00:00Z`).getUTCDay(); // 0 = domingo
-        return { desde: sumarDias(hoy, -diaSemana), hasta: hoy };
+        return { desde: sumarDias(hoy, -((diaSemana + 6) % 7)), hasta: hoy };
       }
       case 'mes': return { desde: `${hoy.slice(0, 8)}01`, hasta: hoy };
       default: return { error: 'Periodo no válido' };
