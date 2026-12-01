@@ -1,4 +1,6 @@
 import { zonaPersonal, hoyPersonalSql } from './contextoPersonal.js';
+import { tipoDeJornada, avisoTurnoLargo } from '../../panel/personal-jornada-tipo.js';
+import { sqlNombreSucursal } from './nombreSucursal.js';
 // XECADOR · Personal — directorio de empleados con número.
 //
 // El expediente del módulo de asistencia dentro de Xabor: quién trabaja en el
@@ -590,7 +592,7 @@ export async function listarEmpleados(negocioId, { incluirBajas = false } = {}) 
     [nid, incluirBajas === true]);
   if (!rows.length) return rows;
   const [{ rows: sucursales }, { rows: jornadas }, {rows:planeados}] = await Promise.all([
-    pool.query(`SELECT id, nombre FROM sucursales WHERE negocio_id = $1`, [nid]),
+    pool.query(`SELECT s.id, ${sqlNombreSucursal('s')} AS nombre FROM sucursales s WHERE s.negocio_id = $1`, [nid]),
     pool.query(
       `SELECT DISTINCT ON (j.empleado_id) j.empleado_id, j.tipo, to_char(j.vigente_desde, 'YYYY-MM-DD') AS vigente_desde,
               (SELECT COUNT(*)::int FROM xecador_jornada_dias d WHERE d.jornada_id = j.id) AS dias
@@ -622,7 +624,7 @@ export async function listarEmpleados(negocioId, { incluirBajas = false } = {}) 
 export async function listarSucursales(negocioId) {
   const nid = exigirNegocio(negocioId);
   const { rows } = await pool.query(
-    `SELECT id, nombre FROM sucursales WHERE negocio_id = $1 AND activo ORDER BY created_at, nombre`, [nid]);
+    `SELECT s.id, ${sqlNombreSucursal('s')} AS nombre FROM sucursales s WHERE s.negocio_id = $1 AND s.activo ORDER BY s.created_at, s.nombre`, [nid]);
   return rows;
 }
 
@@ -634,15 +636,13 @@ export async function listarSucursales(negocioId) {
 // Salida antes que entrada = el turno cruza la medianoche.
 const HORA_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
 
-const NOMBRE_DIA = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];   // ISO: 1 = lunes
-export const textoDiurnaCruza = (dia, entrada, salida) => `El ${NOMBRE_DIA[dia - 1]} la salida (${salida}) es antes que la entrada `
-  + `(${entrada}): una jornada diurna no pasa de la medianoche. Si sale por la tarde, revisa que diga p.m. (las 3 de la tarde son las 15:00).`;
-
+// El tipo (diurna, nocturna o mixta) ya no se elige: se calcula con las horas
+// (Fase 7, 30-nov-2026; panel/personal-jornada-tipo.js). Lo que mande el panel
+// en `tipo` se ignora, así que un panel viejo en caché tampoco lo puede torcer.
 function validarJornada(datos) {
   const j = datos && typeof datos === 'object' ? datos : {};
-  if (!TIPOS_JORNADA.includes(j.tipo)) fallar('Elige el tipo de jornada: diurna, nocturna o mixta', 'TIPO_JORNADA_INVALIDO');
-  const vigente = fechaOpcional(j.vigente_desde, 'Vigente desde', 'VIGENCIA_INVALIDA');
-  if (!vigente) fallar('Indica desde qué fecha rige la jornada', 'VIGENCIA_INVALIDA');
+  const vigente = fechaOpcional(j.vigente_desde, 'Fecha de inicio', 'VIGENCIA_INVALIDA');
+  if (!vigente) fallar('Indica desde cuándo aplica el horario', 'VIGENCIA_INVALIDA');
   if (!Array.isArray(j.dias) || !j.dias.length || j.dias.length > 7) {
     fallar('La jornada necesita al menos un día laboral', 'DIAS_INVALIDOS');
   }
@@ -656,13 +656,16 @@ function validarJornada(datos) {
     const salida = typeof d.salida === 'string' ? d.salida.trim() : '';
     if (!HORA_RE.test(entrada) || !HORA_RE.test(salida)) fallar('Las horas van en formato HH:MM (24 h)', 'HORARIO_INVALIDO');
     if (entrada === salida) fallar('La salida no puede ser a la misma hora que la entrada', 'HORARIO_INVALIDO');
-    // Salida antes que entrada = el turno termina al día siguiente. Una diurna
-    // (LFT 60: entre 6:00 y 20:00) nunca cruza la medianoche: casi siempre es
-    // un «3:00 a. m.» elegido por «3:00 p. m.» (17-nov-2026, pedido de Mario).
-    if (j.tipo === 'diurna' && salida < entrada) fallar(textoDiurnaCruza(dia, entrada, salida), 'HORARIO_INVALIDO');
+    // Salida antes que entrada = el turno termina al día siguiente. Si además
+    // dura más de 12 h, casi siempre es un «3:00 a. m.» elegido por «3:00 p. m.»
+    // (17-nov-2026, pedido de Mario; antes solo se revisaba en las diurnas).
+    const largo = avisoTurnoLargo(entrada, salida, dia);
+    if (largo) fallar(largo, 'HORARIO_INVALIDO');
     return { dia, entrada, salida };
   }).sort((a, b) => a.dia - b.dia);
-  return { tipo: j.tipo, vigente_desde: vigente, dias };
+  const { tipo } = tipoDeJornada(dias);
+  if (!TIPOS_JORNADA.includes(tipo)) fallar('Revisa las horas de entrada y salida', 'HORARIO_INVALIDO');
+  return { tipo, vigente_desde: vigente, dias };
 }
 
 /** La jornada como la guarda la bitácora: { vigente_desde, tipo, dias: { "1": "09:00-17:00", … } }. */
@@ -702,10 +705,10 @@ export async function asignarJornada(negocioId, empleadoId, datos, { actorId = n
       `SELECT estatus, to_char(${hoyPersonalSql()}, 'YYYY-MM-DD') AS hoy
          FROM xecador_empleados WHERE id = $1 AND negocio_id = $2 FOR UPDATE`, [eid, nid]);
     if (!e) fallar('Empleado no encontrado', 'EMPLEADO_NO_ENCONTRADO', 404);
-    if (e.estatus !== 'activo') fallar('Ese empleado está dado de baja: reactívalo para cambiar su jornada', 'EMPLEADO_DE_BAJA', 409);
+    if (e.estatus !== 'activo') fallar('Ese empleado está dado de baja: reactívalo para cambiar su horario', 'EMPLEADO_DE_BAJA', 409);
     const [anterior] = await versionesJornada(client, nid, eid, 1);
     if (anterior && j.vigente_desde < e.hoy) {
-      fallar('Un cambio de jornada rige de hoy en adelante: elige hoy o una fecha posterior', 'VIGENCIA_INVALIDA');
+      fallar('Un cambio de horario aplica de hoy en adelante (los días anteriores no se modifican): elige hoy o una fecha posterior', 'VIGENCIA_INVALIDA');
     }
     await verificarJornadaPlaneada(client,nid,eid,j);
     const { rows: [nueva] } = await client.query(
@@ -734,10 +737,12 @@ async function verificarJornadaPlaneada(q,nid,eid,nueva){
  ]);
  const despues=jornadas.concat({...nueva,id:Number.MAX_SAFE_INTEGER,empleado_id:eid}).sort((a,b)=>a.vigente_desde.localeCompare(b.vigente_desde)||Number(a.id)-Number(b.id));
  const cruces=crucesCalendario(despues,planes,planes.map(p=>p.fecha));
- if(cruces.length)fallar(`La jornada se cruza con el calendario entre ${cruces[0][0]} y ${cruces[0][1]}. Ajusta primero esos turnos.`,'TURNOS_SUPERPUESTOS',409);
+ if(cruces.length)fallar(`El horario se cruza con los cambios de Horarios entre ${cruces[0][0]} y ${cruces[0][1]}. Ajusta primero esos turnos.`,'TURNOS_SUPERPUESTOS',409);
+ // Solo cuentan las horas del día: desde la Fase 7 el tipo se calcula solo y
+ // puede corregir el de una versión vieja sin mover ninguna hora.
  for(const a of ausencias)for(let fecha=a.desde<nueva.vigente_desde?nueva.vigente_desde:a.desde;fecha<=a.hasta;fecha=sumarDias(fecha,1)){
   const antes=jornadaDelDia(jornadas,fecha,planes),ahora=jornadaDelDia(despues,fecha,planes);
-  if(JSON.stringify(antes.dia)!==JSON.stringify(ahora.dia)||antes.jornada?.tipo!==ahora.jornada?.tipo)fallar('La jornada cambiaría una ausencia aprobada. Ajusta primero el periodo desde Ausencias.','AUSENCIA_APROBADA',409);
+  if(JSON.stringify(antes.dia)!==JSON.stringify(ahora.dia))fallar('El horario cambiaría una ausencia aprobada. Ajusta primero el periodo desde Permisos y vacaciones.','AUSENCIA_APROBADA',409);
  }
 }
 

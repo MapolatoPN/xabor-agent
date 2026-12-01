@@ -742,11 +742,11 @@ async function abrirMiSemana(semana) {
     for(const d of e.dias) {
       const div=document.createElement('div');div.className='semana-dia';
       const categoria = {permiso:'Permiso',vacaciones:'Vacaciones',incapacidad:'Incapacidad',otro:'Falta justificada'};
-      const estado=d.empleado===false?'No laboraba':d.ausencia?(categoria[d.ausencia.categoria] || 'Ausencia aprobada'):d.falta?(d.justificada?(categoria[d.ajustes.falta?.categoria] || 'Falta justificada'):'Sin checadas'):d.pendientes?'Pendiente de revisión':!d.jornada && !d.turnos.length?'Descanso':d.festivo && !d.turnos.length?'Descanso obligatorio':h(d.trabajado)+' h computables';
-      div.textContent=diaLegible(d.fecha)+' · '+estado+(d.jornada?' · Horario '+d.jornada.entrada+' a '+d.jornada.salida:'')+(d.calendario?' · Calendario':'');
+      const estado=d.empleado===false?'No laboraba':d.ausencia?(categoria[d.ausencia.categoria] || 'Ausencia aprobada'):d.falta?(d.justificada?(categoria[d.ajustes.falta?.categoria] || 'Falta justificada'):'Sin checadas'):d.pendientes?'Pendiente de revisión':!d.jornada && !d.turnos.length?'Descanso':d.festivo && !d.turnos.length?'Descanso obligatorio':h(d.trabajado)+' h trabajadas';
+      div.textContent=diaLegible(d.fecha)+' · '+estado+(d.jornada?' · Horario '+d.jornada.entrada+' a '+d.jornada.salida:'')+(d.calendario?' · Cambio de horario':'');
       $('semana-dias').append(div);
     }
-    $('semana-total').textContent='Total: '+h(e.totales.trabajado)+' h computables. El descanso se paga. '+(e.totales.pendientes?'Hay horas por revisar.':'');
+    $('semana-total').textContent='Total: '+h(e.totales.trabajado)+' h trabajadas. El descanso se paga. '+(e.totales.pendientes?'Hay horas por revisar.':'');
     $('semana-cambios').replaceChildren();
     for(const ev of r.datos.correcciones) {
       const p=document.createElement('p');
@@ -966,7 +966,8 @@ async function estado() {
   sincronizarPendientes();
   const d = r.datos.dispositivo || {};
   DISPOSITIVO = d;
-  $('donde').textContent = [d.negocio, d.sucursal, d.nombre].filter(Boolean).join(' · ');
+  // La sucursal sin nombre propio llega con el del negocio (Fase 7): no se repite.
+  $('donde').textContent = [d.negocio, d.sucursal !== d.negocio ? d.sucursal : '', d.nombre].filter(Boolean).join(' · ');
   // La huella de la página que sirve el servidor: si cambia (se publicó una
   // versión nueva), la tablet se recarga sola en cuanto esté libre.
   if (typeof r.datos.pagina === 'string' && r.datos.pagina) {

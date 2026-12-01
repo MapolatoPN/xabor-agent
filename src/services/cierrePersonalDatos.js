@@ -10,10 +10,10 @@ export function bloqueosCierre(reporte) {
  const agregar=(cantidad,texto)=>{if(cantidad)bloqueos.push({cantidad,texto});};
  agregar(n(e=>e.totales.pendientes>0),'empleados con horas pendientes de revisión');
  agregar(n(e=>e.totales.incompletos>0 || e.dias.some(d=>d.en_curso)),'empleados con turnos incompletos');
- agregar(n(e=>e.avisos.includes('sin_jornada')),'empleados sin jornada asignada');
+ agregar(n(e=>e.avisos.includes('sin_jornada')),'empleados sin horario base');
  agregar(n(e=>e.avisos.includes('asistencia_en_ausencia')),'empleados con checadas durante una ausencia aprobada');
  agregar(n(e=>['en_desacuerdo','requiere_nueva_aceptacion'].includes(e.aceptacion?.estado)),'empleados con correcciones pendientes de aceptación');
- agregar((reporte.solicitudes_pendientes||[]).length,'solicitudes de ausencia pendientes de resolver');
+ agregar((reporte.solicitudes_pendientes||[]).length,'solicitudes de permiso o vacaciones sin resolver');
  return bloqueos;
 }
 export async function adjuntarCierre(q,nid,reporte) {

@@ -81,7 +81,7 @@ function vista(c,b={}) {
  const revisados=(b.revisados||[]).slice().sort();
  const calculo=calcularPrenomina(c.reporte,c.sueldos,{ajustes,revisados,confirmaciones,bases:c.bases});
  const bloqueos=[];
- if(c.cierre.estado!=='cerrada')bloqueos.push('Cierra y aprueba la semana en Checador antes de preparar la prenómina');
+ if(c.cierre.estado!=='cerrada')bloqueos.push('Cierra la semana (paso 2) antes de preparar la prenómina');
  if(!ids.length)bloqueos.push('La semana no tiene empleados');
  for(const e of calculo.empleados){for(const x of e.bloqueos)bloqueos.push(`${e.nombre}: ${x}`);if(!e.revisado)bloqueos.push(`${e.nombre}: falta revisar los importes y conceptos`);}
  // Lo que necesita el paso «Cerrar semana» de la pantalla, sin ir a Asistencia.

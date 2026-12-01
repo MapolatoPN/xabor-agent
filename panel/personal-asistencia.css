@@ -76,7 +76,7 @@
  .as-encabezado { display:none; }
  .as-fila:not(.as-encabezado) { grid-template-columns:repeat(7,minmax(0,1fr)); background:var(--sup); border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; gap:5px; }
  .as-fila > [role=rowheader],.as-balance { grid-column:1 / -1; }
- .as-persona { min-height:38px; margin-bottom:3px; }
+ .as-persona { min-height:44px; margin-bottom:3px; }
  .as-dia { min-height:52px; }
  .as-dia small { display:block; }
  .as-balance { margin-top:5px; display:flex; align-items:center; flex-wrap:wrap; gap:4px 8px; padding-left:0; }

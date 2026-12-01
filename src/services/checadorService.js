@@ -35,6 +35,7 @@ import { HUELLA, indicePin } from './pinIndice.js';
 import { jornadasCalendario, turnosCalendario } from './calendarioPersonalDatos.js';
 import { salidaProgramada, fechasDelTurno, preguntaAntesDe } from './horarioTablet.js';
 import { isIP } from 'node:net';
+import { sqlNombreSucursal } from './nombreSucursal.js';
 
 export { TIPOS_CHECADA, TURNO_ABIERTO_HORAS, estadoTurno, LLAVE_PUBLICA, firmarReferencia };
 
@@ -177,7 +178,7 @@ const publicoDispositivo = (d) => ({
 export async function listarDispositivos(negocioId) {
   const nid = exigirNegocio(negocioId);
   const { rows } = await pool.query(
-    `SELECT d.id, d.nombre, d.sucursal_id, s.nombre AS sucursal, d.created_at, d.vinculado_at, d.ultimo_uso_at,
+    `SELECT d.id, d.nombre, d.sucursal_id, ${sqlNombreSucursal('s')} AS sucursal, d.created_at, d.vinculado_at, d.ultimo_uso_at,
             d.revocado_at, d.codigo_expira_at
        FROM xecador_dispositivos d JOIN sucursales s ON s.id = d.sucursal_id AND s.negocio_id = d.negocio_id
       WHERE d.negocio_id = $1
@@ -194,7 +195,7 @@ export async function crearDispositivo(negocioId, datos, { actorId = null } = {}
   if (nombre.length > 60) fallar('Nombre: máximo 60 caracteres', 'NOMBRE_INVALIDO');
   if (typeof d.sucursal_id !== 'string' || !UUID_RE.test(d.sucursal_id)) fallar('Elige la sucursal de la tablet', 'SUCURSAL_INVALIDA');
   const { rows: [s] } = await pool.query(
-    `SELECT id, nombre FROM sucursales WHERE id = $1 AND negocio_id = $2 AND activo`, [d.sucursal_id.toLowerCase(), nid]);
+    `SELECT s.id, ${sqlNombreSucursal('s')} AS nombre FROM sucursales s WHERE s.id = $1 AND s.negocio_id = $2 AND s.activo`, [d.sucursal_id.toLowerCase(), nid]);
   if (!s) fallar('Esa sucursal no es de este negocio o no está activa', 'SUCURSAL_INVALIDA');
   const codigo = nuevoCodigo();
   const { rows: [fila] } = await pool.query(
@@ -225,7 +226,7 @@ export async function vincularDispositivo(codigoEscrito) {
   const codigo = normalizarCodigo(codigoEscrito);
   return enTransaccion(async (client) => {
     const { rows: [d] } = await client.query(
-      `SELECT d.id, d.negocio_id, d.nombre, s.nombre AS sucursal, n.nombre AS negocio
+      `SELECT d.id, d.negocio_id, d.nombre, ${sqlNombreSucursal('s')} AS sucursal, n.nombre AS negocio
          FROM xecador_dispositivos d
          JOIN sucursales s ON s.id = d.sucursal_id AND s.negocio_id = d.negocio_id
          JOIN negocios n ON n.id = d.negocio_id
@@ -248,7 +249,7 @@ export async function vincularDispositivo(codigoEscrito) {
 export async function autenticarDispositivo(token) {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) return null;
   const { rows: [d] } = await pool.query(
-    `SELECT d.id, d.negocio_id, d.sucursal_id, d.nombre, d.ultimo_uso_at, s.nombre AS sucursal, s.activo AS sucursal_activa,
+    `SELECT d.id, d.negocio_id, d.sucursal_id, d.nombre, d.ultimo_uso_at, ${sqlNombreSucursal('s')} AS sucursal, s.activo AS sucursal_activa,
             n.nombre AS negocio
        FROM xecador_dispositivos d
        JOIN sucursales s ON s.id = d.sucursal_id AND s.negocio_id = d.negocio_id
@@ -464,7 +465,7 @@ async function salidaDelTurno(negocioId, empleadoId, ahora, turno) {
 }
 
 const COLUMNAS_IDENTIFICAR = `e.id, e.numero_empleado, e.nombre, e.estatus, e.pin_hash, e.sucursal_id, e.puede_checar_otras_sucursales,
-              e.pin_fallos, e.pin_ultimo_fallo_at, e.pin_bloqueado_hasta, s.nombre AS sucursal,
+              e.pin_fallos, e.pin_ultimo_fallo_at, e.pin_bloqueado_hasta, ${sqlNombreSucursal('s')} AS sucursal,
               (e.pin_bloqueado_hasta > NOW()) AS bloqueado,
               CEIL(EXTRACT(EPOCH FROM (e.pin_bloqueado_hasta - NOW())) / 60)::int AS minutos`;
 
@@ -491,7 +492,7 @@ async function identificarConNumero(d, numero, pin, avisar) {
   return enTransaccion(async (client) => {
     const { rows: [e] } = await client.query(
       `SELECT e.id, e.numero_empleado, e.nombre, e.pin_hash, e.sucursal_id, e.puede_checar_otras_sucursales,
-              e.pin_fallos, e.pin_ultimo_fallo_at, e.pin_bloqueado_hasta, s.nombre AS sucursal,
+              e.pin_fallos, e.pin_ultimo_fallo_at, e.pin_bloqueado_hasta, ${sqlNombreSucursal('s')} AS sucursal,
               (e.pin_bloqueado_hasta > NOW()) AS bloqueado,
               CEIL(EXTRACT(EPOCH FROM (e.pin_bloqueado_hasta - NOW())) / 60)::int AS minutos,
               (e.pin_ultimo_fallo_at IS NULL OR e.pin_ultimo_fallo_at < NOW() - make_interval(mins => $3)) AS fallos_viejos
@@ -681,7 +682,7 @@ export async function listarChecadas(negocioId, { fecha } = {}) {
   const { rows } = await pool.query(
     `SELECT c.id, c.tipo, c.hora_oficial, c.hora_dispositivo, c.foto, c.foto_motivo, c.origen, c.revision, host(c.ip) AS ip, c.sincronizada_at,
             ROUND(EXTRACT(EPOCH FROM (c.hora_dispositivo - c.hora_oficial)))::int AS desfase_segundos,
-            e.id AS empleado_id, e.numero_empleado, e.nombre AS empleado, s.nombre AS sucursal, d.nombre AS dispositivo,
+            e.id AS empleado_id, e.numero_empleado, e.nombre AS empleado, ${sqlNombreSucursal('s')} AS sucursal, d.nombre AS dispositivo,
             to_char(COALESCE($2::date, ${hoyPersonalSql()}), 'YYYY-MM-DD') AS fecha
        FROM xecador_checadas c
        JOIN xecador_empleados e ON e.id = c.empleado_id AND e.negocio_id = c.negocio_id
@@ -886,7 +887,7 @@ export async function listarParaRevisar(negocioId, { dias = 31 } = {}) {
   const n = diasRevisar(dias);
   const { rows } = await pool.query(
     `SELECT c.id, c.tipo, c.hora_oficial, c.hora_dispositivo, c.origen, c.revision, c.foto, c.foto_motivo, host(c.ip) AS ip, c.sincronizada_at,
-            c.empleado_id, e.numero_empleado, e.nombre AS empleado, s.nombre AS sucursal, d.nombre AS dispositivo,
+            c.empleado_id, e.numero_empleado, e.nombre AS empleado, ${sqlNombreSucursal('s')} AS sucursal, d.nombre AS dispositivo,
             to_char(c.hora_oficial AT TIME ZONE '${zonaPersonal()}', 'YYYY-MM-DD') AS fecha
        FROM xecador_checadas c
        JOIN xecador_empleados e ON e.id = c.empleado_id AND e.negocio_id = c.negocio_id

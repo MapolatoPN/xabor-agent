@@ -49,7 +49,7 @@ export function asistenciaDelDia(dia, hoy) {
   if (dia.pendientes || dia.incompletos || notas.includes('asistencia_en_ausencia')) {
     return estado('revision', '!', notas.includes('asistencia_en_ausencia') ? 'Checada durante una ausencia aprobada' : dia.incompletos ? 'Turno incompleto' : 'Checadas por revisar');
   }
-  if (dia.sin_jornada) return estado('revision', '!', 'Sin jornada asignada');
+  if (dia.sin_jornada) return estado('revision', '!', 'Sin horario base');
   if (dia.ausencia || (dia.falta && dia.justificada)) {
     const categoria = dia.ausencia?.categoria || dia.ajustes?.falta?.categoria || 'otro';
     const [simbolo, titulo] = categorias[categoria] || categorias.otro;
@@ -61,9 +61,9 @@ export function asistenciaDelDia(dia, hoy) {
     if (dia.fecha > hoy) return estado('revision', '!', 'Registro en una fecha futura');
     if (!dia.jornada || dia.festivo) return estado('fuera_jornada', '+', dia.festivo ? 'Asistió en descanso obligatorio' : 'Asistió en su descanso');
     if (dia.retardo || dia.salida_antes || dia.dentro < dia.programado) {
-      return estado('parcial', '!', dia.retardo ? 'Retardo' : dia.salida_antes ? 'Salida antes de tiempo' : 'Jornada parcial');
+      return estado('parcial', '!', dia.retardo ? 'Retardo' : dia.salida_antes ? 'Salida antes de tiempo' : 'Día incompleto');
     }
-    return estado('completa', '✓', 'Jornada completa');
+    return estado('completa', '✓', 'Día completo');
   }
   if (dia.festivo) return estado('descanso', '—', 'Descanso obligatorio');
   if (!dia.jornada) return estado('descanso', '—', 'Descanso');

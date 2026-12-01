@@ -1,4 +1,4 @@
-import { asistenciaDelDia, asistenciaDelEmpleado, coincideAsistencia, fechaDeCorte } from './personal-asistencia-modelo.js?v=174f4';
+import { asistenciaDelDia, asistenciaDelEmpleado, coincideAsistencia, fechaDeCorte } from './personal-asistencia-modelo.js?v=177f7';
 
 const $ = id => document.getElementById(id);
 const texto = (tag, valor, clase) => { const el=document.createElement(tag);el.textContent=valor;if(clase)el.className=clase;return el; };
@@ -36,7 +36,7 @@ function detalle(resumen, celda, boton) {
   boton.setAttribute('aria-pressed','true');
   contenedor.append(texto('h4',`${resumen.empleado.nombre} · ${fechaCorta(d.fecha)}`),texto('p',celda.titulo));
   const horario=d.jornada?`${d.jornada.entrada} a ${d.jornada.salida}`:'Sin horario de trabajo este día';
-  contenedor.append(texto('p',`Jornada: ${horario}. Horas trabajadas: ${hm(d.trabajado||0)} h.`));
+  contenedor.append(texto('p',`Horario: ${horario}. Horas trabajadas: ${hm(d.trabajado||0)} h.`));
   if(d.turnos?.length)contenedor.append(texto('p',d.turnos.map(t=>`${t.entrada?horaLocal(t.entrada):'Sin entrada'} → ${t.salida?horaLocal(t.salida):d.en_curso?'En turno':'Sin salida'}`).join(' · ')));
   if(d.retardo)contenedor.append(texto('p',`Retardo: ${d.retardo} min.`));
   if(d.salida_antes)contenedor.append(texto('p',`Salida anticipada: ${d.salida_antes} min.`));
@@ -57,7 +57,7 @@ function actualizar(empleados,reporte) {
   limpiar();
   const modelos=empleados.map(e=>asistenciaDelEmpleado(e,{hoy,domingo}));
   const visibles=modelos.filter(e=>coincideAsistencia(e,$('as-filtro').value));
-  $('as-periodo').textContent=`${fechaCorta(lunes)} – ${fechaCorta(domingo)} · `+(domingo>=hoy?'La semana sigue en curso. Una falta se marca cuando termina la jornada.':'Semana terminada. Toca una casilla para ver el detalle.');
+  $('as-periodo').textContent=`${fechaCorta(lunes)} – ${fechaCorta(domingo)} · `+(domingo>=hoy?'La semana sigue en curso. Una falta se marca cuando termina su turno.':'Semana terminada. Toca una casilla para ver el detalle.');
   for(const [titulo,valor] of [['Semana cumplida',visibles.filter(e=>e.tipo==='cumplida').length],['Con faltas',visibles.filter(e=>e.faltas).length],['Por revisar',visibles.filter(e=>e.revision).length]]){
     const el=document.createElement('div');el.className='as-contador';el.append(texto('span',titulo),texto('strong',valor));$('as-contadores').append(el);
   }
@@ -78,7 +78,7 @@ function actualizar(empleados,reporte) {
     }
     const balance=document.createElement('div');balance.className='as-balance';balance.setAttribute('role','cell');
     const esperadas=r.programados-r.justificadas,enTurno=r.dias.filter(d=>d.tipo==='curso').length;
-    const cuenta=!r.programados?(r.dias.some(c=>c.dia.sin_jornada&&c.dia.empleado!==false)?'Falta asignar jornada':'Sin días de trabajo programados')
+    const cuenta=!r.programados?(r.dias.some(c=>c.dia.sin_jornada&&c.dia.empleado!==false)?'Falta su horario base':'Sin días de trabajo programados')
       :!esperadas?plural(r.justificadas,'ausencia justificada','ausencias justificadas')
       :`${r.asistencias} de ${esperadas} asistencias${r.justificadas?` · ${plural(r.justificadas,'justificada','justificadas')}`:''}${enTurno?` · ${enTurno} en turno`:''}`;
     balance.append(texto('span',r.titulo,`as-estado as-${r.tipo}`),texto('p',cuenta));fila.append(balance);matriz.append(fila);

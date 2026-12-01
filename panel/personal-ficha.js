@@ -8,7 +8,7 @@
 //   · «Capturar sueldos»: todo el equipo en una tabla, en un solo paso.
 // Los sueldos no se editan ni se borran: cada cambio es una versión nueva
 // (xecador_sueldos, migración 171), con quién, cuándo y por qué.
-import { pesos, decimal, leerImporte, lunesDe, sueldoVigente, tarifaDelSueldo, nombreDelMes, mesVecino, semanasDelMes, asistenciaDelMes } from './personal-ficha-modelo.js?v=175f5';
+import { pesos, decimal, leerImporte, lunesDe, sueldoVigente, tarifaDelSueldo, nombreDelMes, mesVecino, semanasDelMes, asistenciaDelMes } from './personal-ficha-modelo.js?v=177f7';
 import { estadoDeHoy } from './personal-hoy-modelo.js?v=175f5';
 
 const $ = (id) => document.getElementById(id);
@@ -291,7 +291,7 @@ function pintarHorario(error) {
     ul.append(li);
   });
   const hoy = hoyLocal();
-  cuerpo.append(ul, el('p', `${TIPO_JORNADA[v.tipo] || v.tipo} · ${v.vigente_desde > hoy ? 'empieza' : 'vigente desde'} el ${fechaCorta(v.vigente_desde)}`, 'pista-bloque'));
+  cuerpo.append(ul, el('p', `${TIPO_JORNADA[v.tipo] || v.tipo} · ${v.vigente_desde > hoy ? 'empieza' : 'aplica desde'} el ${fechaCorta(v.vigente_desde)}`, 'pista-bloque'));
   if (f.e.usa_calendario) cuerpo.append(el('p', 'Además tiene turnos por fecha en Horarios: esos días mandan sobre el horario base.', 'pista-bloque'));
 }
 
@@ -410,9 +410,10 @@ let SU = null;   // { e, base, actual, horario, clave, firma }
 let turnoSu = 0;
 function textoDesde(campo, salida) {
   const v = $(campo).value;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { $(salida).textContent = 'Elige la semana en que empieza a aplicar.'; return null; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) { $(salida).textContent = 'Elige desde cuándo aplica.'; return null; }
   const l = lunesDe(v);
-  $(salida).textContent = `Aplica desde el lunes ${fechaCorta(l)}. Los sueldos van por semana, de lunes a domingo.`;
+  // Los sueldos van por semana: el cambio cubre la semana entera del día elegido.
+  $(salida).textContent = `Aplica a toda la semana del lunes ${fechaCorta(l)} (de lunes a domingo). Las semanas anteriores no se modifican.`;
   return l;
 }
 function pintarTarifaSu() {
@@ -426,7 +427,7 @@ function pintarTarifaSu() {
 async function cambiarSueldo(e, op) {
   cerrarMenu(false);
   // Fase 6: la prenómina lo abre en la semana que se revisa ({ desde: lunes }).
-  const desde = typeof op?.desde === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(op.desde) ? op.desde : lunesDe(hoyLocal());
+  const desde = typeof op?.desde === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(op.desde) ? op.desde : hoyLocal();
   const mio = ++turnoSu;
   SU = null;
   $('su-titulo').textContent = `Sueldo de ${e.nombre}`;
@@ -444,7 +445,7 @@ async function cambiarSueldo(e, op) {
     if (sesionCaida(r)) { $('dlg-sueldo').close(); return manejarError(r); }
     $('su-actual').textContent = ''; $('su-error').textContent = textoDeError(r, 'consultar el sueldo'); return;
   }
-  const { actual } = sueldoVigente(s.datos.historial, desde);
+  const { actual } = sueldoVigente(s.datos.historial, lunesDe(desde));
   SU = { e, base: s.datos.base, actual, horario: j.datos.vigente || null, clave: null, firma: null };
   $('su-actual').textContent = actual ? `Ahora: ${pesos(actual.semanal_centavos)} por semana, desde el lunes ${fechaCorta(actual.semana_desde)}.` : 'Todavía no tiene sueldo capturado.';
   if (actual) $('su-semanal').value = decimal(actual.semanal_centavos);
@@ -469,7 +470,7 @@ $('su-form').addEventListener('submit', async (ev) => {
   if (semanal.vacio) return error('Escribe el sueldo semanal.', 'su-semanal');
   if (semanal.error) return error(semanal.error, 'su-semanal');
   const lunes = textoDesde('su-desde', 'su-desde-texto');
-  if (!lunes) return error('Elige desde qué semana aplica.', 'su-desde');
+  if (!lunes) return error('Elige desde cuándo aplica.', 'su-desde');
   let hora = '';
   if ($('su-otra').checked) {
     const h = leerImporte($('su-hora').value);
@@ -510,7 +511,7 @@ function cuentaSs() {
 }
 // Fase 6: la prenómina la abre para SU semana ({ desde: lunes }); sin eso, desde esta semana.
 async function capturarSueldos(op) {
-  const desde = typeof op?.desde === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(op.desde) ? op.desde : lunesDe(hoyLocal());
+  const desde = typeof op?.desde === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(op.desde) ? op.desde : hoyLocal();
   const activos = EMPLEADOS.filter((e) => e.estatus === 'activo').sort((a, b) => a.numero_empleado - b.numero_empleado);
   if (!activos.length) { aviso('Da de alta un empleado primero.'); return; }
   const mio = ++turnoSs;
@@ -540,7 +541,7 @@ async function capturarSueldos(op) {
     f.input.placeholder = 'Ej. 2,500.00';
     if (!r.ok) { f.nota.textContent = textoDeError(r, 'consultar su sueldo'); f.tr.classList.add('ss-mal'); return; }
     f.cargado = true; f.base = r.datos.base;
-    f.actual = sueldoVigente(r.datos.historial, desde).actual;
+    f.actual = sueldoVigente(r.datos.historial, lunesDe(desde)).actual;
     f.input.disabled = false;
     if (f.actual) f.input.value = decimal(f.actual.semanal_centavos); else f.tr.classList.add('ss-falta');
   });
@@ -557,7 +558,7 @@ $('ss-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   if ($('ss-guardar').disabled) return;
   const lunes = textoDesde('ss-desde', 'ss-desde-texto');
-  if (!lunes) { $('ss-error').textContent = 'Elige desde qué semana aplican.'; $('ss-desde').focus(); return; }
+  if (!lunes) { $('ss-error').textContent = 'Elige desde cuándo aplican.'; $('ss-desde').focus(); return; }
   const motivo = $('ss-motivo').value.trim();
   if (!motivo) { $('ss-error').textContent = 'Escribe el motivo.'; $('ss-motivo').focus(); return; }
   // Primero se revisa todo; si un renglón está mal, no se manda ninguno.
