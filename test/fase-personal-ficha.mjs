@@ -296,7 +296,7 @@ try{
  });
  await t('16. Cambiar sueldo: la tarifa se recalcula al escribir y «Usar otra tarifa» la fija a mano',async()=>{
   await abrirFicha(ana.id);await page.click('#fi-sueldo .fi-acc');await page.waitForFunction(()=>document.querySelector('#dlg-sueldo').open&&!document.querySelector('#su-guardar').disabled);
-  assert.equal(await page.$eval('#su-semanal',x=>x.value),'2500.00');assert.equal(await page.$eval('#su-desde',x=>x.value),LUNES);
+  assert.equal(await page.$eval('#su-semanal',x=>x.value),'2500.00');assert.equal(await page.$eval('#su-desde',x=>x.value),hoy,'la caja muestra hoy; se guarda el lunes de su semana');
   assert.match(await page.$eval('#su-auto-texto',x=>x.textContent),/\$52\.08\/h/);
   await page.$eval('#su-semanal',x=>{x.value='';});await page.type('#su-semanal','3,000');
   assert.equal(await page.$eval('#su-auto-texto',x=>x.textContent),'Calculada automáticamente: $62.50/h');
@@ -332,7 +332,7 @@ try{
   assert.deepEqual(filas.map(f=>f[0]),['Ana Torres','Luis García','Sofía Méndez','Rosa '+XSS],'solo activos, en orden de número');
   assert.deepEqual(filas[0].slice(1),['Cocina','3100.00']);assert.equal(filas[1][2],'');
   assert.equal(await page.$eval('#ss-cuenta',x=>x.textContent),'Falta el sueldo de 3 de 4 empleados.');
-  assert.equal(await page.$eval('#ss-desde',x=>x.value),LUNES);
+  assert.equal(await page.$eval('#ss-desde',x=>x.value),hoy,'la caja muestra hoy; se guarda el lunes de su semana');
   const fila=id=>`#ss-filas tr[data-empleado="${id}"] input`;
   await page.type(fila(luis.id),'2,800');await page.type(fila(sofia.id),'dos mil');
   assert.equal(await page.$eval('#ss-cuenta',x=>x.textContent),'Falta el sueldo de 1 de 4 empleados.');

@@ -131,10 +131,13 @@ try {
     assert.equal(disp.dispositivo.sucursal, NEGOCIO, 'al autorizar la tablet');
     // Lo guardado sigue igual.
     assert.equal((await pool.query('SELECT nombre FROM sucursales WHERE id=$1', [principal])).rows[0].nombre, 'Principal');
-    // La exportación legal entrega el nombre guardado.
+    // La exportación legal entrega el nombre guardado. La entrada sin salida va el
+    // domingo pasado: cae en la última semana terminada, la que abre la prenómina
+    // (la prueba 14 busca su «1 empleado con turnos incompletos»), cualquier día que se corra.
+    const domingoPasado = sumarDias(LUNES, -1);
     await pool.query(`INSERT INTO xecador_checadas(negocio_id,empleado_id,sucursal_id,dispositivo_id,tipo,hora_oficial,clave,foto,revision)
-      VALUES($1,$2,$3,$4,'entrada',$5,$6,'no_requerida','{}')`, [nid, ana.id, principal, disp.dispositivo.id, `${sumarDias(hoy, -1)}T08:00:00-06:00`, randomUUID()]);
-    const csv = (await X.exportarCsv(nid, { desde: sumarDias(hoy, -1), hasta: hoy })).contenido;
+      VALUES($1,$2,$3,$4,'entrada',$5,$6,'no_requerida','{}')`, [nid, ana.id, principal, disp.dispositivo.id, `${domingoPasado}T08:00:00-06:00`, randomUUID()]);
+    const csv = (await X.exportarCsv(nid, { desde: domingoPasado, hasta: hoy })).contenido;
     assert.ok(csv.includes('Principal'), 'el registro legal dice «Principal»');
     // «Sucursal principal» (registro Básico) y con espacios o mayúsculas también; un nombre propio, tal cual.
     const { rows } = await pool.query(`SELECT ${sqlNombreSucursal('s')} AS n FROM (VALUES ('Sucursal principal',$1::uuid),(' PRINCIPAL ',$1::uuid),('Obispado',$1::uuid),(NULL,$1::uuid)) s(nombre,negocio_id)`, [nid]);

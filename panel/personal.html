@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/personal-asistencia.css?v=177f7">
 <link rel="stylesheet" href="/personal-calendario.css?v=174f3">
 <link rel="stylesheet" href="/personal-ficha.css?v=177f7">
-<link rel="stylesheet" href="/personal-prenomina.css?v=175f6">
+<link rel="stylesheet" href="/personal-prenomina.css?v=178i1">
 <!--
   Xecador · directorio de empleados (primer entregable).
 
@@ -295,8 +295,8 @@
   <section id="prenomina" class="oculto"></section>
   <section id="ausencias" class="oculto">
     <div class="bloque">
-      <div class="bloque-cab"><div><h2>Permisos y vacaciones</h2><p class="pista-bloque">Registra un periodo completo y revisa las solicitudes de tu equipo.</p></div>
-        <div class="atajos"><button class="btn" type="button" id="au-nueva">+ Registrar periodo</button><button class="btn sec" type="button" id="au-vacaciones">Días de vacaciones</button></div></div>
+      <div class="bloque-cab"><div><h2>Permisos y vacaciones</h2><p class="pista-bloque">Registra permisos, vacaciones e incapacidades del IMSS, y revisa las solicitudes de tu equipo.</p></div>
+        <div class="atajos"><button class="btn" type="button" id="au-nueva">+ Registrar periodo</button><button class="btn" type="button" id="au-incapacidad">+ Registrar incapacidad</button><button class="btn sec" type="button" id="au-vacaciones">Días de vacaciones</button></div></div>
       <div class="barra"><input type="search" id="au-buscar" placeholder="Buscar empleado" aria-label="Buscar solicitudes de un empleado"><select id="au-estado" aria-label="Estado de las solicitudes" style="width:auto"><option value="pendiente">Pendientes</option><option value="aprobada">Aprobadas</option><option value="todas">Todas</option><option value="cancelada">Canceladas</option><option value="rechazada">Rechazadas</option></select></div>
       <p id="au-error" class="error-linea" role="alert"></p><div class="lista" id="au-lista"></div>
       <button class="btn sec oculto" type="button" id="au-mas" style="margin-top:12px">Ver más solicitudes</button>
@@ -2636,12 +2636,12 @@ $('dlg-pin').addEventListener('close', olvidarPin);
 })();
 </script>
 <script type="module" src="/personal-jornada-tipo.js?v=177f7"></script>
-<script src="/personal-operacion.js?v=174f4"></script>
+<script src="/personal-operacion.js?v=178i1"></script>
 <script src="/personal-calendario.js?v=177f7"></script>
-<script src="/personal-prenomina.js?v=177f7"></script>
+<script src="/personal-prenomina.js?v=178i1"></script>
 <script src="/personal-vacaciones.js?v=173"></script>
 <script type="module" src="/personal-asistencia.js?v=177f7"></script>
 <script type="module" src="/personal-hoy.js?v=177f7"></script>
-<script type="module" src="/personal-ficha.js?v=177f7"></script>
+<script type="module" src="/personal-ficha.js?v=178i1"></script>
 </body>
 </html>

@@ -62,7 +62,7 @@ async function diasElegibles(q,nid,e,desde,hasta) {
  for(let fecha=desde;fecha<=hasta;fecha=sumarDias(fecha,1)) {
   if(empleadoEnFecha(fecha,periodos) && jornadaDelDia(jornadas,fecha,calendario).dia && !descansoObligatorio(fecha)) dias.push(fecha);
  }
- if(!dias.length) fallar('El periodo no tiene días de trabajo. Revisa las fechas y la jornada del empleado.','SIN_DIAS_LABORALES');
+ if(!dias.length) fallar('El periodo no tiene días de trabajo. Revisa las fechas y el horario del empleado.','SIN_DIAS_LABORALES');
  return dias;
 }
 export async function saldoVacaciones(nid,empleadoId,anio,q=pool) {
@@ -124,25 +124,77 @@ async function decidir(q,nid,a,accion,motivo,{actorId=null,dispositivoId=null,em
  const {rows:[actual]}=await q.query(seleccionar+' WHERE a.negocio_id=$1 AND a.id=$2',[nid,a.id]);
  return publico(actual);
 }
+// Incapacidades del IMSS (migración 178, 1-dic-2026). El administrador captura
+// el certificado: tipo (ramo), inicial/subsecuente/recaída, folio y días
+// autorizados. La ausencia y su decisión siguen siendo las de siempre; el
+// detalle va en xecador_incapacidades y el motivo de la ausencia se arma con
+// él, para que la lista, la ficha y la semana lo muestren sin cambiar su forma.
+// Una incapacidad sin certificado (tablet, pantallas viejas) se sigue aceptando.
+export const RAMOS_INCAPACIDAD={enfermedad_general:'Enfermedad general',riesgo_trabajo:'Riesgo de trabajo',maternidad:'Maternidad'};
+export const CERTIFICADOS_INCAPACIDAD={inicial:'inicial',subsecuente:'subsecuente',recaida:'recaída'};
+const MESES_CORTOS=['ene','feb','mar','abr','may','jun','jul','ago','sep','oct','nov','dic'];
+const fechaLegible=f=>`${Number(f.slice(8,10))} ${MESES_CORTOS[Number(f.slice(5,7))-1]} ${f.slice(0,4)}`;
+function leerIncapacidad(b,desde,hasta,{dispositivoId}) {
+ const x=b.incapacidad;
+ if(x===undefined||x===null) return null;
+ if(dispositivoId) fallar('El certificado de incapacidad lo captura el administrador','SIN_PERMISO',403);
+ if(b.categoria!=='incapacidad'||typeof x!=='object'||Array.isArray(x)) fallar('Los datos del certificado solo van con una incapacidad','INCAPACIDAD_INVALIDA');
+ if(!Object.hasOwn(RAMOS_INCAPACIDAD,x.ramo)) fallar('Elige el tipo de incapacidad: enfermedad general, riesgo de trabajo o maternidad','RAMO_INVALIDO');
+ if(!Object.hasOwn(CERTIFICADOS_INCAPACIDAD,x.certificado)) fallar('Elige si el certificado es inicial, subsecuente o recaída','CERTIFICADO_INVALIDO');
+ const dias=x.dias;
+ if(!Number.isInteger(dias)||dias<1||dias>366) fallar('Escribe los días autorizados del certificado, de 1 a 366','DIAS_INVALIDOS');
+ const fin=sumarDias(desde,dias-1);
+ if(fin!==hasta) fallar(`Con ${dias} ${dias===1?'día autorizado':'días autorizados'} desde el ${fechaLegible(desde)}, la incapacidad termina el ${fechaLegible(fin)}. Revisa las fechas.`,'DIAS_NO_COINCIDEN');
+ let folio=null;
+ if(x.folio!==undefined&&x.folio!==null&&!(typeof x.folio==='string'&&!x.folio.trim())) {
+  if(typeof x.folio!=='string') fallar('Escribe el folio como viene en el certificado','FOLIO_INVALIDO');
+  folio=x.folio.toUpperCase().replace(/\s+/g,'');
+  if(!/^[A-Z0-9-]{4,20}$/.test(folio)) fallar('El folio lleva de 4 a 20 letras o números, como viene en el certificado','FOLIO_INVALIDO');
+ }
+ let nota='';
+ if(b.motivo!==undefined&&b.motivo!==null&&!(typeof b.motivo==='string'&&!b.motivo.trim())) nota=exigirMotivo(b.motivo,200);
+ const motivo=[RAMOS_INCAPACIDAD[x.ramo],`certificado ${CERTIFICADOS_INCAPACIDAD[x.certificado]}`,folio?`folio ${folio}`:'sin folio',nota].filter(Boolean).join(' · ');
+ return {ramo:x.ramo,certificado:x.certificado,folio,dias,motivo};
+}
+async function detalleIncapacidad(q,nid,ausenciaId) {
+ const {rows:[d]}=await q.query('SELECT ramo,certificado,folio,dias_autorizados FROM xecador_incapacidades WHERE negocio_id=$1 AND ausencia_id=$2',[nid,ausenciaId]);
+ return d||null;
+}
 export async function crearAusencia(nid,b,{actorId=null,dispositivoId=null,empleadoId=null}={}) {
  exigirId(nid,'Negocio');if(actorId) exigirId(actorId,'Administrador');if(dispositivoId) exigirId(dispositivoId,'Tablet');
  if(!!actorId===!!dispositivoId) fallar('No se pudo identificar al solicitante','AUTOR_REQUERIDO',401);
  const eid=exigirId(dispositivoId?empleadoId:b?.empleado_id,'Empleado'),clave=exigirId(b?.clave,'Operación');
- const desde=exigirFecha(b.desde),hasta=exigirFecha(b.hasta),motivo=exigirMotivo(b.motivo);
+ const desde=exigirFecha(b.desde),hasta=exigirFecha(b.hasta),inc=leerIncapacidad(b,desde,hasta,{dispositivoId}),motivo=inc?inc.motivo:exigirMotivo(b.motivo);
  if(hasta<desde || Date.parse(hasta)-Date.parse(desde)>365*86400000) fallar('El periodo puede cubrir hasta 366 días y debe terminar después de iniciar','PERIODO_INVALIDO');
  if(!CATEGORIAS_AUSENCIA.includes(b.categoria)) fallar('Elige permiso, vacaciones o incapacidad','CATEGORIA_INVALIDA');
- const aprobar=!!actorId && b.aprobar===true;
+ // Con su certificado, la incapacidad queda aprobada al registrarla: la captura el administrador.
+ const aprobar=!!actorId && (inc?true:b.aprobar===true);
+ const incapacidad=inc?{ramo:inc.ramo,certificado:inc.certificado,folio:inc.folio,dias_autorizados:inc.dias}:undefined;
  return transaccion(async q=>{
   const e=await cargarEmpleado(q,nid,eid,{bloquear:true});
   const {rows:[previa]}=await q.query(seleccionar+' WHERE a.negocio_id=$1 AND a.clave=$2',[nid,clave]);
   if(previa) {
    if(previa.empleado_id!==eid || previa.desde!==desde || previa.hasta!==hasta || previa.motivo!==motivo || previa.categoria!==b.categoria || previa.aprobacion_inmediata!==aprobar || previa.creado_por!==actorId || previa.dispositivo_id!==dispositivoId) fallar('Esta operación ya se usó con otros datos','OPERACION_CAMBIO',409);
-   return {solicitud:publico(previa),repetida:true};
+   const det=previa.categoria==='incapacidad'?await detalleIncapacidad(q,nid,previa.id):null;
+   if(!!det!==!!inc || inc&&(det.ramo!==inc.ramo||det.certificado!==inc.certificado||det.folio!==inc.folio||det.dias_autorizados!==inc.dias)) fallar('Esta operación ya se usó con otros datos','OPERACION_CAMBIO',409);
+   return {solicitud:publico(previa),repetida:true,...(incapacidad?{incapacidad}:{})};
+  }
+  if(inc?.folio) {
+   // Un certificado, un folio: el mismo folio no puede cubrir dos incapacidades vigentes del negocio.
+   await q.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`incapacidad-folio:${nid}:${inc.folio}`]);
+   const {rows:[otra]}=await q.query(`SELECT e.nombre,a.desde::text FROM xecador_incapacidades i
+    JOIN xecador_ausencias a ON a.negocio_id=i.negocio_id AND a.id=i.ausencia_id
+    JOIN xecador_empleados e ON e.negocio_id=a.negocio_id AND e.id=a.empleado_id
+    LEFT JOIN LATERAL (SELECT accion FROM xecador_ausencia_decisiones d WHERE d.negocio_id=a.negocio_id AND d.solicitud_id=a.id ORDER BY d.id DESC LIMIT 1) d ON true
+    WHERE i.negocio_id=$1 AND i.folio=$2 AND COALESCE(d.accion,'pendiente') IN ('pendiente','aprobada') LIMIT 1`,[nid,inc.folio]);
+   if(otra) fallar(`El folio ${inc.folio} ya está registrado en la incapacidad de ${otra.nombre} desde el ${fechaLegible(otra.desde)}. Revisa el certificado.`,'FOLIO_REPETIDO',409);
   }
   await diasElegibles(q,nid,e,desde,hasta);
   const {rows:[a]}=await q.query(`INSERT INTO xecador_ausencias(negocio_id,empleado_id,clave,categoria,desde,hasta,motivo,creado_por,dispositivo_id,aprobacion_inmediata)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id,empleado_id,desde::text,hasta::text,categoria`,[nid,eid,clave,b.categoria,desde,hasta,motivo,actorId,dispositivoId,aprobar]);
-  if(aprobar) return {solicitud:await decidir(q,nid,a,'aprobada',motivo,{actorId},null),repetida:false};
+  if(inc) await q.query(`INSERT INTO xecador_incapacidades(negocio_id,ausencia_id,ramo,certificado,folio,dias_autorizados,creado_por)
+   VALUES($1,$2,$3,$4,$5,$6,$7)`,[nid,a.id,inc.ramo,inc.certificado,inc.folio,inc.dias,actorId]);
+  if(aprobar) return {solicitud:await decidir(q,nid,a,'aprobada',motivo,{actorId},null),repetida:false,...(incapacidad?{incapacidad}:{})};
   const {rows:[actual]}=await q.query(seleccionar+' WHERE a.negocio_id=$1 AND a.id=$2',[nid,a.id]);
   return {solicitud:publico(actual),repetida:false};
  });

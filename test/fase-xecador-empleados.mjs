@@ -380,6 +380,8 @@ if (PARTES.has('A')) {
       + ((await hay('xecador_caras')) ? ', xecador_caras' : '')
       + ((await hay('xecador_aceptaciones')) ? ', xecador_aceptaciones' : '')
       + ((await hay('xecador_ausencias')) ? ', xecador_ausencias, xecador_ausencia_decisiones, xecador_vacaciones_movimientos' : '')
+      // Desde la 178, los certificados de incapacidad apuntan a las ausencias.
+      + ((await hay('xecador_incapacidades')) ? ', xecador_incapacidades' : '')
       + ((await hay('xecador_turnos_calendario')) ? ', xecador_turnos_calendario' : '')
       + ((await hay('xecador_sueldos')) ? ', xecador_sueldos, xecador_prenominas' : '')
       + ((await hay('xecador_vacaciones_politicas')) ? ', xecador_vacaciones_politicas, xecador_vacaciones_automaticas' : '');
