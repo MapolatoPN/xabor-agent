@@ -454,18 +454,36 @@ const sumaDe = (l, campo) => l.reduce((s, x) => s + (Number(x[campo]) || 0), 0);
 const porPiezas = (x, y) => (Number(y.unidades) || 0) - (Number(x.unidades) || 0) || (Number(y.venta) || 0) - (Number(x.venta) || 0)
   || String(x.nombre).localeCompare(String(y.nombre), 'es');
 
-export function porNombreDeMenu(reporte, anterior, r, nombre, prefiere = 'producto') {
+const platillosDe = (reporte) => {
   const vendidos = (reporte?.productos || []).filter((p) => p && !esNombreDeEnvio(p.nombre));
   const claves = new Set(vendidos.map((p) => p.clave));
   const quietos = (reporte?.sin_movimiento?.productos || []).filter((p) => p && !esNombreDeEnvio(p.nombre) && !claves.has(p.clave));
-  const ps = [...vendidos, ...quietos].filter((p) => coincideNombre(p.nombre, nombre));
-  const cs = (reporte?.categorias || []).filter((c) => c && !esNombreDeEnvio(c.nombre) && coincideNombre(c.nombre, nombre));
+  return [...vendidos, ...quietos];
+};
+
+// `menu` (Fase 5.2, bandera asistente_restaurante_preguntas_menu_v1): el
+// «no lo encontré» dice que Xabor no supo cuál es, no que no se vendió.
+export function porNombreDeMenu(reporte, anterior, r, nombre, prefiere = 'producto', { menu = false } = {}) {
+  const coincide = (n) => coincideNombre(n, nombre);
+  const ps = platillosDe(reporte).filter((p) => coincide(p.nombre));
+  const cs = (reporte?.categorias || []).filter((c) => c && !esNombreDeEnvio(c.nombre) && coincide(c.nombre));
   const orden = prefiere === 'categoria' ? [['c', cs], ['p', ps]] : [['p', ps], ['c', cs]];
   const hallado = orden.find(([, l]) => l.length);
-  if (hallado && hallado[0] === 'p') return enfoqueProducto(reporte, anterior, r, ps, nombre);
-  if (hallado) return enfoqueCategoria(reporte, anterior, r, cs, nombre);
+  if (hallado && hallado[0] === 'p') return enfoqueProducto(reporte, anterior, r, ps, coincide);
+  if (hallado) return enfoqueCategoria(reporte, anterior, r, cs, coincide);
+  return noLoEncontre(reporte, r, prefiere, menu);
+}
+
+function noLoEncontre(reporte, r, prefiere, menu) {
   const general = prefiere === 'categoria' ? porCategoria(reporte, r) : porProducto(reporte, r, 'mas');
   if (general.sinDatos) return { ...general, encontrado: false };
+  if (menu) {
+    return {
+      ...general,
+      principal: 'No supe qué platillo de tu menú es',
+      cifra: null, frase: `Escríbelo como aparece en el menú. ${general.principal}.`, sinRedaccion: true, encontrado: false,
+    };
+  }
   return {
     ...general,
     principal: `No encontré ventas de ese platillo ni de esa categoría ${r.etiqueta}`,
@@ -473,10 +491,92 @@ export function porNombreDeMenu(reporte, anterior, r, nombre, prefiere = 'produc
   };
 }
 
-function enfoqueProducto(reporte, anterior, r, ps, nombre) {
+// ─── 4c. Lo que la IA escogió del menú (Fase 5.2) ─────────────────────────
+// `sel`: { platillos, opciones, categorias }, nombres EXACTOS del menú de esta
+// sucursal (preguntas.js ya comprobó que están ahí). Se busca por el nombre
+// completo (sin acentos ni mayúsculas), nunca por parecido. Un platillo del
+// menú sin renglón en el reporte no se vendió en el periodo. Las opciones
+// (lo que se escoge dentro de otro platillo) se cuentan APARTE y nunca se
+// suman a las piezas.
+/** El nombre sin acentos, mayúsculas, signos ni espacios de más: «Hotcakes de Proteína» → «hotcakes de proteina». */
+export function claveDeNombre(s) {
+  return String(s || '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+const enLista = (lista) => { const s = new Set(lista.map(claveDeNombre)); return (n) => s.has(claveDeNombre(n)); };
+const vecesTxt = (n) => `${decimal(n)} ${r1(n) === 1 ? 'vez' : 'veces'}`;
+
+/** Cuántas veces se escogieron esas opciones, en total y por platillo. */
+export function vecesComoOpcion(reporte, opciones) {
+  const coincide = enLista(opciones);
+  const porPlatillo = new Map();
+  let total = 0;
+  for (const g of reporte?.modificadores || []) {
+    if (!g || esNombreDeEnvio(g.producto_nombre)) continue;
+    for (const o of g.opciones || []) {
+      const veces = Number(o?.veces) || 0;
+      if (!veces || !coincide(o.opcion)) continue;
+      total += veces;
+      porPlatillo.set(g.producto_nombre, (porPlatillo.get(g.producto_nombre) || 0) + veces);
+    }
+  }
+  const lista = [...porPlatillo.entries()].map(([platillo, veces]) => ({ platillo, veces: r1(veces) }))
+    .sort((x, y) => y.veces - x.veces || String(x.platillo).localeCompare(String(y.platillo), 'es'));
+  return { total: r1(total), lista };
+}
+const dondeTxt = (lista) => `${conY(lista.slice(0, 3).map((x) => `${x.platillo} (${decimal(x.veces)})`))}${lista.length > 3 ? ' y otros' : ''}`;
+
+export function porSeleccionDelMenu(reporte, anterior, r, sel = {}, prefiere = 'producto') {
+  const platillos = sel.platillos || []; const opciones = sel.opciones || []; const categorias = sel.categorias || [];
+  const conProductos = platillos.length || opciones.length;
+  if (categorias.length && (prefiere === 'categoria' || !conProductos)) {
+    const coincide = enLista(categorias);
+    const cs = (reporte?.categorias || []).filter((c) => c && !esNombreDeEnvio(c.nombre) && coincide(c.nombre));
+    return enfoqueCategoria(reporte, anterior, r, cs.length ? cs : categorias.map((nombre) => ({ nombre, venta: 0 })), coincide);
+  }
+  if (!conProductos) return noLoEncontre(reporte, r, prefiere, true);
+  const op = vecesComoOpcion(reporte, opciones);
+  if (!platillos.length) return enfoqueOpcion(r, opciones, op, vecesComoOpcion(anterior, opciones));
+  const coincide = enLista(platillos);
+  const ps = platillosDe(reporte).filter((p) => coincide(p.nombre));
+  for (const nombre of platillos) {
+    if (!ps.some((p) => claveDeNombre(p.nombre) === claveDeNombre(nombre))) ps.push({ clave: null, nombre, unidades: 0, venta: 0 });
+  }
+  const base = enfoqueProducto(reporte, anterior, r, ps, coincide);
+  if (!op.total) return base;
+  return {
+    ...base,
+    frase: `${base.frase} Como opción dentro de otros platillos se pidió ${vecesTxt(op.total)}: ${dondeTxt(op.lista)}.`,
+    numeros: [...base.numeros, ...op.lista.slice(0, 5).map((x) => ({ e: `Opción en ${x.platillo}`, v: vecesTxt(x.veces), a: '' }))],
+    calcule: `${base.calcule} Aparte, las veces que se escogió ${conY(opciones)} como opción.`,
+    valores: [...base.valores, op.total, ...op.lista.map((x) => x.veces)],
+  };
+}
+
+function enfoqueOpcion(r, opciones, op, antes) {
+  const etq = opciones.length <= 3 ? conY(opciones) : `${entero(opciones.length)} opciones`;
+  const pct = cambio(op.total, antes.total);
+  return respuesta('por_producto', {
+    principal: op.total > 0 ? `${etq} como opción ${r.etiqueta}: ${vecesTxt(op.total)}` : `${etq} no se pidió como opción ${r.etiqueta}`,
+    cifra: pct === null
+      ? { valor: decimal(op.total), nota: 'veces como opción', tono: 'igual' }
+      : { valor: pctTxt(pct), nota: `contra ${r.anterior.etiqueta}`, tono: pct < 0 ? 'baja' : pct > 0 ? 'sube' : 'igual' },
+    frase: [antes.total > 0 ? `${cap(r.anterior.etiqueta)} fueron ${vecesTxt(antes.total)}.` : `${cap(r.anterior.etiqueta)} no se pidió.`,
+      op.lista.length ? `Se pidió en ${dondeTxt(op.lista)}.` : ''].filter(Boolean).join(' '),
+    numeros: [
+      ...op.lista.slice(0, 8).map((x) => ({ e: x.platillo, v: vecesTxt(x.veces), a: '' })),
+      { e: cap(r.anterior.etiqueta), v: vecesTxt(antes.total), a: '' },
+    ],
+    calcule: `las veces que se escogió ${etq} como opción dentro de otros platillos ${r.etiqueta} (${rangoTxt(r.desde, r.hasta)}) contra ${r.anterior.etiqueta}.`,
+    enfoque: `${etq} (como opción)`,
+    encontrado: true,
+    valores: [op.total, antes.total, pct, ...op.lista.map((x) => x.veces)],
+  });
+}
+
+function enfoqueProducto(reporte, anterior, r, ps, coincide) {
   const lista = [...ps].sort(porPiezas);
   const uds = r1(sumaDe(lista, 'unidades')); const venta = r2(sumaDe(lista, 'venta'));
-  const antes = (anterior?.productos || []).filter((p) => p && !esNombreDeEnvio(p.nombre) && coincideNombre(p.nombre, nombre));
+  const antes = (anterior?.productos || []).filter((p) => p && !esNombreDeEnvio(p.nombre) && coincide(p.nombre));
   const udsA = r1(sumaDe(antes, 'unidades')); const ventaA = r2(sumaDe(antes, 'venta'));
   const nombres = lista.map((p) => p.nombre);
   const uno = nombres.length === 1;
@@ -504,13 +604,13 @@ function enfoqueProducto(reporte, anterior, r, ps, nombre) {
   });
 }
 
-function enfoqueCategoria(reporte, anterior, r, cs, nombre) {
+function enfoqueCategoria(reporte, anterior, r, cs, coincide) {
   const todas = (reporte?.categorias || []).filter((c) => c && Number(c.venta) > 0 && !esNombreDeEnvio(c.nombre))
     .sort((x, y) => y.venta - x.venta || String(x.nombre).localeCompare(String(y.nombre), 'es'));
   const total = sumaDe(todas, 'venta');
   const venta = r2(sumaDe(cs, 'venta'));
   const parteC = parte(venta, total);
-  const antes = (anterior?.categorias || []).filter((c) => c && !esNombreDeEnvio(c.nombre) && coincideNombre(c.nombre, nombre));
+  const antes = (anterior?.categorias || []).filter((c) => c && !esNombreDeEnvio(c.nombre) && coincide(c.nombre));
   const ventaA = r2(sumaDe(antes, 'venta'));
   const nombres = [...new Set(cs.map((c) => c.nombre))];
   const etq = nombres.length <= 3 ? conY(nombres) : `${entero(nombres.length)} categorías`;

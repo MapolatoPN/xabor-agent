@@ -191,6 +191,35 @@ export async function leerVentasParaPregunta(db, { negocio, desde, hasta, conPri
 }
 
 /**
+ * Fase 5.2: los nombres del menú de UNA sucursal (platillos, categorías y las
+ * opciones que se escogen dentro de un platillo), para que la IA diga cuál
+ * quiso decir el dueño. Solo nombres, sin precios. Mismo contrato que
+ * leerVentasParaPregunta (cliente propio, solo lectura). Cada tabla se filtra
+ * por el negocio; las opciones, además, por el de su grupo y su platillo.
+ */
+export async function leerMenuParaPregunta(db, { negocio }) {
+  if (!negocio || !esUuid(negocio.id)) { const e = new Error('negocioId requerido'); e.code = 'TENANT_CONTEXT_REQUIRED'; throw e; }
+  const nid = negocio.id;
+  await db.query('BEGIN READ ONLY');
+  try {
+    await db.query(`SET LOCAL statement_timeout = '${MINUTOS_LIMITE}'`);
+    const platillos = (await db.query('SELECT nombre FROM menu_productos WHERE negocio_id = $1', [nid])).rows;
+    const categorias = (await db.query('SELECT nombre FROM menu_categorias WHERE negocio_id = $1', [nid])).rows;
+    const opciones = (await db.query(`
+      SELECT o.nombre FROM menu_modificadores_opciones o
+        JOIN menu_modificadores_grupos g ON g.id = o.grupo_id AND g.negocio_id = $1
+        JOIN menu_productos p ON p.id = g.producto_id AND p.negocio_id = $1
+       WHERE o.negocio_id = $1`, [nid])).rows;
+    await db.query('COMMIT');
+    const nombres = (filas) => filas.map((f) => f.nombre).filter((n) => typeof n === 'string');
+    return { platillos: nombres(platillos), categorias: nombres(categorias), opciones: nombres(opciones) };
+  } catch (e) {
+    await db.query('ROLLBACK').catch(() => {});
+    throw e;
+  }
+}
+
+/**
  * Fase 5: el reporte de Productos de UNA sucursal para cada rango pedido
  * ([{ desde, hasta }]), en el mismo orden. Sin el periodo anterior. Mismo
  * contrato que leerVentasParaPregunta (cliente propio, solo lectura).
