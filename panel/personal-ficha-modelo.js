@@ -2,7 +2,7 @@
 // captura de sueldos. Aquí solo hay cuentas y textos; la pantalla está en
 // personal-ficha.js. Los importes van en centavos (MXN).
 import { tarifaAutomatica } from './personal-tarifa.js?v=175f5';
-import { asistenciaDelDia } from './personal-asistencia-modelo.js?v=174f4';
+import { asistenciaDelDia } from './personal-asistencia-modelo.js?v=177f7';
 
 const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 

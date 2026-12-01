@@ -20,6 +20,7 @@ import { PersonalError } from './personalService.js';
 import { reporteRegistro } from './exportacionService.js';
 import { turnosCrudos } from './exportacionFormato.js';
 import { horasDeLaSemana, esLunes, sumarDias, maximoSemanalHoras, csvHoras } from './horasChecador.js';
+import { sqlNombreSucursal } from './nombreSucursal.js';
 
 const fallar = (mensaje, codigo, http) => { throw new PersonalError(mensaje, codigo, http); };
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -78,7 +79,7 @@ export async function horasDeSemana(negocioId, { semana, sinCambios = null } = {
 
   const { rows: empleados } = await pool.query(
     `SELECT e.id, e.numero_empleado, e.nombre, e.estatus, to_char(e.fecha_ingreso, 'YYYY-MM-DD') AS fecha_ingreso,
-            to_char(e.baja_fecha, 'YYYY-MM-DD') AS baja_fecha, s.nombre AS sucursal
+            to_char(e.baja_fecha, 'YYYY-MM-DD') AS baja_fecha, ${sqlNombreSucursal('s')} AS sucursal
        FROM xecador_empleados e LEFT JOIN sucursales s ON s.id = e.sucursal_id AND s.negocio_id = e.negocio_id
       WHERE e.negocio_id = $1
         AND (e.id = ANY($3::uuid[]) OR e.fecha_ingreso IS NULL OR e.fecha_ingreso <= $2::date)

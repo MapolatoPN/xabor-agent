@@ -7,12 +7,14 @@ import { periodosLaborales, empleadoEnFecha } from './periodosLaborales.js';
 import { jornadasCalendario, turnosCalendario, crucesCalendario, consultasCalendario } from './calendarioPersonalDatos.js';
 import { ausenciasDelPeriodo } from './ausenciasPersonal.js';
 import { celdaCsv, local } from './exportacionFormato.js';
+import { tipoDelTurno, avisoTurnoLargo } from '../../panel/personal-jornada-tipo.js';
+import { sqlNombreSucursal } from './nombreSucursal.js';
 
 const claveDia=(eid,fecha)=>`${eid}:${fecha}`;
 function semanaValida(v){exigirFecha(v);if(!esLunes(v)||sumarDias(v,6)>'2100-12-31')fallar('Elige el lunes de la semana','SEMANA_INVALIDA');return v;}
 async function contexto(q,nid,desde,hasta,ids=null){
  const {rows:[reloj]}=await q.query("SELECT clock_timestamp() AS ahora,to_char(clock_timestamp() AT TIME ZONE $1,'YYYY-MM-DD') AS hoy",[zonaPersonal()]);
- const {rows:empleados}=await q.query(`SELECT e.id,e.numero_empleado AS numero,e.nombre,e.estatus,e.fecha_ingreso::text,e.baja_fecha::text,s.nombre AS sucursal
+ const {rows:empleados}=await q.query(`SELECT e.id,e.numero_empleado AS numero,e.nombre,e.estatus,e.fecha_ingreso::text,e.baja_fecha::text,${sqlNombreSucursal('s')} AS sucursal
   FROM xecador_empleados e LEFT JOIN sucursales s ON s.id=e.sucursal_id AND s.negocio_id=e.negocio_id
   WHERE e.negocio_id=$1 AND ($2::uuid[] IS NULL OR e.id=ANY($2)) ORDER BY e.numero_empleado`,[nid,ids]);
  const eids=empleados.map(e=>e.id);
@@ -67,9 +69,12 @@ function cambioValido(v){
  if(!['turno','descanso','habitual'].includes(v.accion))fallar('Elige turno, descanso o jornada habitual','ACCION_INVALIDA');
  let tipo=null,entrada=null,salida=null;
  if(v.accion==='turno'){
-  tipo=v.tipo;entrada=v.entrada;salida=v.salida;
-  if(!['diurna','nocturna','mixta'].includes(tipo)||![entrada,salida].every(h=>typeof h==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(h))||entrada===salida)fallar('Indica el tipo y las horas de entrada y salida en formato de 24 horas','HORARIO_INVALIDO');
-  if(tipo==='diurna'&&salida<entrada)fallar('La salida está antes de la entrada. Revisa a.m./p.m. o elige nocturna o mixta si termina al día siguiente.','HORARIO_INVALIDO');
+  entrada=v.entrada;salida=v.salida;
+  if(![entrada,salida].every(h=>typeof h==='string'&&/^([01]\d|2[0-3]):[0-5]\d$/.test(h))||entrada===salida)fallar('Indica las horas de entrada y salida en formato de 24 horas','HORARIO_INVALIDO');
+  // Fase 7: el tipo se calcula con las horas (lo que mande el panel se ignora),
+  // y un turno que pasa de la medianoche y dura más de 12 h es un a. m. por p. m.
+  const largo=avisoTurnoLargo(entrada,salida);if(largo)fallar(largo,'HORARIO_INVALIDO');
+  tipo=tipoDelTurno(entrada,salida);
  }
  return {empleado_id,fecha,base,huella:v.huella,accion:v.accion,tipo,entrada,salida};
 }

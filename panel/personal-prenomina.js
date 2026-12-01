@@ -111,6 +111,9 @@
   return calcular();
  }
 
+ // «1 empleado con…», no «1 empleados con…» (Fase 7). El servidor manda el texto en plural.
+ const textoBloqueo = (b) => `${b.cantidad} ${b.cantidad === 1 ? b.texto.replace('empleados', 'empleado').replace('solicitudes', 'solicitud') : b.texto}`;
+
  // ── Pasos ①–④, con su estado real ──────────────────────────────────────
  function pasos(r) {
   const c = r.cierre, cerrada = c.estado === 'cerrada';
@@ -140,7 +143,7 @@
   }
   // Una sola línea que explica el paso en el que vas.
   const ex = $('pn-explica'); ex.replaceChildren();
-  if (!p1) ex.textContent = `Antes de cerrar la semana: ${(c.bloqueos || []).map((b) => `${b.cantidad} ${b.texto}`).join(' · ')}.`;
+  if (!p1) ex.textContent = `Antes de cerrar la semana: ${(c.bloqueos || []).map(textoBloqueo).join(' · ')}.`;
   else if (!p2) ex.textContent = !r.terminada ? `La semana termina el ${diaLargo(sumarDiasLocal(r.semana.lunes, 6))}. Mientras tanto, los montos son preliminares.`
    : c.estado === 'requiere_revision' ? 'Algo cambió en la asistencia después de cerrar (una checada, una corrección o una respuesta del empleado). Ciérrala de nuevo para usar los datos al día.'
     : 'Al cerrar, la prenómina se calcula con la asistencia de ese momento. Los montos de abajo todavía son preliminares.';
@@ -370,7 +373,7 @@
    const r = await post('/api/personal/checador/cierres', { clave: cierreClave, semana: r0.semana.lunes, accion: 'cerrada', base: c.base, huella: c.huella, motivo, aceptar_sin_respuesta: (c.sin_respuesta || 0) > 0 });
    if (!r.ok) {
     if (r.status === 401 || r.status === 403) { $('pn-cierre').close(); return manejarError(r); }
-    const extra = (r.datos?.bloqueos || []).map((x) => `${x.cantidad} ${x.texto}`).join(' · ');
+    const extra = (r.datos?.bloqueos || []).map(textoBloqueo).join(' · ');
     $('pn-cierre-error').textContent = (r.datos?.error || 'No se pudo cerrar la semana.') + (extra ? ` ${extra}.` : '');
     return;
    }

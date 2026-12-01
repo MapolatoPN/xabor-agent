@@ -640,7 +640,6 @@ if (PARTES.has('A')) {
     const LV = [1, 2, 3, 4, 5].map((dia) => ({ dia, entrada: '09:00', salida: '17:00' }));
     const base = { tipo: 'diurna', vigente_desde: '2026-01-05', dias: LV };
     for (const [codigo, datos] of [
-      ['TIPO_JORNADA_INVALIDO', { ...base, tipo: 'larga' }],
       ['VIGENCIA_INVALIDA', { ...base, vigente_desde: undefined }],
       ['VIGENCIA_INVALIDA', { ...base, vigente_desde: '2026-02-30' }],
       ['DIAS_INVALIDOS', { ...base, dias: [] }],
@@ -649,11 +648,11 @@ if (PARTES.has('A')) {
       ['HORARIO_INVALIDO', { ...base, dias: [{ dia: 1, entrada: '25:00', salida: '17:00' }] }],
       ['HORARIO_INVALIDO', { ...base, dias: [{ dia: 1, entrada: '9:00', salida: '17:00' }] }],
       ['HORARIO_INVALIDO', { ...base, dias: [{ dia: 1, entrada: '10:00', salida: '10:00' }] }],
-      // Diurna que cruza la medianoche (17-nov-2026): el «3:00 a. m.» por «3:00 p. m.».
+      // Más de 12 h cruzando la medianoche (17-nov-2026; Fase 7 para cualquier tipo): el «3:00 a. m.» por «3:00 p. m.».
       ['HORARIO_INVALIDO', { ...base, dias: [LV[0], { dia: 2, entrada: '07:00', salida: '03:00' }] }],
     ]) await lanza(codigo, () => P.asignarJornada(N, e.id, datos));
     const cruza = await lanza('HORARIO_INVALIDO', () => P.asignarJornada(N, e.id, { ...base, dias: [{ dia: 6, entrada: '07:00', salida: '03:00' }] }));
-    assert.match(cruza.message, /^El sábado la salida \(03:00\) es antes que la entrada \(07:00\): una jornada diurna no pasa de la medianoche\./);
+    assert.match(cruza.message, /^El sábado el turno de 07:00 a 03:00 terminaría al día siguiente y duraría 20 h\. Si sale por la tarde, revisa que diga p\.m\./);
     assert.deepStrictEqual(await P.obtenerJornadas(N, e.id), { vigente: null, versiones: [] }, 'nada a medias');
     const j1 = await P.asignarJornada(N, e.id, base, { actorId: ADMIN_A });
     assert.deepStrictEqual([j1.tipo, j1.vigente_desde, j1.dias.length, j1.dias[0]], ['diurna', '2026-01-05', 5, { dia: 1, entrada: '09:00', salida: '17:00' }]);
@@ -1220,7 +1219,7 @@ if (PARTES.has('B')) {
     assert.deepStrictEqual([mal.status, mal.datos.codigo], [400, 'HORARIO_INVALIDO']);
     const cruza = await http('PUT', `${EMP}/${idD}/jornada`, { cookie: COOKIE_D, cuerpo: { ...JORNADA_OK, dias: [{ dia: 1, entrada: '07:00', salida: '03:00' }] } });
     assert.deepStrictEqual([cruza.status, cruza.datos.codigo], [400, 'HORARIO_INVALIDO']);
-    assert.match(cruza.datos.error, /una jornada diurna no pasa de la medianoche/);
+    assert.match(cruza.datos.error, /terminaría al día siguiente y duraría 20 h/);
     const put = await http('PUT', `${EMP}/${idD}/jornada`, { cookie: COOKIE_D, cuerpo: { ...JORNADA_OK, negocio_id: A } });
     assert.strictEqual(put.status, 200, JSON.stringify(put.datos));
     assert.deepStrictEqual(put.datos.jornada.dias, JORNADA_OK.dias);
@@ -1909,9 +1908,10 @@ if (PARTES.has('C')) {
     };
     await pagina.waitForFunction((id) => !!document.querySelector(`#lista .emp[data-id="${id}"]`) && (EMPLEADOS.find((e) => e.id === id)?.faltantes || []).includes('jornada'), ESPERA, quien.id);
     await abrirJornada();
-    assert.match(await textoDe(pagina, '#jor-actual'), /no tiene jornada/);
-    assert.strictEqual(await pagina.$eval('#jor-desde', (el) => el.value), '2025-07-01', 'la primera rige desde su ingreso');
-    await pagina.select('#jor-tipo', 'mixta');
+    assert.match(await textoDe(pagina, '#jor-actual'), /no tiene horario base/);
+    assert.strictEqual(await pagina.$eval('#jor-desde', (el) => el.value), await hoySql(0), '«¿Desde cuándo aplica?» empieza en hoy');
+    await pagina.click('#jor-desde-ingreso');
+    assert.strictEqual(await pagina.$eval('#jor-desde', (el) => el.value), '2025-07-01', 'la primera puede aplicar desde su ingreso');
     await pagina.click('#jor-d1');
     await ponerValor(pagina, '#jor-e1', '14:00');
     await ponerValor(pagina, '#jor-s1', '22:00');
@@ -1923,30 +1923,31 @@ if (PARTES.has('C')) {
     assert.strictEqual(await visible(pagina, '#jor-c1'), false);
     assert.ok(await pagina.$eval('#dlg-jornada', (d) => d.scrollWidth <= d.clientWidth + 1), 'el diálogo cabe a 390 px');
     await pagina.screenshot({ path: join(process.env.XECADOR_CAPTURAS || tmpdir(), 'xecador-jornada-celular.png') });
-    // Como diurna, el viernes de 14:00 a 02:00 no se manda: el panel avisa sin ir al servidor.
+    assert.strictEqual(await textoDe(pagina, '#jor-tipo'), 'Nocturna', 'el tipo se calcula solo: 6 h de noche el viernes');
+    // El viernes de 14:00 a 04:00 (14 h cruzando la medianoche) no se manda: el panel avisa sin ir al servidor.
     const puts = [];
     const alPedir = (r) => { if (r.method() === 'PUT' && r.url().includes('/jornada')) puts.push(r.url()); };
     pagina.on('request', alPedir);
-    await pagina.select('#jor-tipo', 'diurna');
+    await ponerValor(pagina, '#jor-s5', '04:00');
     await pagina.click('#jor-guardar');
-    await pagina.waitForFunction(() => document.getElementById('jor-error').innerText.includes('una jornada diurna no pasa de la medianoche'), ESPERA);
-    assert.match(await textoDe(pagina, '#jor-error'), /^El viernes la salida \(02:00\) es antes que la entrada \(14:00\)/);
+    await pagina.waitForFunction(() => document.getElementById('jor-error').innerText.includes('terminaría al día siguiente'), ESPERA);
+    assert.match(await textoDe(pagina, '#jor-error'), /^El viernes el turno de 14:00 a 04:00 terminaría al día siguiente y duraría 14 h\./);
     assert.ok(await pagina.$('#dlg-jornada[open]'), 'el diálogo sigue abierto');
     assert.deepStrictEqual(puts, [], 'no se mandó nada');
     pagina.off('request', alPedir);
     await pagina.$eval('#jor-error', (el) => el.scrollIntoView({ block: 'center' }));
     await pagina.screenshot({ path: join(process.env.XECADOR_CAPTURAS || tmpdir(), 'xecador-jornada-diurna-cruza.png') });
-    await pagina.select('#jor-tipo', 'mixta');
+    await ponerValor(pagina, '#jor-s5', '02:00');
     await pagina.click('#jor-guardar');
     await pagina.waitForFunction(() => !document.querySelector('#dlg-jornada[open]'), ESPERA);
     const dias = (await pool.query(
       `SELECT d.dia, to_char(d.entrada, 'HH24:MI') e, to_char(d.salida, 'HH24:MI') s, j.tipo, to_char(j.vigente_desde, 'YYYY-MM-DD') v
          FROM xecador_jornadas j JOIN xecador_jornada_dias d ON d.jornada_id = j.id WHERE j.empleado_id = $1 ORDER BY d.dia`, [quien.id])).rows;
-    assert.deepStrictEqual(dias, [{ dia: 1, e: '14:00', s: '22:00', tipo: 'mixta', v: '2025-07-01' }, { dia: 5, e: '14:00', s: '02:00', tipo: 'mixta', v: '2025-07-01' }]);
+    assert.deepStrictEqual(dias, [{ dia: 1, e: '14:00', s: '22:00', tipo: 'nocturna', v: '2025-07-01' }, { dia: 5, e: '14:00', s: '02:00', tipo: 'nocturna', v: '2025-07-01' }]);
     await pagina.waitForFunction((id) => !(EMPLEADOS.find((e) => e.id === id)?.faltantes || ['jornada']).includes('jornada'), ESPERA, quien.id);
     // Un cambio ya no puede regir hacia atrás.
     await abrirJornada();
-    assert.match(await textoDe(pagina, '#jor-actual'), /Vigente: Mixta desde 1 jul 2025/);
+    assert.match(await textoDe(pagina, '#jor-actual'), /Ahora: Nocturna desde 1 jul 2025/);
     await ponerValor(pagina, '#jor-desde', await hoySql(-1));
     await pagina.click('#jor-guardar');
     await pagina.waitForFunction(() => document.getElementById('jor-error').innerText.includes('de hoy en adelante'), ESPERA);
@@ -1981,7 +1982,7 @@ if (PARTES.has('C')) {
     await historialEnFicha(pagina, await tarjeta());
     await pagina.waitForFunction(() => document.querySelectorAll('#fi-hist-lista li').length >= 3, ESPERA);
     const hist = await textoDe(pagina, '#fi-hist-lista');
-    assert.match(hist, /Mixta desde 1 jul 2025: Lun 14:00–22:00, Vie 14:00–02:00/);
+    assert.match(hist, /Nocturna desde 1 jul 2025: Lun 14:00–22:00, Vie 14:00–02:00/);
     assert.match(hist, /PIN asignado de 6 dígitos/);
     assert.ok(!hist.includes(pin));
     await pagina.click('#fi-cerrar');

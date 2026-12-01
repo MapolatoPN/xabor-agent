@@ -3,7 +3,7 @@
 // «Tienes N cosas por resolver» (la lista de la Fase 2 vive debajo, en esta
 // misma pestaña). Se actualiza cada 60 segundos mientras está a la vista.
 import { resumenDeHoy } from './personal-hoy-modelo.js?v=175f5';
-import { fechaDeCorte } from './personal-asistencia-modelo.js?v=174f4';
+import { fechaDeCorte } from './personal-asistencia-modelo.js?v=177f7';
 
 const $ = (id) => document.getElementById(id);
 const texto = (tag, valor, clase) => { const el = document.createElement(tag); el.textContent = valor; if (clase) el.className = clase; return el; };

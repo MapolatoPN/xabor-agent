@@ -902,3 +902,73 @@ Ajustes en otras suites:
 - `fase-personal-ficha`: el reporte de prueba trae su semana, y la prenómina ya no tiene un diálogo de sueldo propio.
 
 No hay migración.
+
+## Lenguaje y detalles
+
+Fase 7 del rediseño de Personal (30-nov-2026). No hay migración y no cambia ningún cálculo de horas ni de pago.
+
+### El tipo de jornada se calcula solo
+
+Ya no se elige en una lista. Lo calcula `panel/personal-jornada-tipo.js` con las horas. Es un módulo compartido: lo usan el panel y el servidor, igual que `personal-tarifa.js`. La regla es la de la LFT, art. 60:
+
+- **Diurna:** entre las 6:00 y las 20:00.
+- **Nocturna:** entre las 20:00 y las 6:00.
+- **Mixta:** tiene de las dos, siempre que lo nocturno sea menos de 3 h 30 min. Con 3 h 30 min o más de noche, cuenta como nocturna.
+
+Un horario base tiene un solo tipo, el de su día más nocturno (nocturna, luego mixta, luego diurna). El diálogo lo muestra y explica por qué, por ejemplo: «El viernes trabaja 2 h entre las 20:00 y las 6:00 (menos de 3 h 30 min).» Si la versión guardada tenía otro tipo, lo avisa: «Su horario guardado dice "Diurna"; al guardar queda "Mixta"».
+
+El servidor lo calcula por su cuenta e ignora el `tipo` que mande el panel:
+
+- `personalService.validarJornada` para el horario base;
+- `calendarioPersonal.cambioValido` para los cambios de Horarios.
+
+El panel lo sigue mandando por si habla con un servidor anterior. Las versiones guardadas conservan su tipo: la tabla es de solo inserción. Al revisar una ausencia aprobada solo cuentan las horas del día. Así, corregir el tipo de una versión vieja no bloquea en falso.
+
+**El aviso de a. m. y p. m.** (17-nov-2026) antes solo revisaba las jornadas diurnas. Ahora revisa cualquier turno que pase de la medianoche y dure más de 12 h, en el panel y en el servidor (`avisoTurnoLargo`). Un turno de 12 h exactas, de 19:00 a 07:00, sí se acepta.
+
+### «¿Desde cuándo aplica?»
+
+Así se llama ahora la fecha del horario base y de los sueldos. Empieza en hoy y lleva la ayuda «Los días anteriores no se modifican.»
+
+- **Horario base.** Un cambio no puede ir hacia atrás: el mínimo es hoy. El primer horario de alguien que ya trabajaba puede empezar en su ingreso, con el botón «Desde su ingreso (fecha)».
+- **Sueldos.** Se elige cualquier día. El sueldo cubre la semana entera de ese día: «Aplica a toda la semana del lunes X (de lunes a domingo). Las semanas anteriores no se modifican.»
+
+### El nombre real de la sucursal
+
+La primera sucursal de un negocio nace como «Principal» (Superadmin) o «Sucursal principal» (registro Básico). En pantalla se muestra en su lugar el nombre del negocio. La regla está en `src/services/nombreSucursal.js` (`sqlNombreSucursal`) y la usan:
+
+- las sucursales y el directorio de Equipo;
+- Horarios, Asistencia y Hoy;
+- las tablets y lo que recibe la tablet;
+- las checadas y los recibos de prenómina.
+
+La tablet y los recibos no repiten el nombre del negocio. **No cambian:**
+
+- la fila guardada en `sucursales`;
+- la bitácora;
+- la exportación legal del registro de asistencia (`exportacionService.js`), que entrega el nombre guardado.
+
+### Textos y celular
+
+Los textos se revisaron para decir «horario» donde decían «jornada», «aplica» donde decían «rige» o «vigente», y «h trabajadas» en la tablet donde decía «h computables». La tabla completa de antes y después está en `docs/personal-textos-fase7.md`.
+
+A 390 px ninguna pestaña se sale de lado, y todos los botones miden 44 px o más. Por eso subieron a 44 px:
+
+- las flechas de semana;
+- los botones de las filas;
+- el nombre en Asistencia;
+- el nombre en Equipo.
+
+### Pruebas
+
+`test/fase-personal-lenguaje.mjs` (puerto 4801; con `SOLO_MODELO=1` corre solo el cálculo del tipo). Cubre:
+
+- la regla de la LFT;
+- que el servidor no le cree al panel;
+- a. m. y p. m.;
+- «¿Desde cuándo aplica?»;
+- la sucursal y que la exportación legal no cambia;
+- los textos;
+- el barrido de las seis pestañas a 390 px.
+
+Las capturas quedan en `informes/personal-lenguaje/`.

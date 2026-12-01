@@ -5,7 +5,7 @@
 #lista .emp { grid-template-columns:auto minmax(0,1fr) auto; grid-template-areas:"num nom mas" "num det mas" "num est mas"; gap:2px 12px; }
 #lista .emp .num { grid-area:num; grid-row:auto; align-self:center; }
 #lista .emp .nom { grid-area:nom; background:none; border:none; padding:4px 0; margin:0; color:inherit; font:inherit; font-weight:800; font-size:16px;
-            text-align:left; cursor:pointer; min-height:36px; overflow-wrap:anywhere; text-decoration:underline; text-decoration-color:transparent;
+            text-align:left; cursor:pointer; min-height:44px; overflow-wrap:anywhere; text-decoration:underline; text-decoration-color:transparent;
             text-underline-offset:3px; justify-self:start; max-width:100%; }
 #lista .emp .nom:hover { text-decoration-color:currentColor; }
 #lista .emp .det { grid-area:det; }

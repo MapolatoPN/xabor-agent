@@ -216,7 +216,7 @@ export function htmlRecibos(r,estado,{negocio=''}={}) {
  const e=escaparHtml,semana=textoSemana(r.semana.lunes,r.semana.domingo);
  const recibo=x=>{
   const lineas=(x.lineas||[]).filter(l=>l.centavos||l.tipo==='falta'||l.tipo==='descanso');
-  return `<section class="recibo"><header><div><b>${e(negocio)}</b>${x.sucursal?` · ${e(x.sucursal)}`:''}</div><div>Semana del ${e(semana)}</div></header>
+  return `<section class="recibo"><header><div><b>${e(negocio)}</b>${x.sucursal&&x.sucursal!==negocio?` · ${e(x.sucursal)}`:''}</div><div>Semana del ${e(semana)}</div></header>
   <h1>${e(x.nombre)} <span>#${e(x.numero)}</span></h1>
   <table><tbody>${lineas.map(l=>`<tr><td>${e(l.texto)}${l.detalle?`<small>${e(l.detalle)}</small>`:''}</td><td class="n">${l.centavos?e(mxn(l.centavos)):'—'}</td></tr>`).join('')}</tbody>
   <tfoot><tr><td>Total a pagar</td><td class="n">${e(mxn(x.total_centavos||0))}</td></tr></tfoot></table>

@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>Empleados · Xecador</title>
 <link rel="icon" href="/favicon.ico">
-<link rel="stylesheet" href="/personal-asistencia.css?v=174f4">
+<link rel="stylesheet" href="/personal-asistencia.css?v=177f7">
 <link rel="stylesheet" href="/personal-calendario.css?v=174f3">
-<link rel="stylesheet" href="/personal-ficha.css?v=175f5">
+<link rel="stylesheet" href="/personal-ficha.css?v=177f7">
 <link rel="stylesheet" href="/personal-prenomina.css?v=175f6">
 <!--
   Xecador · directorio de empleados (primer entregable).
@@ -108,7 +108,7 @@
   .fila .que { font-weight:800; }
   .fila .cuando { font-variant-numeric:tabular-nums; font-weight:800; min-width:72px; }
   .fila .det { color:var(--sub); font-size:14px; flex:1 1 180px; overflow-wrap:anywhere; }
-  .fila .btn { min-height:40px; padding:8px 12px; font-size:14px; }
+  .fila .btn { min-height:44px; padding:8px 12px; font-size:14px; }
   .fila .info { flex:1 1 180px; display:grid; gap:2px; min-width:0; }
   .fila .info .det { flex:none; }
   .fila.aviso { border-color:#FCD34D; }
@@ -150,7 +150,7 @@
   .error-linea:empty { display:none; }
   /* Horas de la semana (Parte B4): una tarjeta por empleado; sus días al tocarla. */
   .semana-nav { display:flex; align-items:center; gap:8px; font-weight:800; font-variant-numeric:tabular-nums; }
-  .semana-nav .btn { min-height:40px; padding:4px 14px; font-size:20px; }
+  .semana-nav .btn { min-height:44px; min-width:44px; padding:4px 14px; font-size:20px; }
   details.horas-emp { background:var(--bg); border:1px solid var(--line); border-radius:12px; }
   details.horas-emp > summary { list-style:none; cursor:pointer; padding:10px 12px; display:flex; flex-wrap:wrap;
                                 gap:4px 10px; align-items:center; min-height:44px; }
@@ -180,6 +180,9 @@
   .dia input[type=time] { padding:8px 6px; font-size:15px; }
   .dia input[type=time]:disabled { opacity:.35; }
   .dia .cruza { grid-column:1 / -1; font-size:12px; color:var(--sub); margin-top:-4px; }
+  .jor-tipo-caja { margin-top:10px; padding:10px 12px; border:1px solid var(--line); border-radius:10px; font-size:14px; }
+  .jor-tipo-caja output { font-weight:700; }
+  #jor-desde-ingreso { margin-top:6px; }
   .versiones { list-style:none; display:grid; gap:6px; margin-top:8px; font-size:13px; color:var(--sub); }
 
   /* El PIN recién generado: grande y legible, para dictarlo o anotarlo. */
@@ -282,7 +285,7 @@
       <div class="lista" id="ch-tablets"></div>
     </div>
     <div class="bloque">
-      <h2>Configuración del checador</h2>
+      <h2>Configuración de las tablets</h2>
       <label class="chk-linea"><input type="checkbox" id="ch-foto"> Pedir foto al checar</label>
       <p class="pista-bloque">Si la cámara de la tablet no funciona, la checada se registra igual, marcada «sin foto». Avisa a tu personal que se toma una foto al checar.</p>
     </div>
@@ -384,7 +387,7 @@
       <option value="termino_contrato">Término de contrato</option>
       <option value="otro">Otro</option>
     </select>
-    <label for="baja-fecha">Fecha efectiva *</label>
+    <label for="baja-fecha">Fecha de la baja *</label>
     <input id="baja-fecha" type="date" min="1950-01-01">
     <label for="baja-motivo" id="baja-motivo-etq">Detalle</label>
     <textarea id="baja-motivo" maxlength="200" placeholder="Opcional"></textarea>
@@ -422,24 +425,21 @@
   </div>
 </dialog>
 
-<!-- Jornada asignada: cambiarla agrega una versión con su «vigente desde» -->
+<!-- Horario base: cambiarlo agrega una versión que aplica desde la fecha elegida.
+     El tipo de jornada se calcula solo con las horas (Fase 7). -->
 <dialog id="dlg-jornada" aria-labelledby="jor-titulo">
   <form id="form-jornada" method="dialog" novalidate>
     <h2 id="jor-titulo">Horario base</h2>
     <div class="pista" id="jor-actual"></div>
-    <label for="jor-tipo">Tipo de jornada *</label>
-    <select id="jor-tipo">
-      <option value="">Elige…</option>
-      <option value="diurna">Diurna (entre 6:00 y 20:00)</option>
-      <option value="nocturna">Nocturna (entre 20:00 y 6:00)</option>
-      <option value="mixta">Mixta (abarca las dos)</option>
-    </select>
-    <label for="jor-desde">Vigente desde *</label>
+    <label for="jor-desde">¿Desde cuándo aplica? *</label>
     <input id="jor-desde" type="date" min="1950-01-01" max="2100-12-31">
-    <div class="pista" id="jor-pista-desde"></div>
+    <div class="pista" id="jor-pista-desde">Los días anteriores no se modifican.</div>
+    <button class="btn sec oculto" type="button" id="jor-desde-ingreso"></button>
     <label>Horario por día</label>
     <div class="dias" id="jor-dias"></div>
     <div class="pista">Deja sin marcar los días de descanso. Si la salida es antes que la entrada, el turno termina al día siguiente.</div>
+    <div class="jor-tipo-caja" aria-live="polite">Tipo de jornada: <output id="jor-tipo">—</output>
+      <div class="pista" id="jor-tipo-razon">Se calcula solo con las horas.</div></div>
     <ul class="versiones" id="jor-versiones"></ul>
     <div class="error" id="jor-error" role="alert"></div>
     <div class="acciones">
@@ -607,7 +607,8 @@ let TURNO_JOR = 0;
 // Sucursales activas del negocio (null mientras no se cargan).
 let SUCURSALES = null;
 let JORNADA_DE = null;   // empleado cuya jornada se edita
-let JORNADA_PREVIA = false;   // ¿ya tenía jornada? (un cambio rige de hoy en adelante)
+let JORNADA_PREVIA = false;   // ¿ya tenía horario? (un cambio aplica de hoy en adelante)
+let JORNADA_VIGENTE = null;   // la versión que rige, para avisar si su tipo guardado no coincide con sus horas
 let PIN_DE = null;       // empleado al que se le genera PIN
 
 let ZONA_PERSONAL = 'America/Matamoros';
@@ -1170,7 +1171,7 @@ const valorEvento = (campo, v) => {
 
 // { vigente_desde, tipo, dias: { "1": "09:00-17:00", … } } → «Diurna desde 6 nov 2026: Lun 09:00–17:00, …»
 function textoJornada(j) {
-  if (!j) return 'sin jornada';
+  if (!j) return 'sin horario';
   const dias = Object.entries(j.dias || {}).sort(([a], [b]) => a - b)
     .map(([d, h]) => `${DIAS_CORTOS[d - 1] || d} ${String(h).replace('-', '–')}`);
   return `${TIPO_JORNADA[j.tipo] || j.tipo} desde ${fechaCorta(j.vigente_desde)}: ${dias.join(', ') || 'sin días'}`;
@@ -1295,10 +1296,31 @@ function actualizarDia(d) {
   $('jor-s' + d).disabled = !activo;
   const e = $('jor-e' + d).value, s = $('jor-s' + d).value;
   $('jor-c' + d).classList.toggle('oculto', !(activo && e && s && s < e));
+  actualizarTipo();
+}
+
+// Los días marcados con entrada y salida, como los guarda el servidor.
+function diasDelFormulario() {
+  const dias = [];
+  for (let d = 1; d <= 7; d++) {
+    if ($('jor-d' + d)?.checked && $('jor-e' + d).value && $('jor-s' + d).value) dias.push({ dia: d, entrada: $('jor-e' + d).value.slice(0, 5), salida: $('jor-s' + d).value.slice(0, 5) });
+  }
+  return dias;
+}
+
+// El tipo de jornada ya no se elige: se calcula con las horas (Fase 7,
+// personal-jornada-tipo.js, la misma cuenta que hace el servidor al guardar).
+function actualizarTipo() {
+  const calc = window.XaborJornadaTipo?.tipoDeJornada(diasDelFormulario());
+  if (!calc) { $('jor-tipo').textContent = '—'; $('jor-tipo-razon').textContent = 'Se calcula solo con las horas.'; return null; }
+  $('jor-tipo').textContent = calc.tipo ? TIPO_JORNADA[calc.tipo] : '—';
+  let razon = calc.tipo ? calc.razon : 'Se calcula solo con las horas que escribas.';
+  if (calc.tipo && JORNADA_VIGENTE?.tipo && JORNADA_VIGENTE.tipo !== calc.tipo) razon += ` Su horario guardado dice «${TIPO_JORNADA[JORNADA_VIGENTE.tipo] || JORNADA_VIGENTE.tipo}»; al guardar queda «${TIPO_JORNADA[calc.tipo]}».`;
+  $('jor-tipo-razon').textContent = razon;
+  return calc.tipo;
 }
 
 function ponerJornada(j) {
-  $('jor-tipo').value = j?.tipo || '';
   const porDia = new Map((j?.dias || []).map((x) => [Number(x.dia), x]));
   for (let d = 1; d <= 7; d++) {
     const x = porDia.get(d);
@@ -1307,17 +1329,20 @@ function ponerJornada(j) {
     $('jor-s' + d).value = x?.salida || '';
     actualizarDia(d);
   }
+  actualizarTipo();
 }
 
 async function abrirJornada(e) {
   const turno = ++TURNO_JOR;
   JORNADA_DE = e;
   JORNADA_PREVIA = false;
+  JORNADA_VIGENTE = null;
   $('jor-titulo').textContent = `Horario base de ${e.nombre} (#${e.numero_empleado})`;
   $('jor-actual').textContent = 'Cargando…';
   $('jor-versiones').replaceChildren();
   $('jor-error').textContent = '';
-  $('jor-pista-desde').textContent = '';
+  $('jor-pista-desde').textContent = 'Los días anteriores no se modifican.';
+  $('jor-desde-ingreso').classList.add('oculto');
   ponerJornada(null);
   $('jor-desde').value = '';
   $('jor-guardar').disabled = true;   // hasta saber si ya tenía jornada
@@ -1326,26 +1351,27 @@ async function abrirJornada(e) {
   if (turno !== TURNO_JOR || !$('dlg-jornada').open) return;
   if (!r.ok) {
     if (r.status === 401 || (r.datos?.codigo && String(r.datos.codigo).startsWith('modulo_'))) { $('dlg-jornada').close(); return manejarError(r); }
-    $('jor-actual').textContent = textoDeError(r, 'cargar la jornada');
+    $('jor-actual').textContent = textoDeError(r, 'cargar el horario');
     return;
   }
   const { vigente, versiones = [] } = r.datos;
   const hoy = hoyLocal();
   JORNADA_PREVIA = versiones.length > 0;
+  JORNADA_VIGENTE = vigente || null;
   // Se parte de la que rige (o de la próxima) para cambiar solo lo necesario.
   ponerJornada(vigente);
-  if (JORNADA_PREVIA) {
-    $('jor-desde').value = hoy;
-    $('jor-desde').min = hoy;
-    $('jor-pista-desde').textContent = 'Un cambio rige de esta fecha en adelante; la jornada anterior se conserva para los días pasados.';
-  } else {
-    $('jor-desde').value = e.fecha_ingreso || hoy;
-    $('jor-desde').min = '1950-01-01';
-    $('jor-pista-desde').textContent = 'Primera jornada: puede regir desde su fecha de ingreso.';
+  // Fase 7: «¿Desde cuándo aplica?» empieza en hoy. Un cambio no puede ir
+  // hacia atrás; el primer horario sí puede empezar en su fecha de ingreso.
+  $('jor-desde').value = hoy;
+  $('jor-desde').min = JORNADA_PREVIA ? hoy : '1950-01-01';
+  if (!JORNADA_PREVIA && e.fecha_ingreso && e.fecha_ingreso < hoy) {
+    $('jor-pista-desde').textContent = 'Los días anteriores no se modifican. Es su primer horario: si ya trabajaba aquí, puede aplicar desde su ingreso.';
+    $('jor-desde-ingreso').textContent = `Desde su ingreso (${fechaCorta(e.fecha_ingreso)})`;
+    $('jor-desde-ingreso').classList.remove('oculto');
   }
   const actual = vigente
-    ? (vigente.vigente_desde <= hoy ? 'Vigente: ' : 'Empieza: ') + textoJornada({ ...vigente, dias: Object.fromEntries(vigente.dias.map((x) => [x.dia, `${x.entrada}-${x.salida}`])) })
-    : 'Todavía no tiene jornada asignada.';
+    ? (vigente.vigente_desde <= hoy ? 'Ahora: ' : 'Empieza: ') + textoJornada({ ...vigente, dias: Object.fromEntries(vigente.dias.map((x) => [x.dia, `${x.entrada}-${x.salida}`])) })
+    : 'Todavía no tiene horario base.';
   $('jor-actual').textContent = actual;
   // Las versiones (la más reciente primero), para ver qué regía antes.
   for (const v of versiones.slice(0, 5)) {
@@ -1357,15 +1383,19 @@ async function abrirJornada(e) {
   $('jor-guardar').disabled = false;
 }
 
+$('jor-desde-ingreso').addEventListener('click', () => {
+  if (!JORNADA_DE?.fecha_ingreso) return;
+  $('jor-desde').value = JORNADA_DE.fecha_ingreso;
+  $('jor-error').textContent = '';
+});
+
 async function guardarJornada(ev) {
   ev.preventDefault();
   if (!JORNADA_DE || $('jor-guardar').disabled) return;
-  const tipo = $('jor-tipo').value;
-  if (!TIPO_JORNADA[tipo]) { $('jor-error').textContent = 'Elige el tipo de jornada.'; $('jor-tipo').focus(); return; }
   const desde = $('jor-desde').value;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(desde)) { $('jor-error').textContent = 'Escribe desde qué fecha rige la jornada.'; $('jor-desde').focus(); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(desde)) { $('jor-error').textContent = 'Elige desde cuándo aplica el horario.'; $('jor-desde').focus(); return; }
   if (JORNADA_PREVIA && desde < hoyLocal()) {
-    $('jor-error').textContent = 'Un cambio de jornada rige de hoy en adelante: elige hoy o una fecha posterior.';
+    $('jor-error').textContent = 'Un cambio de horario aplica de hoy en adelante (los días anteriores no se modifican): elige hoy o una fecha posterior.';
     return;
   }
   const dias = [];
@@ -1374,25 +1404,23 @@ async function guardarJornada(ev) {
     const entrada = $('jor-e' + d).value, salida = $('jor-s' + d).value;
     if (!entrada || !salida) { $('jor-error').textContent = `Escribe la entrada y la salida del ${DIAS[d - 1].toLowerCase()}.`; return; }
     if (entrada === salida) { $('jor-error').textContent = `El ${DIAS[d - 1].toLowerCase()} la salida es a la misma hora que la entrada.`; return; }
-    // Una diurna no cruza la medianoche (el servidor tampoco la acepta): suele ser «a. m.» por «p. m.».
-    if (tipo === 'diurna' && salida < entrada) {
-      $('jor-error').textContent = `El ${DIAS[d - 1].toLowerCase()} la salida (${salida.slice(0, 5)}) es antes que la entrada (${entrada.slice(0, 5)}): `
-        + 'una jornada diurna no pasa de la medianoche. Si sale por la tarde, revisa que diga p.m. (las 3 de la tarde son las 15:00).';
-      $('jor-s' + d).focus();
-      return;
-    }
+    // Pasa de la medianoche y dura más de 12 h: suele ser «a. m.» por «p. m.» (el servidor tampoco lo acepta).
+    const largo = window.XaborJornadaTipo?.avisoTurnoLargo(entrada, salida, d);
+    if (largo) { $('jor-error').textContent = largo; $('jor-s' + d).focus(); return; }
     dias.push({ dia: d, entrada: entrada.slice(0, 5), salida: salida.slice(0, 5) });
   }
   if (!dias.length) { $('jor-error').textContent = 'Marca al menos un día laboral.'; return; }
+  // El servidor calcula el tipo por su cuenta; se manda también por si el panel habla con un servidor anterior.
+  const tipo = window.XaborJornadaTipo?.tipoDeJornada(dias).tipo;
   const btn = $('jor-guardar');
   btn.disabled = true;
   try {
     const r = await api('/api/personal/empleados/' + encodeURIComponent(JORNADA_DE.id) + '/jornada', {
-      method: 'PUT', body: JSON.stringify({ tipo, vigente_desde: desde, dias }),
+      method: 'PUT', body: JSON.stringify({ ...(tipo ? { tipo } : {}), vigente_desde: desde, dias }),
     });
     if (!r.ok) {
       if (r.status === 401 || (r.datos?.codigo && String(r.datos.codigo).startsWith('modulo_'))) { $('dlg-jornada').close(); return manejarError(r); }
-      $('jor-error').textContent = textoDeError(r, 'guardar la jornada');
+      $('jor-error').textContent = textoDeError(r, 'guardar el horario');
       return;
     }
     $('dlg-jornada').close();
@@ -1517,7 +1545,7 @@ async function cargarChecador() {
   ]);
   if (turno !== TURNO_CHEC) return;
   const mala = [incidencias, checadas, tablets, config].find((r) => !r.ok);
-  if (mala) return manejarError(mala, 'cargar el checador');
+  if (mala) return manejarError(mala, 'cargar la asistencia');
   pintarIncidencias(incidencias.datos);
   pintarSinPin();
   pintarChecadas(checadas.datos.checadas || [], checadas.datos.agregadas || []);
@@ -1554,7 +1582,7 @@ const AVISO_HORAS = {
   extra_sobre_maximo: 'Las extras superan el límite semanal más las 4 h adicionales del art. 68.',
   trabajo_mas_de_12_h: 'Trabajo de más de 12 h en un día (LFT art. 68).',
   semana_cambio_limites: 'La semana cruza un cambio legal: revisa la distribución e importes.',
-  jornada_sobre_maximo: 'La jornada de la semana pasa del máximo legal.',
+  jornada_sobre_maximo: 'Las horas de la semana pasan del máximo legal.',
 };
 const hm = (min) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')}`;
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
@@ -1644,7 +1672,7 @@ function tarjetaHoras(e) {
   if (t.retardos) sum.append(etiqueta(`${plural(t.retardos, 'retardo', 'retardos')} · ${t.minutos_retardo} min`, 'amarilla'));
   if (t.autorizado) sum.append(etiqueta(`Extra ${hm(t.autorizado)}`, 'azul'));
   if (t.incompletos) sum.append(etiqueta(plural(t.incompletos, 'turno incompleto', 'turnos incompletos'), 'amarilla'));
-  if (e.avisos.includes('sin_jornada')) sum.append(etiqueta('Sin jornada', 'amarilla'));
+  if (e.avisos.includes('sin_jornada')) sum.append(etiqueta('Sin horario', 'amarilla'));
   det.append(sum);
 
   const cuerpo = document.createElement('div');
@@ -1681,7 +1709,7 @@ function filaDiaHoras(e, d) {
   det.className = 'det';
   const partes = [];
   if (d.jornada && d.empleado !== false) partes.push(`Jornada ${d.jornada.entrada}–${d.jornada.salida}`);
-  if(d.calendario)partes.push(d.calendario.accion==='descanso'?'Descanso del calendario':'Turno del calendario');
+  if(d.calendario)partes.push(d.calendario.accion==='descanso'?'Descanso por cambio de horario':'Turno por cambio de horario');
   for (const tu of d.turnos) {
     partes.push(`${tu.entrada ? horaLocal(tu.entrada) : '¿?'} a ${tu.salida ? horaLocal(tu.salida) : d.en_curso ? 'en turno' : '¿?'}`);
   }
@@ -1693,7 +1721,7 @@ function filaDiaHoras(e, d) {
   fila.append(cuando, que);
   if (d.retardo) fila.append(etiqueta(`Retardo ${d.retardo} min`, 'amarilla'));
   if (d.salida_antes) fila.append(etiqueta(`Salió ${d.salida_antes} min antes`, 'gris'));
-  if (d.fuera) fila.append(etiqueta(`Fuera de jornada ${hm(d.fuera)}`, 'gris'));
+  if (d.fuera) fila.append(etiqueta(`Fuera de horario ${hm(d.fuera)}`, 'gris'));
   if (d.autorizado) fila.append(etiqueta(`Extra ${hm(d.autorizado)}`, 'azul'));
   if (d.justificada) fila.append(etiqueta('Falta justificada', 'gris'));
   if (d.sin_llegar) fila.append(etiqueta('Sin entrada todavía', 'amarilla'));
@@ -1716,7 +1744,7 @@ function abrirAjuste(e, d, tipo) {
   $('aj-minutos-bloque').classList.toggle('oculto', tipo !== 'extra');
   if (tipo === 'extra') {
     $('aj-titulo').textContent = 'Extra autorizada';
-    $('aj-texto').textContent = `${quien}: checó ${hm(d.fuera)} fuera de su jornada`
+    $('aj-texto').textContent = `${quien}: checó ${hm(d.fuera)} fuera de su horario`
       + (d.jornada ? ` (${d.jornada.entrada}–${d.jornada.salida})` : '')
       + '. Escribe cuántos minutos de ese tiempo cuentan como extra; 0 para que no cuente ninguno.';
     $('aj-minutos').max = String(d.fuera);
@@ -2607,12 +2635,13 @@ $('dlg-pin').addEventListener('close', olvidarPin);
   if (!$('pestanas').classList.contains('oculto')) { mostrarPestana(PESTANA); actualizarAvisosPestana(); }
 })();
 </script>
+<script type="module" src="/personal-jornada-tipo.js?v=177f7"></script>
 <script src="/personal-operacion.js?v=174f4"></script>
-<script src="/personal-calendario.js?v=174f3"></script>
-<script src="/personal-prenomina.js?v=175f6"></script>
+<script src="/personal-calendario.js?v=177f7"></script>
+<script src="/personal-prenomina.js?v=177f7"></script>
 <script src="/personal-vacaciones.js?v=173"></script>
-<script type="module" src="/personal-asistencia.js?v=174f4"></script>
-<script type="module" src="/personal-hoy.js?v=175f5"></script>
-<script type="module" src="/personal-ficha.js?v=175f6"></script>
+<script type="module" src="/personal-asistencia.js?v=177f7"></script>
+<script type="module" src="/personal-hoy.js?v=177f7"></script>
+<script type="module" src="/personal-ficha.js?v=177f7"></script>
 </body>
 </html>

@@ -13,6 +13,10 @@
  const horario=x=>x.estado==='turno'?`${x.entrada} a ${x.salida}${x.salida<x.entrada?' del día siguiente':''}`:x.estado==='descanso'?'Descanso':x.estado==='no_laboraba'?'No laboraba':'Sin horario base';
  // El cambio contradice la base: un descanso convertido en laboral, o al revés.
  const contradice=d=>d.origen==='calendario'&&['turno','descanso'].includes(d.horario_base?.estado)&&['turno','descanso'].includes(d.estado)&&d.horario_base.estado!==d.estado;
+ // Fase 7: el tipo de jornada se calcula con las horas; el servidor hace la misma cuenta.
+ const tipoDe=(entrada,salida)=>window.XaborJornadaTipo?.tipoDelTurno(entrada,salida) || null;
+ const nombreTipo={diurna:'Diurna',nocturna:'Nocturna',mixta:'Mixta'};
+ const pintarTipo=(caja,entrada,salida)=>{$(caja).textContent=nombreTipo[tipoDe($(entrada).value,$(salida).value)] || '—';};
  const diaCorto=f=>`${dias[(new Date(f+'T12:00:00Z').getUTCDay()+6)%7].toLowerCase()} ${Number(f.slice(-2))}`;
  $('turnos').innerHTML=`<div class="bloque">
   <div class="bloque-cab"><div><h2>Horario de la semana</h2><p class="pista-bloque">Cada persona tiene su horario base (en gris). Lo naranja es un cambio solo para ese día; lo demás sigue su horario base.</p></div>
@@ -23,21 +27,22 @@
   <p class="pista-bloque" id="ct-estado" role="status"></p><p class="error-linea" id="ct-error" role="alert"></p>
   <div id="ct-diagnostico" class="ct-diagnostico oculto" aria-live="polite"></div>
   <div id="ct-tabla" role="table" aria-label="Horario por empleado de lunes a domingo"></div><div id="ct-cobertura"></div>
-  <p class="pista-bloque">Toca un día para cambiarlo solo esa fecha o consultar su historial. Los días anteriores, las jornadas ya iniciadas y las ausencias aprobadas se conservan. +1 significa que la salida es al día siguiente.</p>
+  <p class="pista-bloque">Toca un día para cambiarlo solo esa fecha o consultar su historial. Los días anteriores, los turnos ya empezados y las ausencias aprobadas no se modifican. +1 significa que la salida es al día siguiente.</p>
  </div>`;
  document.body.insertAdjacentHTML('beforeend',`
  <dialog id="ct-dia-dialogo" aria-labelledby="ct-dia-titulo"><form id="ct-dia-form" novalidate>
   <h2 id="ct-dia-titulo"></h2><p id="ct-dia-contexto" class="pista"></p><p id="ct-dia-base" class="pista"></p>
   <label for="ct-dia-accion">Solo este día</label><select id="ct-dia-accion"><option value="turno">Asignar turno</option><option value="descanso">Marcar descanso</option><option value="habitual">Volver al horario base</option></select>
-  <div id="ct-dia-horario"><label for="ct-dia-tipo">Tipo de jornada</label><select id="ct-dia-tipo"><option value="diurna">Diurna</option><option value="nocturna">Nocturna</option><option value="mixta">Mixta</option></select>
-   <div class="exportar"><label>Entrada<input type="time" id="ct-dia-entrada"></label><label>Salida<input type="time" id="ct-dia-salida"></label></div></div>
+  <div id="ct-dia-horario">
+   <div class="exportar"><label>Entrada<input type="time" id="ct-dia-entrada"></label><label>Salida<input type="time" id="ct-dia-salida"></label></div>
+   <p class="pista" aria-live="polite">Tipo de jornada: <output id="ct-dia-tipo">—</output> <span class="ct-tipo-nota">(se calcula solo con las horas)</span></p></div>
   <label for="ct-dia-motivo">Nota del cambio</label><textarea id="ct-dia-motivo" maxlength="300"></textarea>
   <p class="error" id="ct-dia-error" role="alert"></p><div class="acciones"><button type="button" class="btn sec" id="ct-dia-cambiar-base">Cambiar su horario base</button><button type="button" class="btn sec" data-ct-cerrar="ct-dia-dialogo">Cerrar</button><button type="submit" class="btn" id="ct-dia-guardar">Guardar día</button></div>
   <details style="margin-top:12px"><summary>Historial de este día</summary><div id="ct-dia-historial" class="ct-historial"></div></details>
  </form></dialog>
  <dialog id="ct-base-dialogo" aria-labelledby="ct-base-titulo"><form id="ct-base-form" novalidate>
   <h2 id="ct-base-titulo">Cambiar horario base</h2>
-  <p class="pista">El horario base es el de todas las semanas. Un cambio rige de la fecha que elijas en adelante; las semanas pasadas se conservan.</p>
+  <p class="pista">El horario base es el de todas las semanas. Un cambio aplica desde la fecha que elijas; los días anteriores no se modifican.</p>
   <label for="ct-base-empleado">Empleado</label><select id="ct-base-empleado"></select>
   <p class="error" id="ct-base-error" role="alert"></p>
   <div class="acciones"><button type="button" class="btn sec" data-ct-cerrar="ct-base-dialogo">Cancelar</button><button type="submit" class="btn" id="ct-base-abrir">Abrir su horario base</button></div>
@@ -51,8 +56,8 @@
    <label class="chk"><input type="radio" name="ct-asignar-modo" value="marcados"> Solo cambian los días marcados; los demás quedan igual</label>
    <label class="chk"><input type="radio" name="ct-asignar-modo" value="descanso"> Los días que no marqué serán de descanso para todos</label>
   </fieldset>
-  <label for="ct-asignar-tipo">Tipo de jornada</label><select id="ct-asignar-tipo"><option value="diurna">Diurna</option><option value="nocturna">Nocturna</option><option value="mixta">Mixta</option></select>
   <div class="exportar"><label>Entrada<input type="time" id="ct-asignar-entrada" value="08:00"></label><label>Salida<input type="time" id="ct-asignar-salida" value="16:00"></label></div>
+  <p class="pista" aria-live="polite">Tipo de jornada: <output id="ct-asignar-tipo">—</output> <span class="ct-tipo-nota">(se calcula solo con las horas)</span></p>
   <label for="ct-asignar-motivo">Nota de la planeación</label><textarea id="ct-asignar-motivo" maxlength="300"></textarea>
   <div class="ct-revision" id="ct-asignar-resumen" aria-live="polite"></div>
   <p class="ct-confirmar oculto" id="ct-asignar-confirmar" role="alert"></p><p class="error" id="ct-asignar-error" role="alert"></p>
@@ -97,7 +102,7 @@
   if(!datos)return;const buscar=plano($('ct-buscar').value.trim());
   const visibles=datos.empleados.filter(e=>!buscar||plano(e.nombre+' '+(e.sucursal||'')).includes(buscar)||String(e.numero).includes(buscar));
   const tabla=$('ct-tabla');tabla.replaceChildren();
-  $('ct-estado').textContent=datos.solo_lectura?'El horario está disponible solo para consulta. El checador sigue usando los turnos guardados.':visibles.length?`${plural(visibles.length,'empleado','empleados')}. Los cambios se aplican únicamente a las fechas elegidas.`:datos.empleados.length?'No hay empleados con esa búsqueda.':'No hay empleados en esta semana.';
+  $('ct-estado').textContent=datos.solo_lectura?'El horario está disponible solo para consulta. La tablet sigue usando los turnos guardados.':visibles.length?`${plural(visibles.length,'empleado','empleados')}. Los cambios se aplican únicamente a las fechas elegidas.`:datos.empleados.length?'No hay empleados con esa búsqueda.':'No hay empleados en esta semana.';
   const cab=document.createElement('div');cab.className='ct-fila ct-cabecera';cab.setAttribute('role','row');
   for(const t of ['Empleado',...dias.map((d,i)=>`${d} ${Number(sumarDiasLocal(lunes,i).slice(-2))}`)]){const el=texto('div',t);el.setAttribute('role','columnheader');cab.append(el);}tabla.append(cab);
   for(const e of visibles){
@@ -141,8 +146,9 @@
   $('ct-dia-contexto').textContent=d.bloqueo || (d.origen==='habitual'?'Este día sigue su horario base. Lo que cambies aquí es solo para este día.':`Cambio solo para este día, de ${d.autor} · ${fechaHoraLocal(d.cambiado_at)}`);
   $('ct-dia-base').textContent=`Su horario base este día: ${horario(d.horario_base)}.`;
   if(d.ausencia){const ver=texto('button','Ver ausencia aprobada','btn sec');ver.type='button';ver.addEventListener('click',()=>{$('ct-dia-dialogo').close();window.XaborPersonalOperacion?.ver(d.ausencia.id);});$('ct-dia-contexto').append(document.createTextNode(' '),ver);}
-  $('ct-dia-accion').value=d.estado==='descanso'?'descanso':'turno';$('ct-dia-tipo').value=d.tipo || 'diurna';$('ct-dia-entrada').value=d.entrada || '08:00';$('ct-dia-salida').value=d.salida || '16:00';$('ct-dia-motivo').value='Ajuste de turno';$('ct-dia-error').textContent='';
-  for(const id of ['ct-dia-accion','ct-dia-tipo','ct-dia-entrada','ct-dia-salida','ct-dia-motivo','ct-dia-guardar'])$(id).disabled=!d.editable;
+  $('ct-dia-accion').value=d.estado==='descanso'?'descanso':'turno';$('ct-dia-entrada').value=d.entrada || '08:00';$('ct-dia-salida').value=d.salida || '16:00';$('ct-dia-motivo').value='Ajuste de turno';$('ct-dia-error').textContent='';
+  pintarTipo('ct-dia-tipo','ct-dia-entrada','ct-dia-salida');
+  for(const id of ['ct-dia-accion','ct-dia-entrada','ct-dia-salida','ct-dia-motivo','ct-dia-guardar'])$(id).disabled=!d.editable;
   $('ct-dia-cambiar-base').disabled=e.estatus!=='activo';
   $('ct-dia-accion').querySelector('[value=habitual]').disabled=d.origen==='habitual';horarioDia();$('ct-dia-historial').textContent='Consultando historial…';$('ct-dia-dialogo').showModal();
   const r=await api(A+'/historial?'+new URLSearchParams({empleado_id:e.id,fecha:d.fecha}));if(turno!==modal)return;
@@ -153,13 +159,14 @@
  $('ct-dia-cambiar-base').addEventListener('click',()=>{if(ocupado||!objetivo)return;$('ct-dia-dialogo').close();abrirHorarioBase(objetivo.e);});
  function horarioDia(){$('ct-dia-horario').classList.toggle('oculto',$('ct-dia-accion').value!=='turno');}
  $('ct-dia-accion').addEventListener('change',horarioDia);
+ for(const id of ['ct-dia-entrada','ct-dia-salida'])$(id).addEventListener('input',()=>pintarTipo('ct-dia-tipo','ct-dia-entrada','ct-dia-salida'));
  async function guardar(cambios,origen,motivo,id,dialogo,key){
   if(ocupado)return;ocupado=true;const semana=lunes;
   const btn=$({'ct-dia-dialogo':'ct-dia-guardar','ct-asignar-dialogo':'ct-asignar-guardar','ct-copiar-dialogo':'ct-copiar-guardar'}[dialogo]),titulo=btn.textContent;btn.disabled=true;btn.textContent='Guardando…';
   try{const r=await post(A,{clave:key,origen,motivo,cambios:cambios.map(({empleado,...p})=>p)});if(!r.ok){error(r,id);return;}$(dialogo).close();if(lunes===semana)await cargar();aviso(r.datos.guardados?`${plural(r.datos.guardados,'día guardado','días guardados')}`:'El horario ya tenía esos cambios.');}
   finally{ocupado=false;btn.disabled=false;btn.textContent=titulo;}
  }
- $('ct-dia-form').addEventListener('submit',async ev=>{ev.preventDefault();if(!objetivo?.d.editable)return;const {e,d}=objetivo;await guardar([{empleado_id:e.id,fecha:d.fecha,base:d.base,huella:d.huella,accion:$('ct-dia-accion').value,tipo:$('ct-dia-tipo').value,entrada:$('ct-dia-entrada').value,salida:$('ct-dia-salida').value}],'dia',$('ct-dia-motivo').value,'ct-dia-error','ct-dia-dialogo',clave);});
+ $('ct-dia-form').addEventListener('submit',async ev=>{ev.preventDefault();if(!objetivo?.d.editable)return;const {e,d}=objetivo;await guardar([{empleado_id:e.id,fecha:d.fecha,base:d.base,huella:d.huella,accion:$('ct-dia-accion').value,tipo:tipoDe($('ct-dia-entrada').value,$('ct-dia-salida').value),entrada:$('ct-dia-entrada').value,salida:$('ct-dia-salida').value}],'dia',$('ct-dia-motivo').value,'ct-dia-error','ct-dia-dialogo',clave);});
  function equipo(id){
   const cont=$(id);cont.replaceChildren();const activos=datos.empleados.filter(e=>e.dias.some(d=>d.editable));
   const prefijo=id.replace('-equipo','');$(prefijo+'-todos-texto').textContent=activos.length>50?'Seleccionar los primeros 50':'Seleccionar todos';$(prefijo+'-todos').checked=activos.length===1;$(prefijo+'-todos').indeterminate=false;
@@ -174,7 +181,7 @@
  // base: un día marcado que para esa persona es de descanso no se toca.
  function asignacion(){
   const elegidos=seleccion('ct-asignar-equipo'),marcados=seleccion('ct-asignar-dias').map(Number),modo=$('ct-asignar-form').querySelector('[name=ct-asignar-modo]:checked')?.value || 'respetar';
-  const tipo=$('ct-asignar-tipo').value,entrada=$('ct-asignar-entrada').value,salida=$('ct-asignar-salida').value;
+  const entrada=$('ct-asignar-entrada').value,salida=$('ct-asignar-salida').value,tipo=tipoDe(entrada,salida);
   const cambios=[],omitidos=[],descansan=[],respetados=[],sinBase=new Set(),personas=new Set();
   for(const e of datos.empleados.filter(e=>elegidos.includes(e.id)))for(const [i,d] of e.dias.entries()){
    const marcado=marcados.includes(i),base=d.horario_base?.estado;let accion;
@@ -185,7 +192,7 @@
    if(!d.editable){omitidos.push({empleado:e.nombre,fecha:d.fecha,motivo:d.bloqueo});continue;}
    if(accion==='turno'&&base==='sin_jornada')sinBase.add(e.nombre);
    // Lo que ya está así no se guarda: no pinta de naranja un día que no cambió.
-   if(accion==='turno'?d.estado==='turno'&&d.entrada===entrada&&d.salida===salida&&d.tipo===tipo:d.estado==='descanso')continue;
+   if(accion==='turno'?d.estado==='turno'&&d.entrada===entrada&&d.salida===salida:d.estado==='descanso')continue;
    if(accion==='turno'&&base==='descanso')descansan.push({id:e.id,empleado:e.nombre,fecha:d.fecha});
    personas.add(e.id);cambios.push({empleado_id:e.id,fecha:d.fecha,base:d.base,huella:d.huella,accion,tipo,entrada,salida});
   }
@@ -201,11 +208,14 @@
   if(p.sinBase.length)cont.append(texto('p',`Sin horario base: ${p.sinBase.join(', ')}. Se les asigna en los días marcados.`));
   if(p.omitidos.length){const detalles=document.createElement('details');detalles.append(texto('summary',`${plural(p.omitidos.length,'día bloqueado que se conservará','días bloqueados que se conservarán')}`));const ul=document.createElement('ul');for(const o of p.omitidos)ul.append(texto('li',`${o.empleado} · ${fechaCorta(o.fecha)} · ${o.motivo}`));detalles.append(ul);cont.append(detalles);}
   $('ct-asignar-guardar').disabled=!p.cambios.length||p.elegidos.length>50;
-  if(p.elegidos.length>50)cont.append(texto('p','Selecciona hasta 50 personas por operación.'));
+  if(p.elegidos.length>50)cont.append(texto('p','Selecciona hasta 50 personas a la vez.'));
+  // Pasa de la medianoche y dura más de 12 h: casi siempre es a. m. por p. m. (el servidor tampoco lo acepta).
+  const largo=window.XaborJornadaTipo?.avisoTurnoLargo($('ct-asignar-entrada').value,$('ct-asignar-salida').value);
+  if(largo){cont.append(texto('p',largo,'error-linea'));$('ct-asignar-guardar').disabled=true;}
   return p;
  }
  // Cualquier cambio en el formulario vuelve a pedir la vista previa.
- function cambioAsignacion(){confirmando=false;$('ct-asignar-confirmar').classList.add('oculto');$('ct-asignar-confirmar').textContent='';$('ct-asignar-guardar').textContent='Revisar y guardar';resumenAsignacion();}
+ function cambioAsignacion(){pintarTipo('ct-asignar-tipo','ct-asignar-entrada','ct-asignar-salida');confirmando=false;$('ct-asignar-confirmar').classList.add('oculto');$('ct-asignar-confirmar').textContent='';$('ct-asignar-guardar').textContent='Revisar y guardar';resumenAsignacion();}
  $('ct-asignar').addEventListener('click',()=>{
   if(!datos||ocupado)return;equipo('ct-asignar-equipo');clave=crypto.randomUUID();$('ct-asignar-semana').textContent=$('ct-semana').textContent;$('ct-asignar-motivo').value='Planeación semanal';$('ct-asignar-error').textContent='';
   $('ct-asignar-form').querySelector('[name=ct-asignar-modo][value=respetar]').checked=true;

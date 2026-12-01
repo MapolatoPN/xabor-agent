@@ -121,7 +121,7 @@ try{
  });
  await t('16. validaciones rechazan fechas, horarios y lotes ambiguos sin guardar',async()=>{
   const p=await cambio(ana,sumarDias(W,4));
-  assert.equal((await guardar([{...p,fecha:'2026-02-30'}])).status,400);assert.equal((await guardar([{...p,entrada:'22:00',salida:'06:00',tipo:'diurna'}])).datos.codigo,'HORARIO_INVALIDO');
+  assert.equal((await guardar([{...p,fecha:'2026-02-30'}])).status,400);assert.equal((await guardar([{...p,entrada:'08:00',salida:'03:00'}])).datos.codigo,'HORARIO_INVALIDO');   // Fase 7: a. m. por p. m. (el tipo ya no se elige)
   assert.equal((await guardar([p,p])).datos.codigo,'CAMBIOS_INVALIDOS');assert.equal((await guardar([{...p,huella:null}])).datos.codigo,'VERSION_REQUERIDA');
  });
  await t('17. la planeación futura no cambia la huella ni el CSV de una semana pasada',async()=>{
