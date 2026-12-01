@@ -144,7 +144,8 @@ try{
  await page.waitForFunction(()=>!!window.XaborPersonalOperacion);
  await t('14. registrar un periodo desde el celular y mostrar textos sin ejecutar HTML',async()=>{
   await page.click('#tab-ausencias');await page.click('#au-nueva');await page.waitForSelector('#op-periodo[open]');
-  await page.select('#op-empleado',e.id);await page.select('#op-categoria','incapacidad');
+  // Desde el 1-dic-2026 la incapacidad tiene su propio botón (con certificado): aquí, permiso.
+  await page.select('#op-empleado',e.id);await page.select('#op-categoria','permiso');
   await page.$eval('#op-desde',e=>e.value='2026-12-21');await page.$eval('#op-hasta',e=>e.value='2026-12-23');
   await page.type('#op-motivo','Reposo <img src=x onerror="window.__xss=1">');await page.click('#op-periodo-guardar');
   await page.waitForFunction(()=>!document.getElementById('op-periodo').open);

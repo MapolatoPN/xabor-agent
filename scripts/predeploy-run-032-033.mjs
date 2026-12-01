@@ -407,6 +407,11 @@ const SCRIPTS = [
   // el servidor lo escribe al registrar. Va al final porque se publicó después
   // de la 176 y la 177; no depende de ellas (solo de las tablas del Xecador).
   '174-xecador-foto-motivo',
+  // 178 (1-dic-2026): incapacidades del IMSS en Personal. Aditiva: una tabla
+  // nueva, solo inserción, que nace vacía; las ausencias de la 168 no cambian.
+  // Va antes del binario: registrar una incapacidad escribe ahí. Va al final
+  // porque se publica después de la 174; solo depende de la 168.
+  '178-personal-incapacidades',
 ];
 
 for (const nombre of CHECKS) {

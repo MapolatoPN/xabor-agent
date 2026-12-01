@@ -972,3 +972,48 @@ A 390 px ninguna pestaña se sale de lado, y todos los botones miden 44 px o má
 - el barrido de las seis pestañas a 390 px.
 
 Las capturas quedan en `informes/personal-lenguaje/`.
+
+## Incapacidades del IMSS (migración 178)
+
+1-dic-2026, pedido del dueño: registrar incapacidades en Personal. Decisión del dueño sobre el pago: **no se pagan en la prenómina, los cubre el IMSS**.
+
+### Registrar
+
+- En **Permisos y vacaciones**, el botón **«+ Registrar incapacidad»**. También en la ficha de la persona, sección Permisos: **«Registrar incapacidad»** (solo si está activa). La ficha se queda abierta y se actualiza al guardar.
+- Se captura como viene en el certificado:
+  - tipo: enfermedad general, riesgo de trabajo o maternidad;
+  - certificado: inicial, subsecuente o recaída;
+  - folio (opcional; se guarda en mayúsculas y sin espacios);
+  - primer día y días autorizados;
+  - una nota opcional.
+- La pantalla dice cuándo termina («Termina el miércoles 9 dic 2026. Regresa el jueves 10 dic 2026 si le toca trabajar.»). El servidor rechaza fechas que no cuadren con los días autorizados (`DIAS_NO_COINCIDEN`).
+- La captura el administrador y queda **aprobada** al guardarla. Los días que cuenta son los de trabajo de su horario, sin descansos ni festivos, igual que un permiso.
+- Un folio no puede estar en dos incapacidades vigentes del negocio (`FOLIO_REPETIDO`, dice de quién es). Si se capturó mal, se cancela la incapacidad y se registra de nuevo: el certificado es solo inserción.
+- «+ Registrar periodo» ya no ofrece Incapacidad. La tablet sigue pudiendo pedir una incapacidad sin certificado (queda pendiente) y no puede mandar uno (`SIN_PERMISO`).
+- Misma ruta de siempre: `POST /api/personal/ausencias` con `categoria: 'incapacidad'` y `incapacidad: { ramo, certificado, folio, dias }`. El motivo de la ausencia se arma con el certificado («Enfermedad general · certificado inicial · folio AB123456 · nota»), así que la lista, la ficha y Asistencia lo muestran sin cambiar su forma. La huella de las semanas cerradas no lee la tabla nueva.
+
+### En la prenómina
+
+- Cada día de trabajo que cubre una incapacidad aprobada se descuenta como una falta: **un salario del día**. Va en su propia línea, una por incapacidad («Incapacidad: lunes 9, martes 10, miércoles 11 · No se paga: la cubre el IMSS. Se descuentan 3 salarios del día (3 × $416.67).»), con el certificado.
+- Una falta justificada como incapacidad desde Asistencia (sin periodo) se descuenta igual.
+- Faltas e incapacidad juntas no descuentan más que el sueldo de la semana.
+- Sin horario base no se inventa el salario del día: lo pide en «por decidir».
+- En la tabla, «Descuentos» la incluye y la columna Faltas lleva «N de incapacidad». El CSV agrega al final «Días de incapacidad» e «Incapacidad MXN». El recibo para firma trae la línea.
+- Permisos y vacaciones siguen sin descontarse. Fuera de alcance: el subsidio del IMSS, el ISR y el timbrado.
+
+### Publicación y reversa
+
+- `predeploy-178-personal-incapacidades.mjs` corre después de la 174. Es aditivo e idempotente: crea `xecador_incapacidades` (vacía) con el trigger de solo inserción de la 168. No toca las ausencias existentes.
+- La reversa (`178_..._down.sql`) se niega si ya hay algún certificado capturado.
+- Sin la 178 aplicada, registrar una incapacidad con certificado falla (escribe la tabla). El runner la aplica antes de arrancar el binario.
+- Cambio de cálculo: una incapacidad que ya existía (sin certificado) ahora **sí** se descuenta en una prenómina nueva. Las prenóminas ya preparadas no cambian.
+
+### Pruebas
+
+`test/fase-personal-incapacidades.mjs` (puerto 4803; con `SOLO_MODELO=1` corre solo el cálculo). Cubre:
+
+- el cálculo: descuento, tope con las faltas, justificación del día, sin horario base, CSV y recibo;
+- el servidor: validaciones, folio repetido, reintento, encimarse con un permiso, solo inserción, la tablet y el operador;
+- la pantalla a 390 px: el formulario, la fecha en que termina, la lista y la ficha.
+
+Las capturas quedan en `informes/personal-incapacidades/`.

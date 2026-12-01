@@ -169,7 +169,9 @@ try {
   const filas = texto.slice(1).split('\r\n');
   const cab = filas[4].split(',');
   assert.deepEqual(cab.slice(0, 9), ['Núm.', 'Empleado', 'Base semanal MXN', 'Extra doble MXN', 'Extra triple MXN', 'Adicionales MXN', 'Descuentos autorizados MXN', 'Total propuesto MXN', 'Notas de revisión']);
-  assert.deepEqual(cab.slice(9), ['Días trabajados', 'Faltas descontadas', 'Faltas descontadas MXN', 'Horas extra', 'Prima dominical MXN', 'Descanso o festivo trabajado MXN', 'Bonos capturados MXN', 'Descuentos capturados MXN']);
+  assert.deepEqual(cab.slice(9, 17), ['Días trabajados', 'Faltas descontadas', 'Faltas descontadas MXN', 'Horas extra', 'Prima dominical MXN', 'Descanso o festivo trabajado MXN', 'Bonos capturados MXN', 'Descuentos capturados MXN']);
+  // Las de incapacidad (1-dic-2026) van después de las de la Fase 6.
+  assert.deepEqual(cab.slice(17), ['Días de incapacidad', 'Incapacidad MXN']);
   assert.match(filas[5], /,2083\.33,/); assert.match(filas[5], /,416\.67,/);
   const vieja = { id: 1, semana: r.semana, motivo: 'x', total_centavos: 280000, empleados: [{ numero: 1, nombre: 'Prueba', base_centavos: 250000, extras_dobles_centavos: 30000, extras_triples_centavos: 0, adicionales_centavos: 0, descuentos_centavos: 0, total_centavos: 280000, alertas: ['Revisar'] }] };
   const v = csvPrenomina(vieja, 'Histórica'); assert.match(v, /,2800\.00,Revisar,/);

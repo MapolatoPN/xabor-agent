@@ -58,7 +58,7 @@
  <div class="pn-marco" id="pn-marco"><table class="pn-tabla" id="pn-tabla"><caption class="oculto">Prenómina de la semana</caption>
   <thead><tr><th scope="col">Empleado</th><th scope="col">Días trabajados</th><th scope="col">Faltas</th><th scope="col">Horas extra</th><th scope="col">Bonos</th><th scope="col">Descuentos</th><th scope="col">Total a pagar</th><th scope="col"><span class="oculto">Revisión</span></th></tr></thead>
   <tbody id="pn-filas"></tbody></table></div>
- <p class="pn-leyenda" id="pn-leyenda">Toca una fila para ver de dónde sale cada número. «Bonos» incluye la prima dominical y el descanso o festivo trabajado; «Descuentos» incluye las faltas.</p>
+ <p class="pn-leyenda" id="pn-leyenda">Toca una fila para ver de dónde sale cada número. «Bonos» incluye la prima dominical y el descanso o festivo trabajado; «Descuentos» incluye las faltas y los días de incapacidad (los cubre el IMSS).</p>
  <div class="pn-pie" id="pn-pie"><div class="pn-pie-total"><span>Total a pagar</span><strong id="pn-total"></strong><small id="pn-total-sub"></small></div><button class="btn sec" type="button" id="pn-todos">Marcar todos como revisados</button></div>
  <section class="bloque pn-descargar" id="pn-descargar"><h3>Descargar para pagar</h3>
   <p class="pista-bloque" id="pn-descargar-texto"></p>
@@ -224,6 +224,7 @@
   };
   const faltas = [el('span', e.faltas ? String(e.faltas) : '—')];
   if (e.faltas_por_confirmar) faltas.push(el('span', `${e.faltas_por_confirmar} por confirmar`, 'pn-chip ambar'));
+  if (e.incapacidad_dias) faltas.push(el('span', `${e.incapacidad_dias} de incapacidad`, 'pn-chip incap'));
   const extra = e.extras_dobles_centavos + e.extras_triples_centavos;
   const extras = [el('span', cero(extra))]; if (e.extras_minutos) extras.push(el('small', `${hm(e.extras_minutos)} h`));
   const total = e.sueldo_id ? [el('strong', mxn(e.total_centavos))] : [el('span', 'Falta sueldo', 'pn-chip rojo')];

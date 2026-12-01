@@ -341,7 +341,7 @@ async function cargarPermisos() {
   if (v.ok) cuerpo.append(el('p', `Vacaciones ${anio}: ${v.datos.disponibles} ${v.datos.disponibles === 1 ? 'día disponible' : 'días disponibles'} · ${v.datos.reservados} aprobados`, 'fi-tarifa'));
   if (!a.ok) { cuerpo.append(el('p', textoDeError(a, 'consultar los permisos'), 'error-linea')); return; }
   const lista = a.datos.solicitudes || [];
-  if (!lista.length) cuerpo.append(el('p', 'Sin permisos ni vacaciones registrados.', 'pista-bloque'));
+  if (!lista.length) cuerpo.append(el('p', 'Sin permisos, vacaciones ni incapacidades registrados.', 'pista-bloque'));
   const ul = el('ul', '', 'fi-permisos');
   for (const s of lista.slice(0, 8)) {
     const li = el('li', '', `au-${s.estado}`);
@@ -352,7 +352,11 @@ async function cargarPermisos() {
   }
   if (lista.length) cuerpo.append(ul);
   if (lista.length > 8) cuerpo.append(el('p', `Y ${lista.length - 8} más en «Permisos y vacaciones».`, 'pista-bloque'));
-  cabeceraCon('fi-permisos', boton('Ir a Permisos y vacaciones', 'btn sec', () => { $('dlg-ficha').close(); mostrarPestana('ausencias'); }));
+  // Incapacidad del IMSS (1-dic-2026): se registra desde aquí sin cerrar la ficha; al guardar se recarga esta sección.
+  const persona = f.e;
+  const incap = persona.estatus !== 'activo' || !window.XaborPersonalOperacion?.registrarIncapacidad ? [] : [boton('Registrar incapacidad', 'btn sec', () =>
+    window.XaborPersonalOperacion.registrarIncapacidad(persona.id, { alGuardar: () => { if (fichaAbierta() && FICHA.e.id === persona.id) cargarPermisos(); } }))];
+  cabeceraCon('fi-permisos', ...incap, boton('Ir a Permisos y vacaciones', 'btn sec', () => { $('dlg-ficha').close(); mostrarPestana('ausencias'); }));
 }
 
 // «Ver historial de cambios»: la bitácora de siempre, solo al abrirla.

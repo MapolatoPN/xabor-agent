@@ -72,6 +72,8 @@ jobs:
           node scripts/predeploy-173-personal-vacaciones-automaticas.mjs
           node scripts/predeploy-174-xecador-foto-motivo.mjs
           node scripts/predeploy-174-xecador-foto-motivo.mjs
+          node scripts/predeploy-178-personal-incapacidades.mjs
+          node scripts/predeploy-178-personal-incapacidades.mjs
       - name: Directorio, checador, horas y exportaciones
         env:
           NODE_OPTIONS: --import=./test/red-solo-local.mjs
@@ -100,3 +102,4 @@ jobs:
           node test/fase-personal-ficha.mjs
           node test/fase-personal-prenomina-tabla.mjs
           node test/fase-personal-lenguaje.mjs
+          node test/fase-personal-incapacidades.mjs

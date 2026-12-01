@@ -13,12 +13,25 @@
  <dialog id="op-periodo" aria-labelledby="op-periodo-titulo"><form id="op-periodo-form" novalidate>
   <h2 id="op-periodo-titulo">Registrar un periodo</h2><p class="pista">Se cuentan los días de trabajo del horario asignado. Los descansos quedan fuera.</p>
   <label for="op-empleado">Empleado</label><select id="op-empleado"></select>
-  <label for="op-categoria">Tipo</label><select id="op-categoria"><option value="permiso">Permiso</option><option value="vacaciones">Vacaciones</option><option value="incapacidad">Incapacidad</option></select>
+  <label for="op-categoria">Tipo</label><select id="op-categoria"><option value="permiso">Permiso</option><option value="vacaciones">Vacaciones</option></select>
+  <p class="pista">¿Una incapacidad del IMSS? Usa «+ Registrar incapacidad»: lleva el certificado.</p>
   <div class="exportar"><label>Desde<input type="date" id="op-desde"></label><label>Hasta<input type="date" id="op-hasta"></label></div>
   <label for="op-motivo">Motivo</label><textarea id="op-motivo" maxlength="300"></textarea>
   <label class="chk"><input type="checkbox" id="op-aprobar" checked> Aprobar al guardar</label>
   <p class="pista">Un periodo aprobado justifica la ausencia. Las horas trabajadas siguen saliendo de las checadas.</p>
   <p class="error" id="op-periodo-error" role="alert"></p><div class="acciones"><button type="button" class="btn sec" data-cerrar="op-periodo">Cancelar</button><button type="submit" class="btn" id="op-periodo-guardar">Guardar periodo</button></div>
+ </form></dialog>
+ <dialog id="op-incap" aria-labelledby="op-incap-titulo"><form id="op-incap-form" novalidate>
+  <h2 id="op-incap-titulo">Registrar incapacidad</h2>
+  <p class="pista">Captúrala como viene en el certificado del IMSS. Los días de trabajo que cubre no cuentan como falta y no se pagan en la prenómina: los cubre el IMSS.</p>
+  <label for="op-incap-empleado">Empleado</label><select id="op-incap-empleado"></select>
+  <label for="op-incap-ramo">Tipo de incapacidad</label><select id="op-incap-ramo"><option value="enfermedad_general">Enfermedad general</option><option value="riesgo_trabajo">Riesgo de trabajo</option><option value="maternidad">Maternidad</option></select>
+  <label for="op-incap-certificado">Certificado</label><select id="op-incap-certificado"><option value="inicial">Inicial</option><option value="subsecuente">Subsecuente</option><option value="recaida">Recaída</option></select>
+  <label for="op-incap-folio">Folio del certificado (opcional)</label><input id="op-incap-folio" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="Ej. AB123456">
+  <div class="exportar"><label>Primer día<input type="date" id="op-incap-desde"></label><label>Días autorizados<input type="number" id="op-incap-dias" min="1" max="366" step="1" inputmode="numeric"></label></div>
+  <p class="estado" id="op-incap-fin" aria-live="polite"></p>
+  <label for="op-incap-nota">Nota (opcional)</label><textarea id="op-incap-nota" maxlength="200"></textarea>
+  <p class="error" id="op-incap-error" role="alert"></p><div class="acciones"><button type="button" class="btn sec" data-cerrar="op-incap">Cancelar</button><button type="submit" class="btn" id="op-incap-guardar">Guardar incapacidad</button></div>
  </form></dialog>
  <dialog id="op-decision" aria-labelledby="op-decision-titulo"><form id="op-decision-form" novalidate>
   <h2 id="op-decision-titulo"></h2><p class="pista" id="op-decision-texto"></p>
@@ -80,8 +93,8 @@
   else if(!visibles.length){
    const vacio=document.createElement('div');vacio.className='au-vacio';
    vacio.append(texto('p',$('au-estado').value==='pendiente'?'No hay solicitudes por aprobar.':'No hay periodos en este estado.','que'),
-    texto('p','Aquí se registran los días que alguien no viene con permiso: así no cuentan como falta.','pista-bloque'),
-    texto('p','Ejemplo: «Vacaciones del 22 al 27 de diciembre» o «Permiso el lunes 8 por una cita médica».','pista-bloque'));
+    texto('p','Aquí se registran los días que alguien no viene con permiso, de vacaciones o incapacitado: así no cuentan como falta.','pista-bloque'),
+    texto('p','Ejemplo: «Vacaciones del 22 al 27 de diciembre», «Permiso el lunes 8 por una cita médica» o una incapacidad del IMSS de 3 días.','pista-bloque'));
    lista.append(vacio);
   }
   $('au-mas').classList.toggle('oculto',!cursor);
@@ -100,6 +113,47 @@
    const r=await post('/api/personal/ausencias',{clave,empleado_id:$('op-empleado').value,categoria:$('op-categoria').value,desde:$('op-desde').value,hasta:$('op-hasta').value,motivo:$('op-motivo').value,aprobar:$('op-aprobar').checked});
    if(!r.ok){fallo(r,'op-periodo-error');return;}
    $('op-periodo').close();$('au-estado').value=r.datos.solicitud.estado;await cargar();aviso(r.datos.solicitud.estado==='aprobada'?'Periodo aprobado':'Solicitud registrada');
+  }finally{btn.disabled=false;}
+ });
+ // Incapacidad del IMSS (1-dic-2026): con su certificado; queda aprobada al guardarla.
+ const DIAS_SEMANA=['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+ const masDias=(iso,n)=>{const [a,m,d]=iso.split('-').map(Number);return new Date(Date.UTC(a,m-1,d+n)).toISOString().slice(0,10);};
+ const conDia=iso=>`${DIAS_SEMANA[new Date(iso+'T12:00:00Z').getUTCDay()]} ${fechaCorta(iso)}`;
+ let incapClave=null,incapAlGuardar=null;
+ function finIncapacidad(){
+  const desde=$('op-incap-desde').value,dias=Number($('op-incap-dias').value);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(desde)||!Number.isInteger(dias)||dias<1||dias>366)return null;
+  return masDias(desde,dias-1);
+ }
+ function pintarFinIncapacidad(){
+  const fin=finIncapacidad();
+  $('op-incap-fin').textContent=fin?`Termina el ${conDia(fin)}. Regresa el ${conDia(masDias(fin,1))} si le toca trabajar.`:'Escribe el primer día y los días autorizados del certificado.';
+ }
+ async function registrarIncapacidad(empleadoId,{alGuardar}={}){
+  if(!await equipo())return;
+  const activos=empleados.filter(e=>e.estatus!=='baja');
+  if(!activos.length){aviso('Da de alta un empleado primero.');return;}
+  opciones($('op-incap-empleado'),activos);if(empleadoId&&activos.some(e=>e.id===empleadoId))$('op-incap-empleado').value=empleadoId;
+  $('op-incap-ramo').value='enfermedad_general';$('op-incap-certificado').value='inicial';$('op-incap-folio').value='';
+  $('op-incap-desde').value=hoyLocal();$('op-incap-dias').value='';$('op-incap-nota').value='';$('op-incap-error').textContent='';
+  incapClave=crypto.randomUUID();incapAlGuardar=alGuardar||null;pintarFinIncapacidad();$('op-incap').showModal();
+ }
+ for(const id of ['op-incap-desde','op-incap-dias'])$(id).addEventListener('input',pintarFinIncapacidad);
+ // Con «?.»: una página sin el botón (una copia vieja en caché) no tumba el resto de Permisos.
+ $('au-incapacidad')?.addEventListener('click',()=>registrarIncapacidad());
+ $('op-incap-form').addEventListener('submit',async ev=>{
+  ev.preventDefault();const btn=$('op-incap-guardar');if(btn.disabled)return;
+  const fin=finIncapacidad();
+  if(!fin){$('op-incap-error').textContent='Escribe el primer día y los días autorizados del certificado (de 1 a 366).';$('op-incap-dias').focus();return;}
+  btn.disabled=true;
+  try {
+   const r=await post('/api/personal/ausencias',{clave:incapClave,empleado_id:$('op-incap-empleado').value,categoria:'incapacidad',desde:$('op-incap-desde').value,hasta:fin,motivo:$('op-incap-nota').value,
+    incapacidad:{ramo:$('op-incap-ramo').value,certificado:$('op-incap-certificado').value,folio:$('op-incap-folio').value,dias:Number($('op-incap-dias').value)}});
+   if(!r.ok){fallo(r,'op-incap-error');return;}
+   $('op-incap').close();
+   if(incapAlGuardar)incapAlGuardar(r.datos.solicitud);
+   else {$('au-estado').value=r.datos.solicitud.estado;await cargar();}
+   aviso('Incapacidad registrada');
   }finally{btn.disabled=false;}
  });
  function decidir(a,accion){
@@ -190,6 +244,6 @@
   const r=await fetch('/api/personal/checador/cierres/'+id+'.csv',{credentials:'same-origin'});
   if(!r.ok){aviso('No se pudo descargar el cierre.');return;}await guardarDescarga(r,'semana-aprobada.csv');
  }
- window.XaborPersonalOperacion={abrir,ver,semana};
+ window.XaborPersonalOperacion={abrir,ver,semana,registrarIncapacidad};
  if(typeof HORAS_REPORTE!=='undefined'&&HORAS_REPORTE)semana(HORAS_REPORTE);
 })();

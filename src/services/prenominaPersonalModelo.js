@@ -19,6 +19,11 @@
 //     y 75; horasChecador.js): dos salarios del día más. Si además era su
 //     descanso, se paga una vez.
 //   · Horas extra: las autorizadas; las primeras a doble y el resto a triple.
+//   · Incapacidad (1-dic-2026, decisión del dueño: «los cubre el IMSS»): cada
+//     día de trabajo que cubre una incapacidad aprobada se descuenta como una
+//     falta, un salario del día, sin pasar de su sueldo de la semana junto con
+//     las faltas. Va en su propia línea, una por incapacidad. Los permisos y
+//     las vacaciones siguen sin descontarse.
 // Todo en centavos (MXN), redondeado al centavo con la mitad hacia arriba.
 import { createHash } from 'node:crypto';
 import { celdaCsv, escaparHtml } from './exportacionFormato.js';
@@ -90,7 +95,7 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
   const decision=(tipo,fecha)=>confirmaciones.find(c=>c.empleado_id===e.id&&c.tipo===tipo&&c.fecha===fecha)?.aplicar??null;
   const bloqueos=[],pendientes=[],faltasL=[],primasL=[],infoL=[],sinSalario=new Set();
   let faltas=0,faltasPorConfirmar=0,faltasCentavos=0,prima=0,descansos=0,excluidos=0;
-  const justificados=new Map();
+  const justificados=new Map(),incapacidades=new Map();
   for(const d of e.dias) {
    const fecha=d.fecha,nombre=diaYFecha(fecha),turnoBase=hb?hb.turno[fecha]:undefined;
    if(d.falta&&!d.justificada) {
@@ -103,7 +108,11 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
     else {faltas++;faltasCentavos+=salarioDia;faltasL.push({tipo:'falta',fecha,texto:`Falta: ${nombre} — no checó`,detalle:`Se descuenta un salario del día (${mxn(salarioDia)}).`,centavos:-salarioDia,...confirmar});}
    } else if(d.falta&&d.justificada) {
     const cat=d.ausencia?.categoria||d.ajustes?.falta?.categoria,etiqueta=AUSENCIA[cat]||'Falta justificada';
-    if(!justificados.has(etiqueta))justificados.set(etiqueta,[]);justificados.get(etiqueta).push(fecha);
+    if(cat==='incapacidad'){
+     // Una línea por incapacidad (la aprobada, o la justificación del día), con su certificado.
+     const clave=d.ausencia?.categoria==='incapacidad'?`a:${d.ausencia.id}`:'dia',motivo=d.ausencia?.categoria==='incapacidad'?d.ausencia.motivo:d.ajustes?.falta?.motivo;
+     if(!incapacidades.has(clave))incapacidades.set(clave,{fechas:[],motivo:motivo||''});incapacidades.get(clave).fechas.push(fecha);
+    } else {if(!justificados.has(etiqueta))justificados.set(etiqueta,[]);justificados.get(etiqueta).push(fecha);}
    }
    const trabajo=(d.dentro||0)+(d.fuera||0)>0;
    if(d.dia===7&&trabajo) {
@@ -126,14 +135,22 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
    }
    if(d.festivo&&!trabajo)infoL.push({tipo:'info',fecha,texto:`Festivo: ${nombre} (${nombreDescansoObligatorio(fecha)})`,detalle:'Descanso obligatorio: se paga con su sueldo y no cuenta como falta.',centavos:0});
   }
+  const incapL=[];let incapDias=0,incapCentavos=0;
+  for(const {fechas,motivo} of incapacidades.values()){
+   incapDias+=fechas.length;const texto=`Incapacidad: ${fechas.map(diaYFecha).join(', ')}`,cual=motivo?` ${motivo}.`:'';
+   if(salarioDia===null){sinSalario.add('incapacidad');incapL.push({tipo:'incapacidad',texto,detalle:`No se paga: la cubre el IMSS. Falta su horario base para calcular el salario del día.${cual}`,centavos:0});}
+   else {const m=fechas.length*salarioDia;incapCentavos+=m;
+    incapL.push({tipo:'incapacidad',texto,centavos:-m,detalle:`No se paga: la cubre el IMSS. ${fechas.length===1?`Se descuenta un salario del día (${mxn(salarioDia)}).`:`Se descuentan ${fechas.length} salarios del día (${fechas.length} × ${mxn(salarioDia)}).`}${cual}`});}
+  }
   // Faltar todos los días no puede descontar más que el sueldo: el redondeo del
   // salario del día (p. ej. 6 × $416.67 = $2,500.02) se le quita a la última.
-  if(faltasCentavos>base){
-   let sobra=faltasCentavos-base;
-   for(const l of faltasL.filter(x=>x.centavos<0).reverse()){
+  // Las faltas y la incapacidad juntas tampoco.
+  if(faltasCentavos+incapCentavos>base){
+   let sobra=faltasCentavos+incapCentavos-base;
+   for(const l of [...faltasL,...incapL].filter(x=>x.centavos<0).reverse()){
     if(!sobra)break;const q=Math.min(sobra,-l.centavos);l.centavos+=q;sobra-=q;l.detalle+=' Ajustado para no descontar más que el sueldo de la semana.';
    }
-   faltasCentavos=base;
+   faltasCentavos=-faltasL.reduce((n,l)=>n+l.centavos,0);incapCentavos=-incapL.reduce((n,l)=>n+l.centavos,0);
   }
   for(const [etiqueta,fechas] of justificados)infoL.unshift({tipo:'info',texto:`${etiqueta}: ${fechas.map(diaYFecha).join(', ')}`,detalle:`No se descuenta${etiqueta==='Vacaciones'?'. Si pagas la prima vacacional esta semana, agrégala con «+ Bono / Descuento».':'.'}`,centavos:0});
   if(t.retardos)infoL.push({tipo:'info',texto:`Retardos: ${t.retardos}`,detalle:'No se descuentan.',centavos:0});
@@ -141,7 +158,7 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
   const avisos=e.avisos.filter(a=>a!=='sin_jornada').map(a=>TEXTOS_HORAS.aviso[a]||a);
   if(avisos.length)infoL.push({tipo:'info',texto:'Avisos de su asistencia',detalle:avisos.join('. ')+'.',centavos:0});
   if(!s)bloqueos.push('Falta el sueldo semanal');
-  if(sinSalario.size)bloqueos.push('Falta su horario base para calcular el salario del día (faltas, domingo o descanso trabajado)');
+  if(sinSalario.size)bloqueos.push(sinSalario.has('incapacidad')?'Falta su horario base para calcular el salario del día (faltas, incapacidad, domingo o descanso trabajado)':'Falta su horario base para calcular el salario del día (faltas, domingo o descanso trabajado)');
   // Horas extra: las autorizadas, sin las de un descanso que ya se paga doble.
   const extraMin=Math.max(0,(t.autorizado||0)-excluidos),minDobles=Math.min(extraMin,limite),minTriples=Math.max(0,extraMin-limite);
   // La acordada gana; si no hay, la calculada con el horario base (Fase 5).
@@ -151,12 +168,13 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
   const dobles=tarifa?pagoExtra(minDobles,tarifa,2):0,triples=tarifa?pagoExtra(minTriples,tarifa,3):0;
   const propios=ajustes.filter(a=>a.empleado_id===e.id);
   const bonos=propios.filter(a=>a.tipo!=='descuento').reduce((n,a)=>n+a.centavos,0),descMan=propios.filter(a=>a.tipo==='descuento').reduce((n,a)=>n+a.centavos,0);
-  const total=base-faltasCentavos+dobles+triples+prima+descansos+bonos-descMan;
+  const total=base-faltasCentavos-incapCentavos+dobles+triples+prima+descansos+bonos-descMan;
   if(total<0)bloqueos.push('Los descuentos superan el importe de la semana');
   for(const p of pendientes)bloqueos.push(p.texto);
   const lineas=[
    ...(s?[{tipo:'sueldo',texto:'Sueldo semanal',detalle:salarioDia!==null?`Salario del día: ${mxn(salarioDia)} (${mxn(base)} ÷ ${hb.laborables} días laborables).`:'',centavos:base}]:[]),
    ...faltasL,
+   ...incapL,
    ...(extraMin?[{tipo:'extra',texto:`Horas extra: ${hm(extraMin)} h`,centavos:dobles+triples,
     detalle:`Las primeras ${limite/60} h a doble, después a triple${minTriples?` (${hm(minDobles)} h a doble y ${hm(minTriples)} h a triple)`:''}. Tarifa: ${tarifa?`${mxn(tarifa)}/h, ${s?.hora_centavos?'acordada':'calculada'}`:'sin capturar'}.`}]:[]),
    ...primasL,
@@ -165,12 +183,12 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
   ];
   return {id:e.id,numero:e.numero,nombre:e.nombre,sucursal:e.sucursal,sueldo_id:s?Number(s.id):null,base_centavos:base,hora_centavos:tarifa||null,hora_origen:s?.hora_centavos?'acordada':tarifa?'automatica':null,
    salario_dia_centavos:salarioDia,dias_laborables:hb?.laborables||null,dias_trabajados:e.dias.filter(d=>(d.turnos||[]).length).length,
-   faltas,faltas_por_confirmar:faltasPorConfirmar,faltas_centavos:faltasCentavos,
+   faltas,faltas_por_confirmar:faltasPorConfirmar,faltas_centavos:faltasCentavos,incapacidad_dias:incapDias,incapacidad_centavos:incapCentavos,
    extras_minutos:extraMin,extras_dobles_minutos:minDobles,extras_triples_minutos:minTriples,extras_dobles_centavos:dobles,extras_triples_centavos:triples,
    prima_dominical_centavos:prima,descanso_festivo_centavos:descansos,bonos_capturados_centavos:bonos,descuentos_capturados_centavos:descMan,
    // Las columnas de siempre siguen sumando: base + extras + adicionales − descuentos = total.
-   adicionales_centavos:bonos+prima+descansos,descuentos_centavos:descMan+faltasCentavos,total_centavos:total,
-   ajustes:propios,lineas,pendientes,notas:[...faltasL,...primasL,...infoL].map(l=>l.texto),bloqueos,revisado:revisados.includes(e.id)};
+   adicionales_centavos:bonos+prima+descansos,descuentos_centavos:descMan+faltasCentavos+incapCentavos,total_centavos:total,
+   ajustes:propios,lineas,pendientes,notas:[...faltasL,...incapL,...primasL,...infoL].map(l=>l.texto),bloqueos,revisado:revisados.includes(e.id)};
  });
  return {empleados,total_centavos:empleados.reduce((n,e)=>n+e.total_centavos,0),sin_sueldo:empleados.filter(e=>!e.sueldo_id).length,moneda:'MXN'};
 }
@@ -179,9 +197,12 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
 export function csvPrenomina(r,estado) {
  const filas=[['PRENÓMINA PARA REVISIÓN · NO ES RECIBO DE PAGO'],['Semana',r.semana.lunes,r.semana.domingo],['Estado',estado],['Versión',r.id],
   ['Núm.','Empleado','Base semanal MXN','Extra doble MXN','Extra triple MXN','Adicionales MXN','Descuentos autorizados MXN','Total propuesto MXN','Notas de revisión',
-   'Días trabajados','Faltas descontadas','Faltas descontadas MXN','Horas extra','Prima dominical MXN','Descanso o festivo trabajado MXN','Bonos capturados MXN','Descuentos capturados MXN']];
+   'Días trabajados','Faltas descontadas','Faltas descontadas MXN','Horas extra','Prima dominical MXN','Descanso o festivo trabajado MXN','Bonos capturados MXN','Descuentos capturados MXN',
+   // 1-dic-2026: incapacidad (no se paga: la cubre el IMSS). Al final, como las demás que se agregan.
+   'Días de incapacidad','Incapacidad MXN']];
  for(const e of r.empleados)filas.push([e.numero,e.nombre,...['base_centavos','extras_dobles_centavos','extras_triples_centavos','adicionales_centavos','descuentos_centavos','total_centavos'].map(k=>importe(e[k]||0)),(e.notas||e.alertas||[]).join('; '),
-  e.dias_trabajados??'',e.faltas??'',importe(e.faltas_centavos||0),hm(e.extras_minutos??((e.extras_dobles_minutos||0)+(e.extras_triples_minutos||0))),importe(e.prima_dominical_centavos||0),importe(e.descanso_festivo_centavos||0),importe(e.bonos_capturados_centavos||0),importe(e.descuentos_capturados_centavos||0)]);
+  e.dias_trabajados??'',e.faltas??'',importe(e.faltas_centavos||0),hm(e.extras_minutos??((e.extras_dobles_minutos||0)+(e.extras_triples_minutos||0))),importe(e.prima_dominical_centavos||0),importe(e.descanso_festivo_centavos||0),importe(e.bonos_capturados_centavos||0),importe(e.descuentos_capturados_centavos||0),
+  e.incapacidad_dias??'',importe(e.incapacidad_centavos||0)]);
  filas.push(['Total propuesto MXN',importe(r.total_centavos)],['Nota',r.motivo],['Alcance','Importes sujetos a revisión administrativa. Sin ISR, IMSS, timbrado ni ejecución de pago.']);
  return String.fromCharCode(0xfeff)+filas.map(f=>f.map(v=>celdaCsv(v,{texto:true})).join(',')).join('\r\n')+'\r\n';
 }
@@ -215,7 +236,7 @@ export async function xlsxPrenomina(r,estado,{negocio=''}={}) {
 export function htmlRecibos(r,estado,{negocio=''}={}) {
  const e=escaparHtml,semana=textoSemana(r.semana.lunes,r.semana.domingo);
  const recibo=x=>{
-  const lineas=(x.lineas||[]).filter(l=>l.centavos||l.tipo==='falta'||l.tipo==='descanso');
+  const lineas=(x.lineas||[]).filter(l=>l.centavos||l.tipo==='falta'||l.tipo==='descanso'||l.tipo==='incapacidad');
   return `<section class="recibo"><header><div><b>${e(negocio)}</b>${x.sucursal&&x.sucursal!==negocio?` · ${e(x.sucursal)}`:''}</div><div>Semana del ${e(semana)}</div></header>
   <h1>${e(x.nombre)} <span>#${e(x.numero)}</span></h1>
   <table><tbody>${lineas.map(l=>`<tr><td>${e(l.texto)}${l.detalle?`<small>${e(l.detalle)}</small>`:''}</td><td class="n">${l.centavos?e(mxn(l.centavos)):'—'}</td></tr>`).join('')}</tbody>
