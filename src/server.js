@@ -157,6 +157,8 @@ import { setBroadcastAvisosPanel, registrarAvisoPanel, listarAvisosPanel, marcar
 import { revisarAtencionPendiente } from './services/seguimientoAtencion.js';
 import { resolverIntervencionHumana } from './services/asistenciaFormulario.js';
 import { registrarRutasTienda } from './services/tiendaRutas.js';
+import { registrarRutasTarjetaRewards } from './services/rewardsTarjetaRutas.js';
+import { clientesPorTarjeta } from './services/rewardsTarjeta.js';
 import { registrarRutasTemporada } from './services/pedidosTemporadaRutas.js';
 import { registrarRutasDescuentoTrasCierre } from './services/descuentoTrasCierreRutas.js';
 import { registrarRutasCampanasWa } from './services/campanasWaRutas.js';
@@ -7203,6 +7205,10 @@ registrarRutasTienda(app, {
 // El catálogo de WhatsApp solo acepta la sesión firmada (ver su módulo).
 registrarRutasCatalogoWhatsapp(app, { requireSesionNegocio, requireModulo });
 
+// Tarjeta de Rewards con QR: página pública /tarjeta/:codigo y emisión desde
+// el perfil de Rewards. Apagada por negocio hasta rewards_tarjeta_qr_v1.
+registrarRutasTarjetaRewards(app, { requireAdminSeguro, requireModulo });
+
 // ─── Xecador (Personal) ───────────────────────────────────────────────────
 // Directorio de empleados. Todas sus rutas son de administrador con sesión
 // real (requireAdminModerno), cierran el paso al Superadmin (también en
@@ -10688,6 +10694,11 @@ app.get('/api/rewards/clientes/buscar', requireAuthSeguro, requireModulo('reward
   const { q = '' } = req.query;
   if (!q.trim()) return res.json([]);
   try {
+    // Un código de tarjeta (lo que escribe el lector de QR en caja) se
+    // resuelve directo a su persona inscrita; cualquier otro texto sigue con
+    // la búsqueda de siempre. null = no era un código.
+    const porTarjeta = await clientesPorTarjeta(q, req.negocioId);
+    if (porTarjeta) return res.json(porTarjeta);
     // La caja solo ve inscritos; la pestaña Rewards pide `todos=1` para ver
     // también a los «sin inscribir» (ver buscarClientesRewards).
     const lista = await buscarClientesRewards(q, req.negocioId, { todos: req.query.todos === '1' });

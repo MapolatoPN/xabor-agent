@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#111827">
+<title>Mi tarjeta de puntos</title>
+<style>
+:root{
+  --marca:#111827; --fondo:#f6f7f9; --superficie:#ffffff; --superficie-2:#f3f4f6;
+  --texto:#111827; --texto-2:#6b7280; --texto-3:#9ca3af; --borde:#e5e7eb;
+  --aviso:#b45309; --aviso-bg:#fffbeb; --r:20px; --safe-b:env(safe-area-inset-bottom,0px);
+}
+@media(prefers-color-scheme:dark){
+  :root{--fondo:#0b0f19;--superficie:#151b28;--superficie-2:#1c2333;
+    --texto:#f3f4f6;--texto-2:#9ca3af;--texto-3:#6b7280;--borde:#252d3d;--aviso-bg:#2a1f05}
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  background:var(--fondo);color:var(--texto);line-height:1.45;font-size:16px;-webkit-font-smoothing:antialiased;
+  min-height:100vh}
+.app{width:100%;max-width:420px;margin:0 auto;padding:20px 16px calc(28px + var(--safe-b))}
+.tarjeta{background:var(--superficie);border:1px solid var(--borde);border-radius:var(--r);overflow:hidden;
+  box-shadow:0 8px 24px rgba(17,24,39,.08)}
+.franja{background:var(--marca);color:#fff;padding:18px 20px;display:flex;gap:12px;align-items:center}
+.logo{width:44px;height:44px;border-radius:12px;object-fit:cover;background:rgba(255,255,255,.15);flex:none;
+  display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;color:#fff}
+.negocio{font-weight:800;font-size:17px;line-height:1.2}
+.programa{font-size:13px;opacity:.85}
+.cuerpo{padding:20px}
+.hola{font-size:15px;color:var(--texto-2)}
+.saldo{display:flex;align-items:baseline;gap:6px;margin:2px 0 4px}
+.saldo b{font-size:40px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.saldo span{color:var(--texto-2);font-weight:600}
+.nivel{font-size:14px;color:var(--texto-2)}
+.qr-caja{margin:18px auto 6px;background:#fff;border-radius:14px;padding:14px;width:min(100%,260px);
+  border:1px solid #e5e7eb}
+.qr-caja svg{display:block;width:100%;height:auto}
+.codigo{text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:18px;
+  letter-spacing:.12em;font-weight:700;margin:8px 0 2px}
+.instr{text-align:center;font-size:14px;color:var(--texto-2);margin:6px 0 0}
+.regla{margin-top:16px;padding:12px 14px;background:var(--superficie-2);border-radius:12px;font-size:14px;color:var(--texto-2)}
+.aviso{margin-top:16px;padding:12px 14px;background:var(--aviso-bg);color:var(--aviso);border-radius:12px;font-size:14px}
+.pie{text-align:center;font-size:13px;color:var(--texto-3);margin-top:16px}
+.vacio{text-align:center;padding:48px 20px}
+.vacio .ico{font-size:40px;margin-bottom:8px}
+.vacio h1{font-size:18px;margin:0 0 6px}
+.vacio p{color:var(--texto-2);margin:0;font-size:15px}
+.cargando{text-align:center;color:var(--texto-2);padding:60px 0}
+</style>
+</head>
+<body>
+<main class="app" id="app"><div class="cargando">Cargando tu tarjeta…</div></main>
+<script>
+(function () {
+  'use strict';
+  var app = document.getElementById('app');
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function dinero(n) {
+    var v = Number(n) || 0;
+    return '$' + (Number.isInteger(v) ? v.toLocaleString('es-MX') : v.toLocaleString('es-MX', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  }
+  function vacio(ico, titulo, texto) {
+    app.innerHTML = '<div class="tarjeta"><div class="vacio"><div class="ico">' + ico + '</div><h1>' + esc(titulo) + '</h1><p>' + esc(texto) + '</p></div></div>';
+  }
+  // El QR llega como matriz (0/1) y se dibuja aquí: sin librerías ni red.
+  function qrSvg(qr) {
+    if (!qr || !qr.size || !qr.data || qr.data.length !== qr.size * qr.size) return '';
+    var n = qr.size, m = 4, lado = n + m * 2, d = '';
+    for (var y = 0; y < n; y++) for (var x = 0; x < n; x++) {
+      if (qr.data[y * n + x]) d += 'M' + (x + m) + ' ' + (y + m) + 'h1v1h-1z';
+    }
+    return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ' + lado + ' ' + lado + '" shape-rendering="crispEdges" role="img" aria-label="Código QR de tu tarjeta">'
+      + '<rect width="' + lado + '" height="' + lado + '" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
+  }
+  function agrupar(c) { return c.slice(0, 4) + ' ' + c.slice(4, 8) + ' ' + c.slice(8); }
+
+  var partes = location.pathname.split('/').filter(Boolean);
+  var codigo = partes[0] === 'tarjeta' ? partes[1] : '';
+  if (!codigo) { vacio('🔎', 'Tarjeta no encontrada', 'Revisa la liga que te enviaron.'); return; }
+
+  fetch('/api/tarjeta/' + encodeURIComponent(codigo), { cache: 'no-store', credentials: 'omit' })
+    .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; }); })
+    .then(function (res) {
+      if (res.status === 404) return vacio('🔎', 'Tarjeta no encontrada', 'Esta tarjeta no existe o ya no es válida. Pide una nueva en el negocio o en Mi cuenta de la tienda.');
+      if (!res.ok) return vacio('⚠️', 'No pudimos cargar tu tarjeta', (res.j && res.j.error) || 'Intenta de nuevo en un momento.');
+      pintar(res.j);
+    })
+    .catch(function () { vacio('⚠️', 'Sin conexión', 'Revisa tu internet e intenta de nuevo.'); });
+
+  function pintar(t) {
+    if (t.negocio && /^#[0-9a-f]{6}$/i.test(t.negocio.color || '')) {
+      document.documentElement.style.setProperty('--marca', t.negocio.color);
+      var tc = document.querySelector('meta[name="theme-color"]'); if (tc) tc.setAttribute('content', t.negocio.color);
+    }
+    var nombreNegocio = (t.negocio && t.negocio.nombre) || '';
+    document.title = (t.programa || 'Mi tarjeta') + (nombreNegocio ? ' · ' + nombreNegocio : '');
+    var inicial = esc((nombreNegocio.trim()[0] || '★').toUpperCase());
+    var logo = t.negocio && t.negocio.logo
+      ? '<img class="logo" src="' + esc(t.negocio.logo) + '" alt="" referrerpolicy="no-referrer">'
+      : '<div class="logo" aria-hidden="true">' + inicial + '</div>';
+    var franja = '<div class="franja">' + logo + '<div><div class="negocio">' + esc(nombreNegocio) + '</div>'
+      + '<div class="programa">' + esc(t.programa || '') + '</div></div></div>';
+    var hola = t.nombre ? '<div class="hola">Hola, ' + esc(t.nombre) + '</div>' : '';
+
+    if (t.pausado) {
+      app.innerHTML = '<div class="tarjeta">' + franja + '<div class="cuerpo">' + hola
+        + '<div class="aviso">El programa de puntos está en pausa. Tus puntos siguen guardados; te avisaremos cuando regrese.</div></div></div>';
+      return;
+    }
+    var nv = t.nivel || {};
+    var nivelTxt = esc((nv.emoji || '') + ' ' + (nv.nombre || ''))
+      + (nv.siguiente ? ' · faltan ' + esc(nv.falta) + ' pts para ' + esc(nv.siguiente) : '');
+    var regla = t.canjeMinimo && t.valorPunto
+      ? '<div class="regla">Cada ' + esc(t.canjeMinimo) + ' puntos valen ' + esc(dinero(t.canjeMinimo * t.valorPunto)) + ' de descuento.</div>'
+      : '';
+    app.innerHTML = '<div class="tarjeta">' + franja + '<div class="cuerpo">' + hola
+      + '<div class="saldo"><b>' + esc((Number(t.puntos) || 0).toLocaleString('es-MX')) + '</b><span>puntos</span></div>'
+      + '<div class="nivel">' + nivelTxt + '</div>'
+      + '<div class="qr-caja">' + qrSvg(t.qr) + '</div>'
+      + '<div class="codigo">' + esc(agrupar(t.codigo || '')) + '</div>'
+      + '<p class="instr">Muestra este código en caja para sumar o canjear tus puntos.</p>'
+      + regla + '</div></div>'
+      + '<div class="pie">Guarda esta página: en el menú del navegador elige «Agregar a pantalla de inicio».</div>';
+  }
+})();
+</script>
+</body>
+</html>

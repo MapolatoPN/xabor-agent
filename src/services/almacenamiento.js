@@ -77,6 +77,12 @@ function generarStorageKey(negocioId, extension, { categoria = 'documento', conv
     const ambiente = (process.env.STORAGE_ENV_PREFIX || 'development').trim().toLowerCase();
     return `${sanearSegmentoRuta(ambiente)}/negocios/${sanearSegmentoRuta(negocioId)}/tienda/${archivoId}.${ext}`;
   }
+  if (categoria === 'campana') {
+    // Imagen del encabezado de una campaña de WhatsApp (campanasWaImagenes.js):
+    // UUID nuevo por subida, igual que tienda y producto.
+    const ambiente = (process.env.STORAGE_ENV_PREFIX || 'development').trim().toLowerCase();
+    return `${sanearSegmentoRuta(ambiente)}/negocios/${sanearSegmentoRuta(negocioId)}/campanas/${archivoId}.${ext}`;
+  }
   if (categoria === 'imagen') {
     const ambiente = (process.env.STORAGE_ENV_PREFIX || 'development').trim().toLowerCase();
     return `${sanearSegmentoRuta(ambiente)}/negocios/${sanearSegmentoRuta(negocioId)}/chats/${sanearSegmentoRuta(conversacionId)}/${archivoId}.${ext}`;

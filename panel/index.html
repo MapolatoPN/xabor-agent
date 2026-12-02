@@ -1419,7 +1419,7 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
      Promociones). Misma regla de huella; fase-descuento-tras-cierre-boton la
      exige y dice el valor correcto. -->
 <script src="/descuento-cierre.js?v=fca349b2"></script>
-<script src="/campanas-wa.js?v=19ea690e"></script>
+<script src="/campanas-wa.js?v=06772ef5"></script>
 <script src="/rappi-sin-clasificar.js?v=2dd2c880"></script>
 <script src="/reportes-productos.js?v=bfd42a37"></script>
 <script src="/clientes-saneamiento.js?v=241d22b5"></script>
@@ -15397,6 +15397,7 @@ async function verPerfilRewards(telefono) {
           <div style="font-weight:700;font-size:0.88rem;">${p.inscrito_at ? new Date(p.inscrito_at).toLocaleDateString('es-MX') : '<span style="color:#92400e;">Sin inscribir (automático)</span>'}</div>
         </div>
       </div>
+      ${ROL==='admin' && p.inscrito_at ? '<div id="rw-perfil-tarjeta"></div>' : ''}
       ${movs.length ? `
         <div style="font-size:0.78rem;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Historial</div>
         <div style="border:1px solid #e5e2da;border-radius:8px;overflow:hidden;">
@@ -15409,9 +15410,56 @@ async function verPerfilRewards(telefono) {
               <div style="font-weight:700;color:${m.puntos>0?'#16a34a':'#ef4444'};">${m.puntos>0?'+':''}${m.puntos} pts</div>
             </div>`).join('')}
         </div>` : '<div style="color:#aaa;font-size:0.82rem;text-align:center;padding:16px;">Sin movimientos todavía</div>'}`;
+    if (document.getElementById('rw-perfil-tarjeta')) rwPintarTarjetaPerfil(p.telefono);
   } catch(e) {
     cont.innerHTML = '<div style="color:#ef4444;text-align:center;padding:20px;">Error al cargar</div>';
   }
+}
+
+// Tarjeta con QR en el perfil (solo admin, solo inscritos). Si el negocio no
+// la encendió, el servidor responde «no disponible» y aquí no se pinta nada.
+async function rwPintarTarjetaPerfil(telefono) {
+  const cont = document.getElementById('rw-perfil-tarjeta');
+  if (!cont) return;
+  try {
+    const r = await apiFetch(`/api/rewards/cliente/${encodeURIComponent(telefono)}/tarjeta`);
+    const t = r.ok ? await r.json() : null;
+    if (!t?.disponible || !document.getElementById('rw-perfil-tarjeta')) { cont.innerHTML = ''; return; }
+    const url = t.ruta && /^\/tarjeta\/XR[0-9A-Z]{10}$/.test(t.ruta) ? location.origin + t.ruta : null;
+    const btn = 'padding:5px 10px;border:1px solid #7c3aed;border-radius:6px;background:#fff;color:#7c3aed;font-size:0.75rem;font-weight:700;cursor:pointer;text-decoration:none;';
+    cont.innerHTML = `
+      <div style="border:1px solid #e5e2da;border-radius:8px;padding:10px 12px;margin-bottom:16px;">
+        <div style="font-size:0.78rem;font-weight:700;color:#374151;margin-bottom:6px;">Tarjeta con QR</div>
+        ${url ? `
+          <div style="font-size:0.75rem;color:#6b7280;word-break:break-all;margin-bottom:8px;">${esc(url)}</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button onclick="rwCopiarTarjeta(${jsArg(url)})" style="${btn}">Copiar liga</button>
+            <a href="${esc(url)}" target="_blank" rel="noopener noreferrer" style="${btn}">Abrir</a>
+            <button onclick="rwEmitirTarjeta(${jsArg(telefono)}, true)" style="${btn}border-color:#d1d5db;color:#6b7280;">Reemitir</button>
+          </div>
+          <div style="font-size:0.7rem;color:#9ca3af;margin-top:6px;">Reemitir da de baja la liga y el QR anteriores. Los puntos no cambian.</div>`
+        : `
+          <div style="font-size:0.75rem;color:#6b7280;margin-bottom:8px;">Todavía no tiene tarjeta. Al crearla obtienes una liga para mandársela.</div>
+          <button onclick="rwEmitirTarjeta(${jsArg(telefono)}, false)" style="${btn}">Crear tarjeta</button>`}
+      </div>`;
+  } catch (e) { cont.innerHTML = ''; }
+}
+
+async function rwEmitirTarjeta(telefono, reemitir) {
+  if (reemitir && !confirm('¿Reemitir la tarjeta? La liga y el QR anteriores dejarán de funcionar.')) return;
+  try {
+    const r = await apiFetch(`/api/rewards/cliente/${encodeURIComponent(telefono)}/tarjeta`, {
+      method: 'POST', body: JSON.stringify({ reemitir: !!reemitir }),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { alert(d.error || 'No se pudo crear la tarjeta'); return; }
+    rwPintarTarjetaPerfil(telefono);
+  } catch (e) { alert('Error de conexión'); }
+}
+
+async function rwCopiarTarjeta(url) {
+  try { await navigator.clipboard.writeText(url); alert('Liga copiada'); }
+  catch (e) { prompt('Copia la liga:', url); }
 }
 
 function cerrarPerfilRewards() {
@@ -15572,14 +15620,31 @@ function abrirConfigRewards() { abrirVistaRewards('config'); }
 // ─── Widget POS — Asignar cliente ─────────────────────────────────────────────
 let rwPosBuscTimer = null;
 
+// Código de tarjeta de Rewards (XR + 10) al FINAL de lo escrito: el lector de
+// QR lo teclea encima de lo que hubiera en la caja. Misma tolerancia que el
+// servidor (minúsculas, espacios, guiones, O→0, I/L→1). null si no hay.
+function rwCodigoTarjetaEn(texto) {
+  const s = String(texto || '').toUpperCase().replace(/[\s-]/g, '');
+  const m = s.match(/XR([0-9A-Z]{10})$/);
+  if (!m) return null;
+  const cuerpo = m[1].replace(/O/g, '0').replace(/[IL]/g, '1');
+  return /^[0-9A-HJKMNP-TV-Z]{10}$/.test(cuerpo) ? 'XR' + cuerpo : null;
+}
+
 function rwPosBuscar(q) {
   clearTimeout(rwPosBuscTimer);
   const res = document.getElementById('rw-pos-resultados');
+  // Tarjeta escaneada: fuera los resultados de antes (un Enter no puede
+  // elegir a otra persona) y se busca solo el código.
+  const codigoTarjeta = rwCodigoTarjetaEn(q);
+  if (codigoTarjeta) { res.innerHTML = ''; q = codigoTarjeta; }
   if (!q || q.length < 2) { res.innerHTML = ''; return; }
   rwPosBuscTimer = setTimeout(async () => {
     try {
       const r = await apiFetch('/api/rewards/clientes/buscar?q=' + encodeURIComponent(q));
       const lista = r.ok ? await r.json() : [];
+      // Si mientras tanto ya se asignó a alguien, esta respuesta llega tarde.
+      if (rwClienteAsignado) return;
       if (!lista.length) {
         res.innerHTML = '<div style="font-size:0.78rem;color:#aaa;padding:6px 4px;">Sin resultados</div>';
         return;
@@ -15599,8 +15664,35 @@ function rwPosBuscar(q) {
 }
 
 function rwPosSelPrimero() {
+  // El Enter del lector de QR llega antes que la búsqueda: con un código de
+  // tarjeta se resuelve directo, sin tocar la lista que hubiera en pantalla.
+  const codigo = rwCodigoTarjetaEn(document.getElementById('rw-pos-input')?.value);
+  if (codigo) { rwPosPorTarjeta(codigo); return; }
   const primer = document.getElementById('rw-pos-resultados')?.firstElementChild;
   if (primer) primer.click();
+}
+
+let rwPosTarjetaSeq = 0;
+async function rwPosPorTarjeta(codigo) {
+  clearTimeout(rwPosBuscTimer);
+  const res = document.getElementById('rw-pos-resultados');
+  const input = document.getElementById('rw-pos-input');
+  if (input) input.value = codigo;
+  res.innerHTML = '<div style="font-size:0.78rem;color:#aaa;padding:6px 4px;">Leyendo tarjeta…</div>';
+  const seq = ++rwPosTarjetaSeq;
+  try {
+    const r = await apiFetch('/api/rewards/clientes/buscar?q=' + encodeURIComponent(codigo));
+    const lista = r.ok ? await r.json() : [];
+    if (seq !== rwPosTarjetaSeq || rwClienteAsignado) return;
+    const c = lista.length === 1 && lista[0].por_tarjeta ? lista[0] : null;
+    if (!c) {
+      res.innerHTML = '<div style="font-size:0.78rem;color:#b91c1c;padding:6px 4px;">Tarjeta no válida. Busca al cliente por nombre o teléfono.</div>';
+      return;
+    }
+    rwPosAsignar(c.telefono, c.nombre || '', Number(c.puntos_balance) || 0, Number(c.puntos_acumulados_total) || 0);
+  } catch (e) {
+    if (seq === rwPosTarjetaSeq) res.innerHTML = '<div style="font-size:0.78rem;color:#b91c1c;padding:6px 4px;">No se pudo leer la tarjeta. Intenta de nuevo.</div>';
+  }
 }
 
 // ─── Helper de nivel (mirror del backend calcularNivel) ───────────────────────

@@ -255,17 +255,24 @@ await caso('S1 server.js monta las rutas con requireAdminSeguro y requireModulo,
   assert.match(s, /app\.post\('\/api\/admin\/campanas', requireAdminSeguro/);
 });
 
-await caso('S2 las ocho rutas, todas de administrador y con el módulo de WhatsApp', () => {
+await caso('S2 las nueve rutas de administrador con el módulo de WhatsApp, y la imagen pública que solo lee', () => {
   const r = leer('src/services/campanasWaRutas.js');
-  const declaradas = [...r.matchAll(/app\.(get|post|put|patch|delete)\('([^']+)', ([^,]+), ([^,]+),/g)].map((m) => `${m[1]} ${m[2]} ${m[3]} ${m[4]}`);
+  const declaradas = [...r.matchAll(/app\.(get|post|put|patch|delete)\('(\/api\/[^']+)', ([^,]+), ([^,]+),/g)].map((m) => `${m[1]} ${m[2]} ${m[3]} ${m[4]}`);
   assert.deepEqual(declaradas, [
+    'post /api/admin/campanas-wa/imagen requireAdminSeguro wa',
     'get /api/admin/campanas-wa requireAdminSeguro wa', 'get /api/admin/campanas-wa/plantillas requireAdminSeguro wa',
     'post /api/admin/campanas-wa/vista-previa requireAdminSeguro wa', 'post /api/admin/campanas-wa/prueba requireAdminSeguro wa',
     'post /api/admin/campanas-wa requireAdminSeguro wa', 'post /api/admin/campanas-wa/:id/detener requireAdminSeguro wa',
     'post /api/admin/campanas-wa/:id/pausar requireAdminSeguro wa', 'post /api/admin/campanas-wa/:id/reanudar requireAdminSeguro wa',
   ]);
   assert.match(r, /const wa = requireModulo\('whatsapp'\);/);
-  assert.equal((r.match(/app\.(get|post|put|patch|delete)\(/g) || []).length, 8);
+  // La subida de la imagen: el tope va DESPUÉS de la sesión (cuenta por negocio).
+  assert.match(r, /app\.post\('\/api\/admin\/campanas-wa\/imagen', requireAdminSeguro, wa, limiteSubida, /);
+  // La única ruta sin sesión: GET de la imagen que descarga Meta, con su tope por IP.
+  const publicas = [...r.matchAll(/app\.(get|post|put|patch|delete)\('(?!\/api\/)([^']+)'/g)].map((m) => `${m[1]} ${m[2]}`);
+  assert.deepEqual(publicas, ['get /img/campana/:negocioId/:archivo']);
+  assert.match(r, /app\.get\('\/img\/campana\/:negocioId\/:archivo', limiteLectura, async/);
+  assert.equal((r.match(/app\.(get|post|put|patch|delete)\(/g) || []).length, 10);
   // Las de Clientes: todas de administrador, el negocio de la sesión.
   const c = leer('src/services/clientesSaneamientoRutas.js');
   const deClientes = [...c.matchAll(/app\.(get|post|put|patch|delete)\('([^']+)', ([^,]+),/g)].map((m) => `${m[1]} ${m[2]} ${m[3]}`);
@@ -275,7 +282,12 @@ await caso('S2 las ocho rutas, todas de administrador y con el módulo de WhatsA
     'get /api/admin/clientes/v2/:id/bitacora requireAdminSeguro',
   ]);
   assert.equal((c.match(/app\.(get|post|put|patch|delete)\(/g) || []).length, 5);
-  for (const x of [c, r]) assert.ok(!/req\.(body|query|params)\??\.negocio/i.test(x), 'el negocio sale de la sesión');
+  // La imagen pública es la única que lee el negocio de la dirección: sin
+  // sesión no hay otro, y solo sirve imágenes de campañas de ESE negocio.
+  const publica = r.match(/app\.get\('\/img\/campana\/[\s\S]*?\n {2}\}\);\n/);
+  assert.ok(publica, 'no se encontró la ruta de la imagen');
+  assert.match(publica[0], /s\.leerImagen\(req\.params\.negocioId, req\.params\.archivo\)/);
+  for (const x of [c, r.replace(publica[0], '')]) assert.ok(!/req\.(body|query|params)\??\.negocio/i.test(x), 'el negocio sale de la sesión');
 });
 
 await caso('S3 el panel carga campanas-wa.js con su huella y ya no trae el formulario de texto libre', () => {

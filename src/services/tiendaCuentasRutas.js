@@ -21,6 +21,7 @@ import {
   rewardsDelCliente, pedidosDelCliente, CANALES_CONSENTIMIENTO,
 } from './clientesNegocio.js';
 import { inscribirCliente, RewardsError } from './rewardsService.js';
+import { emitirTarjeta, estadoTarjetaDe, TarjetaError } from './rewardsTarjeta.js';
 
 const uuidValido = (v) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(v || ''));
 
@@ -162,7 +163,28 @@ export function registrarRutasCuentasCliente(app, { limitePublico, limiteCheckou
 
   // ── Rewards y pedidos ──
   app.get('/api/tienda/:slug/cuenta/rewards', limitePublico, conSesion('GET cuenta/rewards', async ({ res, tienda, cliente }) => {
-    res.json(await rewardsDelCliente(tienda.negocioId, cliente));
+    const rw = await rewardsDelCliente(tienda.negocioId, cliente);
+    // La tarjeta con QR solo se ofrece si el negocio la encendió y la persona
+    // está inscrita (estadoTarjetaDe nunca lanza: apagada ante cualquier duda).
+    if (rw.activo) rw.tarjeta = await estadoTarjetaDe(String(tienda.negocioId), cliente.telefono);
+    res.json(rw);
+  }));
+
+  // Mi tarjeta: emite (o devuelve la vigente) la tarjeta de la persona de la
+  // sesión. Igual que la inscripción, solo para sí misma: el teléfono es el
+  // verificado por OTP y el negocio el del slug. Del cuerpo no se toma nada.
+  app.post('/api/tienda/:slug/cuenta/rewards/tarjeta', limiteCheckout, conSesion('POST cuenta/rewards/tarjeta', async ({ res, tienda, cliente }) => {
+    try {
+      const r = await emitirTarjeta({
+        negocioId: String(tienda.negocioId), telefono: cliente.telefono,
+        origen: 'tienda', usuario: `cliente:${cliente.id}`,
+      });
+      res.json({ ok: true, ruta: r.ruta });
+    } catch (e) {
+      if (!(e instanceof TarjetaError)) throw e;
+      throw new TiendaError(e.codigo === 'NO_INSCRITO' ? 'Inscríbete primero para tener tu tarjeta' : 'La tarjeta no está disponible',
+        e.codigo, e.status >= 400 && e.status < 500 ? e.status : 400);
+    }
   }));
 
   // Inscripción en Rewards desde la tienda (saneamiento, fase 3, punto 11).
