@@ -68,23 +68,28 @@ export function rutaTarjeta(codigo) {
   return `/tarjeta/${codigo}`;
 }
 
-/** ¿Este negocio encendió la tarjeta? Fallo cerrado. */
-export async function tarjetaQrEncendida(negocioId, ejecutor = pool) {
+/** ¿Este negocio tiene `clave` = 'true' en `configuracion`? Fallo cerrado. */
+export async function leerBandera(negocioId, clave, ejecutor = pool) {
   const nid = String(negocioId || '').trim();
   if (!nid) return false;
   try {
     const { rows: [r] } = await ejecutor.query(
-      'SELECT valor FROM configuracion WHERE negocio_id = $1 AND clave = $2 LIMIT 1', [nid, CLAVE_TARJETA_QR]);
+      'SELECT valor FROM configuracion WHERE negocio_id = $1 AND clave = $2 LIMIT 1', [nid, clave]);
     return String(r?.valor || '').trim() === 'true';
   } catch (e) {
-    console.error(`[RewardsTarjeta] No se pudo leer la bandera de ${nid}: ${e.message}`);
+    console.error(`[RewardsTarjeta] No se pudo leer ${clave} de ${nid}: ${e.message}`);
     return false;
   }
 }
 
+/** ¿Este negocio encendió la tarjeta? Fallo cerrado. */
+export function tarjetaQrEncendida(negocioId, ejecutor = pool) {
+  return leerBandera(negocioId, CLAVE_TARJETA_QR, ejecutor);
+}
+
 // Rewards contratado y con configuración. `pausado` = el programa existe pero
 // está apagado (rewards_config.activo = false): la tarjeta se ve, sin QR.
-async function estadoPrograma(negocioId) {
+export async function estadoPrograma(negocioId) {
   const estado = await obtenerEstadoModulo(negocioId, 'rewards');
   if (!ESTADOS_DISPONIBLES.includes(estado)) return null;
   const config = await obtenerConfig(String(negocioId));
@@ -233,45 +238,84 @@ function nombreDePila(nombre) {
 }
 
 /**
- * Los datos de la página pública /tarjeta/<código>. null si el código no
- * existe, está dado de baja, su negocio la apagó, Rewards no está contratado
- * o la persona ya no está inscrita: desde fuera, todo eso es «no existe».
+ * Lo que se muestra del NEGOCIO en su tarjeta (página y Google Wallet): nombre,
+ * color y logo de su tienda, ya filtrados, y el nombre del programa. null si
+ * el negocio no está activo, está suspendido, apagó la tarjeta o no tiene
+ * Rewards; `programa.pausado` dice si el programa está en pausa.
  */
-export async function tarjetaPublica(texto) {
-  const codigo = normalizarCodigoTarjeta(texto);
-  if (!codigo) return null;
-  const { rows: [t] } = await pool.query(
-    `SELECT t.negocio_id, t.telefono, n.nombre AS negocio_nombre, n.activo, n.estado,
-            tc.titular, tc.color_primario, tc.logo_url
-       FROM rewards_tarjetas t
-       JOIN negocios n ON n.id = t.negocio_id
-       LEFT JOIN tienda_config tc ON tc.negocio_id = t.negocio_id
-      WHERE t.codigo = $1 AND t.revocada_at IS NULL`, [codigo]);
-  if (!t || !t.activo || t.estado === 'suspendido') return null;
-  const nid = String(t.negocio_id);
+export async function datosNegocioTarjeta(negocioId) {
+  const nid = String(negocioId || '').trim();
+  if (!nid) return null;
+  const { rows: [n] } = await pool.query(
+    `SELECT n.nombre AS negocio_nombre, n.activo, n.estado, tc.titular, tc.color_primario, tc.logo_url
+       FROM negocios n LEFT JOIN tienda_config tc ON tc.negocio_id = n.id
+      WHERE n.id::text = $1`, [nid]);
+  if (!n || !n.activo || n.estado === 'suspendido') return null;
   if (!await tarjetaQrEncendida(nid)) return null;
   const programa = await estadoPrograma(nid);
   if (!programa) return null;
-  const p = await personaInscrita(pool, nid, t.telefono);
-  if (!p) return null;
-
-  const nivel = calcularNivel(p.puntos_acumulados_total);
-  const color = /^#[0-9a-f]{6}$/i.test(String(t.color_primario || '')) ? t.color_primario : null;
-  const logo = /^(https:\/\/|\/)[^\s"'<>]+$/i.test(String(t.logo_url || '')) ? t.logo_url : null;
-  const base = {
-    negocio: { nombre: t.titular || t.negocio_nombre, color, logo },
-    programa: programa.config.nombre_programa || 'Rewards',
-    nombre: nombreDePila(p.nombre),
-    pausado: programa.pausado,
-  };
-  if (programa.pausado) return base;
+  const color = /^#[0-9a-f]{6}$/i.test(String(n.color_primario || '')) ? n.color_primario : null;
+  const logo = /^(https:\/\/|\/)[^\s"'<>]+$/i.test(String(n.logo_url || '')) ? n.logo_url : null;
   return {
-    ...base,
+    negocioId: nid,
+    negocio: { nombre: n.titular || n.negocio_nombre, color, logo },
+    programa: { nombre: programa.config.nombre_programa || 'Rewards', pausado: programa.pausado, config: programa.config },
+  };
+}
+
+/**
+ * Una tarjeta VIGENTE con todo lo que su dueño puede ver: negocio, programa,
+ * nombre de pila, saldo y nivel. null si el código no existe, está dado de
+ * baja, su negocio la apagó, Rewards no está contratado o la persona ya no
+ * está inscrita: desde fuera, todo eso es «no existe». Uso interno: incluye
+ * `tarjetaId` y `negocioId`, que nunca salen a la página.
+ */
+export async function datosTarjetaVigente(texto) {
+  const codigo = normalizarCodigoTarjeta(texto);
+  if (!codigo) return null;
+  const { rows: [t] } = await pool.query(
+    'SELECT id, negocio_id::text AS negocio_id, telefono FROM rewards_tarjetas WHERE codigo = $1 AND revocada_at IS NULL',
+    [codigo]);
+  if (!t) return null;
+  const neg = await datosNegocioTarjeta(t.negocio_id);
+  if (!neg) return null;
+  const p = await personaInscrita(pool, neg.negocioId, t.telefono);
+  if (!p) return null;
+  const nivel = calcularNivel(p.puntos_acumulados_total);
+  return {
+    ...neg,
+    tarjetaId: String(t.id),
     codigo,
+    nombre: nombreDePila(p.nombre),
     puntos: parseInt(p.puntos_balance, 10) || 0,
     nivel: { nombre: nivel.nombre, emoji: nivel.emoji, siguiente: nivel.siguiente, falta: nivel.falta },
-    canjeMinimo: parseInt(programa.config.canje_minimo, 10) || 100,
-    valorPunto: parseFloat(programa.config.puntos_por_peso) || 0,
-    qr: generarMatrizQr(codigo, { nivel: 'M' }),
   };
+}
+
+/**
+ * Los datos de la página pública /tarjeta/<código>; null = «no existe».
+ * `walletDe(negocioId)` (opcional) dice qué carteras digitales ofrece el
+ * negocio; solo se pregunta si el programa no está en pausa.
+ */
+export async function tarjetaPublica(texto, { walletDe = null } = {}) {
+  const d = await datosTarjetaVigente(texto);
+  if (!d) return null;
+  const base = {
+    negocio: d.negocio,
+    programa: d.programa.nombre,
+    nombre: d.nombre,
+    pausado: d.programa.pausado,
+  };
+  if (d.programa.pausado) return base;
+  const publica = {
+    ...base,
+    codigo: d.codigo,
+    puntos: d.puntos,
+    nivel: d.nivel,
+    canjeMinimo: parseInt(d.programa.config.canje_minimo, 10) || 100,
+    valorPunto: parseFloat(d.programa.config.puntos_por_peso) || 0,
+    qr: generarMatrizQr(d.codigo, { nivel: 'M' }),
+  };
+  if (walletDe) publica.wallet = await walletDe(d.negocioId);
+  return publica;
 }

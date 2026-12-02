@@ -41,6 +41,11 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,san
 .codigo{text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:18px;
   letter-spacing:.12em;font-weight:700;margin:8px 0 2px}
 .instr{text-align:center;font-size:14px;color:var(--texto-2);margin:6px 0 0}
+.gwallet{display:block;width:min(100%,260px);margin:14px auto 0;padding:12px 16px;border:1px solid #3c4043;border-radius:999px;
+  background:#000;color:#fff;font-family:inherit;font-weight:600;font-size:15px;line-height:1.2;cursor:pointer;min-height:44px}
+.gwallet:disabled{opacity:.6;cursor:default}
+.gwallet-msg{text-align:center;font-size:13px;color:var(--aviso);margin:6px 0 0}
+.gwallet-msg:empty{display:none}
 .regla{margin-top:16px;padding:12px 14px;background:var(--superficie-2);border-radius:12px;font-size:14px;color:var(--texto-2)}
 .aviso{margin-top:16px;padding:12px 14px;background:var(--aviso-bg);color:var(--aviso);border-radius:12px;font-size:14px}
 .pie{text-align:center;font-size:13px;color:var(--texto-3);margin-top:16px}
@@ -81,6 +86,29 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,san
   }
   function agrupar(c) { return c.slice(0, 4) + ' ' + c.slice(4, 8) + ' ' + c.slice(8); }
 
+  // Google Wallet (Fase 2): el servidor prepara el pase y devuelve el enlace
+  // de Google. Solo se abre si de verdad es de pay.google.com.
+  var RE_GUARDAR = /^https:\/\/pay\.google\.com\/gp\/v\/save\/[A-Za-z0-9_.-]+$/;
+  function agregarGoogle(boton, codigoTarjeta) {
+    var msg = document.getElementById('gwallet-msg');
+    var texto = boton.textContent;
+    boton.disabled = true;
+    boton.textContent = 'Abriendo Google Wallet…';
+    if (msg) msg.textContent = '';
+    fetch('/api/tarjeta/' + encodeURIComponent(codigoTarjeta) + '/google-wallet', { method: 'POST', cache: 'no-store', credentials: 'omit' })
+      .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        var url = res.j && res.j.url;
+        if (res.ok && typeof url === 'string' && RE_GUARDAR.test(url)) { location.href = url; return; }
+        throw new Error((res.j && res.j.error) || 'No pudimos abrir Google Wallet.');
+      })
+      .catch(function (e) {
+        boton.disabled = false;
+        boton.textContent = texto;
+        if (msg) msg.textContent = (e && e.message) || 'No pudimos abrir Google Wallet.';
+      });
+  }
+
   var partes = location.pathname.split('/').filter(Boolean);
   var codigo = partes[0] === 'tarjeta' ? partes[1] : '';
   if (!codigo) { vacio('🔎', 'Tarjeta no encontrada', 'Revisa la liga que te enviaron.'); return; }
@@ -120,14 +148,25 @@ body{margin:0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,san
     var regla = t.canjeMinimo && t.valorPunto
       ? '<div class="regla">Cada ' + esc(t.canjeMinimo) + ' puntos valen ' + esc(dinero(t.canjeMinimo * t.valorPunto)) + ' de descuento.</div>'
       : '';
+    // En iPhone no se ofrece: su cartera es Apple Wallet (Fase 3).
+    var agente = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
+    var conGoogle = !!(t.wallet && t.wallet.google) && !/iPhone|iPad|iPod/i.test(agente);
+    var google = conGoogle
+      ? '<button type="button" class="gwallet" id="gwallet">Agregar a Google Wallet</button><p class="gwallet-msg" id="gwallet-msg" role="status"></p>'
+      : '';
     app.innerHTML = '<div class="tarjeta">' + franja + '<div class="cuerpo">' + hola
       + '<div class="saldo"><b>' + esc((Number(t.puntos) || 0).toLocaleString('es-MX')) + '</b><span>puntos</span></div>'
       + '<div class="nivel">' + nivelTxt + '</div>'
       + '<div class="qr-caja">' + qrSvg(t.qr) + '</div>'
       + '<div class="codigo">' + esc(agrupar(t.codigo || '')) + '</div>'
       + '<p class="instr">Muestra este código en caja para sumar o canjear tus puntos.</p>'
+      + google
       + regla + '</div></div>'
-      + '<div class="pie">Guarda esta página: en el menú del navegador elige «Agregar a pantalla de inicio».</div>';
+      + '<div class="pie">' + (conGoogle
+        ? 'También puedes guardar esta página: en el menú del navegador elige «Agregar a pantalla de inicio».'
+        : 'Guarda esta página: en el menú del navegador elige «Agregar a pantalla de inicio».') + '</div>';
+    var boton = document.getElementById('gwallet');
+    if (boton) boton.addEventListener('click', function () { agregarGoogle(boton, t.codigo || ''); });
   }
 })();
 </script>

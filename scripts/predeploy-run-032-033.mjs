@@ -417,6 +417,11 @@ const SCRIPTS = [
   // en `configuracion`. Va antes del binario: emitir una tarjeta escribe ahí.
   // Va al final porque se publica después de la 178; no depende de ella.
   '179-rewards-tarjetas',
+  // 180 (2-dic-2026): la tarjeta de Rewards en Google Wallet. Aditiva: dos
+  // tablas nuevas que nacen vacías; nada se manda a Google sin credenciales
+  // en el servidor y rewards_wallet_google_v1 encendida. Depende de la 179
+  // (la llave foránea a rewards_tarjetas), por eso va detrás.
+  '180-rewards-wallet',
 ];
 
 for (const nombre of CHECKS) {

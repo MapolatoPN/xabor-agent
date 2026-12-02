@@ -74,7 +74,8 @@ emiten tarjetas nuevas.
   `/api/rewards/clientes/buscar`, que el cajero ya usa.
 - Suite: `test/fase-rewards-tarjeta-qr.mjs`.
 
-## Lo que queda para las fases 2 y 3
+## Fases 2 y 3
 
-Google Wallet y Apple Wallet usan el mismo código como contenido del QR, así que
-una tarjeta emitida hoy sirve igual cuando lleguen.
+Google Wallet (Fase 2) está en `docs/rewards-google-wallet.md`. Apple Wallet
+(Fase 3) usará también el mismo código como contenido del QR, así que una
+tarjeta emitida hoy sirve igual en las dos.

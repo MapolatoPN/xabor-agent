@@ -11667,6 +11667,15 @@ async function arrancar() {
       .catch(e => console.error('[Rewards] Vencimiento de puntos fallo:', e.message));
   vencimientoRewards();
   setInterval(vencimientoRewards, 60 * 60 * 1000);
+  // Rewards: poner al día los pases de Google Wallet (saldo, nombre, nivel) y
+  // vencer los de tarjetas reemitidas (Fase 2 de la tarjeta digital). Sin las
+  // credenciales de Google en el servidor no hace nada, ni lee la base.
+  const walletGoogle = () =>
+    import('./services/rewardsWalletGoogle.js')
+      .then(m => m.sincronizarPasesGoogle())
+      .catch(e => console.error('[RewardsWallet] Sincronización con Google falló:', e.message));
+  walletGoogle();
+  setInterval(walletGoogle, 5 * 60 * 1000);
   // Auditoria multicanal: repone usos que un timeout/crash dejo despues de
   // persistir la venta. Es idempotente y cubre activos y programados.
   reconciliarUsosPromocionesFaltantes().catch(e =>

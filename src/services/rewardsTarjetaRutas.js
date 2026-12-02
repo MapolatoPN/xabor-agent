@@ -7,6 +7,10 @@
 //   adivinar con el límite puesto. Cualquier código que no abra (no existe,
 //   dado de baja, negocio la apagó) responde el mismo 404.
 //
+//   GOOGLE WALLET (POST /api/tarjeta/:codigo/google-wallet, Fase 2): también
+//   sin sesión, con su propio tope por IP. Devuelve el enlace de Google para
+//   guardar el pase; cualquier código que no abra responde el mismo 404.
+//
 //   PANEL (/api/rewards/cliente/:telefono/tarjeta): solo administrador, con el
 //   módulo Rewards. El negocio sale de la sesión, nunca del navegador.
 //
@@ -17,6 +21,10 @@ import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 import { rateLimitMiddleware } from './rateLimit.js';
 import { tarjetaPublica, emitirTarjeta, estadoTarjetaDe, TarjetaError } from './rewardsTarjeta.js';
+import { enlaceGoogleWallet, googleWalletDisponible, WalletError } from './rewardsWalletGoogle.js';
+
+// Qué carteras ofrece el negocio en la página de la tarjeta (Fase 2).
+const walletDe = async (negocioId) => ({ google: await googleWalletDisponible(negocioId) });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PANEL_DIR = join(__dirname, '../../panel');
@@ -42,6 +50,9 @@ export function registrarRutasTarjetaRewards(app, { requireAdminSeguro, requireM
   };
   const limitePublico = rateLimitMiddleware(req => `rewards-tarjeta:${req.ip}`,
     tope('XABOR_TARJETA_LIMITE_LECTURA', 60), 60 * 1000);
+  // «Agregar a Google Wallet» llama a Google: tope aparte y más bajo.
+  const limiteWallet = rateLimitMiddleware(req => `rewards-wallet:${req.ip}`,
+    tope('XABOR_TARJETA_LIMITE_WALLET', 10), 60 * 1000);
 
   // Una sola plantilla para todos los negocios: el código no entra al HTML,
   // la página lo lee de su propia URL y pide los datos por API.
@@ -53,10 +64,28 @@ export function registrarRutasTarjetaRewards(app, { requireAdminSeguro, requireM
   app.get('/api/tarjeta/:codigo', limitePublico, async (req, res) => {
     sinCache(res);
     try {
-      const t = await tarjetaPublica(req.params.codigo);
+      const t = await tarjetaPublica(req.params.codigo, { walletDe });
       if (!t) return res.status(404).json({ error: 'Esta tarjeta no existe o ya no es válida', codigo: 'NO_EXISTE' });
       res.json(t);
     } catch (e) { responderError(res, e, 'GET /api/tarjeta'); }
+  });
+
+  // POST y no GET: que ninguna vista previa ni buscador lo dispare solo.
+  app.post('/api/tarjeta/:codigo/google-wallet', limitePublico, limiteWallet, async (req, res) => {
+    sinCache(res);
+    try {
+      res.json(await enlaceGoogleWallet(req.params.codigo));
+    } catch (e) {
+      if (e instanceof WalletError && e.status === 404) {
+        return res.status(404).json({ error: 'Esta tarjeta no existe o ya no es válida', codigo: 'NO_EXISTE' });
+      }
+      if (e instanceof WalletError) {
+        console.error(`[RewardsWallet] ${e.codigo}: ${e.message}`);
+        return res.status(502).json({ error: 'No pudimos conectar con Google Wallet. Intenta de nuevo en un momento.', codigo: 'GOOGLE_NO_RESPONDE' });
+      }
+      console.error('[RewardsWallet] POST google-wallet:', e?.message || e);
+      return res.status(502).json({ error: 'No pudimos conectar con Google Wallet. Intenta de nuevo en un momento.', codigo: 'GOOGLE_NO_RESPONDE' });
+    }
   });
 
   app.get('/api/rewards/cliente/:telefono/tarjeta', requireAdminSeguro, requireModulo('rewards'), async (req, res) => {

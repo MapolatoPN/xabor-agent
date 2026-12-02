@@ -201,7 +201,8 @@ try {
     const i179 = runner.indexOf("'179-rewards-tarjetas'");
     assert.ok(i179 > runner.indexOf("'178-personal-incapacidades'"), 'la 179 va después de la 178');
     assert.strictEqual(runner.split("'179-rewards-tarjetas'").length - 1, 1, 'la 179 aparece dos veces');
-    assert.ok(!/'\d{3}-[a-z]/.test(runner.slice(i179 + 5, runner.indexOf('];', i179))), 'algo quedó después de la 179');
+    // Que el runner termine en la última migración lo vigila la suite de la
+    // más reciente (la 180 de Google Wallet va después de esta).
     // La llave foránea dice «ON DELETE CASCADE»: eso no borra nada al migrar.
     const sql = leer('migrations', '179_rewards_tarjetas.sql').replace(/--[^\n]*/g, '').replace(/ON DELETE CASCADE/g, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE|ALTER)\b/i.test(sql), 'la 179 no es aditiva');
@@ -261,7 +262,8 @@ try {
     const js = html.slice(html.indexOf('<script>') + 8, html.lastIndexOf('</script>'));
     const app = { innerHTML: '' };
     const ctx = {
-      document: { getElementById: () => app, querySelector: () => null, documentElement: { style: { setProperty() {} } }, title: '' },
+      // Solo #app existe: el botón de Google Wallet (Fase 2) no sale sin `wallet`.
+      document: { getElementById: (id) => (id === 'app' ? app : null), querySelector: () => null, documentElement: { style: { setProperty() {} } }, title: '' },
       location: { pathname: `/tarjeta/${codigo}` },
       fetch: async () => ({ ok: status === 200, status, json: async () => respuesta }),
       Number, String, Math,
