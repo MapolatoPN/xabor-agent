@@ -1889,9 +1889,10 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
   <!-- Xecador › Empleados: el directorio de empleados (módulo 'personal').
        Se abre DENTRO del panel, en un marco, como Compras: no hay segundo
        /app, ni otra conexión de comandas, ni ventana que imprima. Solo con el
-       módulo encendido (data-modulo) y solo para el administrador; el permiso
-       de verdad lo pone el servidor (requireModulo + admin con sesión real). -->
-  <button class="tab-btn admin-only" id="tab-personal" data-modulo="personal" onclick="mostrarTab('personal')">Empleados</button>
+       módulo encendido (data-modulo) y para el administrador o el staff con
+       el permiso «Personal» (1-dic-2026); el permiso de verdad lo pone el
+       servidor (requireModulo + RUTAS_POR_PERMISO.personal). -->
+  <button class="tab-btn admin-only" id="tab-personal" data-modulo="personal" data-permiso="personal" onclick="mostrarTab('personal')">Empleados</button>
   <button class="tab-btn admin-only" id="tab-cotizaciones" data-modulo="cotizaciones" onclick="mostrarTab('cotizaciones')">Cotizaciones</button>
   <button class="tab-btn admin-only" id="tab-menu"      data-modulo="menu" onclick="mostrarTab('menu')">Menú</button>
   <!-- Tienda en línea: es un CANAL del mismo catálogo, no un menú paralelo:

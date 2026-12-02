@@ -6,12 +6,17 @@
 // Todas las rutas llevan las mismas tres puertas, en este orden:
 //
 //   requireAdminModerno  administrador con sesión real (cookie firmada).
-//                        Rechaza al staff, al mesero y a la contraseña de
-//                        administrador compartida (modo legado): dar de alta o
-//                        de baja a una persona tiene que quedar ligado a una
-//                        cuenta concreta.
+//                        Rechaza al mesero y a la contraseña de administrador
+//                        compartida (modo legado): dar de alta o de baja a una
+//                        persona tiene que quedar ligado a una cuenta concreta.
+//                        Al staff lo deja pasar SOLO si la ruta está en
+//                        RUTAS_POR_PERMISO.personal (permisos.js) y la persona
+//                        tiene el permiso «Personal» (1-dic-2026: la encargada
+//                        de sucursal). Sueldos, prenómina, cierre de la semana
+//                        y tablets no están en ese mapa: solo administrador.
 //   soloAdminDelNegocio  decisión del dueño (5-nov-2026): Xecador lo administra
-//                        SOLO el administrador del negocio. Un Superadmin
+//                        el administrador del negocio (y, desde el 1-dic-2026,
+//                        el staff con el permiso «Personal»). Un Superadmin
 //                        necesita permiso explícito y membresía admin propia;
 //                        las sesiones de soporte nunca tienen acceso.
 //                        Contesta 403 con codigo
@@ -23,7 +28,8 @@
 //
 // El negocio SIEMPRE sale de req.negocioId, que pone la sesión. Ninguna ruta lo
 // acepta del cuerpo, la URL o una cabecera. El autor de cada cambio
-// (req.usuarioId) es por eso siempre un administrador del propio negocio.
+// (req.usuarioId) es por eso siempre una persona del propio negocio: su
+// administrador o un staff con el permiso «Personal».
 import {
   PersonalError, darDeAltaEmpleado, actualizarEmpleado, darDeBajaEmpleado,
   reactivarEmpleado, listarEmpleados, siguienteNumeroSugerido, historialEmpleado,
@@ -67,6 +73,11 @@ const camposEmpleado = (body) => {
   return out;
 };
 
+const SIN_PERMISO_PERSONAL = {
+  error: 'Tu usuario no tiene el permiso «Personal». Pídeselo al administrador (Configuración › Usuarios › Permisos).',
+  codigo: 'sin_permiso_personal',
+};
+
 const SIN_ACCESO_SUPERADMIN = {
   error: 'Empleados requiere acceso como administrador del negocio. Una cuenta superadmin necesita permiso explícito; las sesiones de soporte no tienen acceso.',
   codigo: 'superadmin_sin_acceso_personal',
@@ -76,9 +87,18 @@ const SIN_ACCESO_SUPERADMIN = {
  * La sesión de soporte siempre se rechaza. En una sesión propia se comprueba
  * la membresía activa y, si es superadmin, su autorización explícita.
  * Falla cerrada: si la consulta no responde, 503.
+ *
+ * Un staff llega aquí solo si requireAdminModerno ya le concedió esta ruta por
+ * el permiso «Personal» (req.permisoConcedido). Se vuelve a exigir aquí para
+ * que esta puerta no dependa de cómo se armó la anterior.
  */
 export async function soloAdminDelNegocio(req, res, next) {
   if (req.esSoporte === true) return res.status(403).json(SIN_ACCESO_SUPERADMIN);
+  if (req.rol === 'staff') {
+    if (req.permisoConcedido === 'personal' && req.permisos instanceof Set && req.permisos.has('personal')) return next();
+    return res.status(403).json(SIN_PERMISO_PERSONAL);
+  }
+  if (req.rol !== 'admin') return res.status(403).json(SIN_PERMISO_PERSONAL);
   let permitido;
   try {
     permitido = await usuarioPuedeAdministrarPersonalPropio(req.usuarioId, req.negocioId);
@@ -94,12 +114,17 @@ export async function soloAdminDelNegocio(req, res, next) {
  * ¿Esta sesión puede administrar el directorio? Para que el panel muestre u
  * oculte «Empleados» (GET /api/auth/me → puedeAdministrarPersonal). Misma regla
  * que las puertas de arriba: administrador del negocio, con permiso explícito
- * si es Superadmin, nunca en soporte, con el módulo encendido. Las puertas siguen
+ * si es Superadmin, o staff con el permiso «Personal»; nunca en soporte, con
+ * el módulo encendido. Las puertas siguen
  * siendo la autoridad; esto es solo visibilidad. Si no se puede comprobar,
  * false: la entrada no aparece.
  */
-export async function puedeAdministrarPersonal({ rol, esSoporte, usuarioId, negocioId, modulos }) {
-  if (rol !== 'admin' || esSoporte === true || !Array.isArray(modulos) || !modulos.includes('personal')) return false;
+export async function puedeAdministrarPersonal({ rol, esSoporte, usuarioId, negocioId, modulos, permisos }) {
+  if (esSoporte === true || !Array.isArray(modulos) || !modulos.includes('personal')) return false;
+  // Staff con el permiso «Personal» (1-dic-2026): ve la entrada; las rutas de
+  // dinero, cierre y tablets le siguen contestando 403.
+  if (rol === 'staff') return permisos instanceof Set && permisos.has('personal');
+  if (rol !== 'admin') return false;
   try {
     return await usuarioPuedeAdministrarPersonalPropio(usuarioId, negocioId);
   } catch {

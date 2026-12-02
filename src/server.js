@@ -3026,11 +3026,12 @@ app.get('/api/auth/me', requireSesionNegocio(), async (req, res) => {
     respuesta.planBasico = false;
   }
   // Xecador › Empleados: si ESTA sesión puede administrar el directorio (el
-  // Superadmin requiere permiso explícito en sus negocios, nunca en soporte).
-  // Solo para mostrar u ocultar la entrada:
-  // las rutas /api/personal/* lo deciden por su cuenta (personalRutas.js).
+  // Superadmin requiere permiso explícito en sus negocios, nunca en soporte;
+  // un staff, con el permiso «Personal»). Solo para mostrar u ocultar la
+  // entrada: las rutas /api/personal/* lo deciden por su cuenta (personalRutas.js).
   respuesta.puedeAdministrarPersonal = await puedeAdministrarPersonal({
     rol: req.rol, esSoporte: req.esSoporte === true, usuarioId: req.usuarioId, negocioId: req.negocioId, modulos,
+    permisos: req.permisos,
   });
   const { rows: negociosSesion } = await pool.query('SELECT nombre FROM negocios WHERE id = $1', [req.negocioId]);
   respuesta.negocioNombre = negociosSesion[0]?.nombre || req.negocioId;

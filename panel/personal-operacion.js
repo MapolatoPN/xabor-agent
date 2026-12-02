@@ -217,12 +217,15 @@
   for(const b of c.bloqueos)div.append(texto('p',`${b.cantidad} ${b.cantidad===1?b.texto.replace('empleados','empleado').replace('solicitudes','solicitud'):b.texto}`,'horas-nota'));
   if(c.sin_respuesta)div.append(texto('p',c.estado==='cerrada'?`Cerrada con ${plural(c.sin_respuesta,'respuesta pendiente','respuestas pendientes')}. Las aceptaciones siguen pendientes.`:`${plural(c.sin_respuesta,'empleado sin respuesta','empleados sin respuesta')}. Su aceptación seguirá pendiente aunque autorices el cierre.`,'pista-bloque'));
   if(!terminada)div.append(texto('p','Podrás cerrar esta semana cuando termine el domingo.','pista-bloque'));
+  // El cierre firma las horas para pagar: solo el administrador (la encargada con el permiso «Personal» ve el estado).
+  const admin=!document.body.classList.contains('sin-admin');
+  if(!admin&&c.estado!=='cerrada')div.append(texto('p','El cierre de la semana lo hace el administrador.','pista-bloque'));
   const acciones=document.createElement('div');acciones.className='atajos';
-  if(c.estado!=='cerrada'){const b=boton('Cerrar semana','btn',()=>abrirCierre('cerrada'));b.disabled=!terminada||!!c.bloqueos.length||!r.empleados.length;acciones.append(b);}
+  if(admin&&c.estado!=='cerrada'){const b=boton('Cerrar semana','btn',()=>abrirCierre('cerrada'));b.disabled=!terminada||!!c.bloqueos.length||!r.empleados.length;acciones.append(b);}
   if(porResolver&&c.estado!=='cerrada')acciones.append(boton('Ver qué falta','btn sec',()=>{mostrarPestana('hoy');setTimeout(()=>$('ch-revisar-bloque').scrollIntoView({behavior:'smooth',block:'start'}),300);}));
-  if(terminada&&c.base&&c.historial[0]?.accion==='cerrada')acciones.append(boton('Reabrir semana','btn sec',()=>abrirCierre('reabierta')));
+  if(admin&&terminada&&c.base&&c.historial[0]?.accion==='cerrada')acciones.append(boton('Reabrir semana','btn sec',()=>abrirCierre('reabierta')));
   if(acciones.childElementCount)div.append(acciones);
-  if(c.historial.length){const hist=document.createElement('details');hist.append(texto('summary','Historial de cierres'));for(const h of c.historial){const p=document.createElement('div');p.className='fila';p.append(texto('div',`${h.accion==='cerrada'?'Cierre':'Reapertura'} · ${h.autor} · ${fechaHoraLocal(h.created_at)} · ${h.motivo}`,'det'));if(h.accion==='cerrada')p.append(boton('Descargar copia del cierre','btn sec',()=>descargar(h.id)));hist.append(p);}div.append(hist);}
+  if(c.historial.length){const hist=document.createElement('details');hist.append(texto('summary','Historial de cierres'));for(const h of c.historial){const p=document.createElement('div');p.className='fila';p.append(texto('div',`${h.accion==='cerrada'?'Cierre':'Reapertura'} · ${h.autor} · ${fechaHoraLocal(h.created_at)} · ${h.motivo}`,'det'));if(admin&&h.accion==='cerrada')p.append(boton('Descargar copia del cierre','btn sec',()=>descargar(h.id)));hist.append(p);}div.append(hist);}
  }
  function abrirCierre(accion){
   objetivo={accion,reporte};cierreClave=crypto.randomUUID();const c=reporte.cierre;

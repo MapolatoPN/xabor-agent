@@ -55,6 +55,12 @@ export const PERMISOS = Object.freeze({
     texto: 'Registrar devoluciones', tipo: 'accion',
     ayuda: 'Devolver dinero de un pedido cobrado; resta del corte.',
   }),
+  // Personal sin dinero (1-dic-2026, decisión del dueño): la encargada de
+  // sucursal da de alta empleados, horarios y descansos sin ser administradora.
+  personal: Object.freeze({
+    texto: 'Personal', tipo: 'pantalla',
+    ayuda: 'Empleados, horarios y días de descanso, asistencia y lo que hay por resolver, permisos, vacaciones e incapacidades. Sueldos, prenómina, el cierre de la semana y las tablets siguen siendo del administrador.',
+  }),
 });
 
 export const CLAVES_PERMISOS = Object.freeze(Object.keys(PERMISOS));
@@ -68,7 +74,7 @@ export const PERFILES = Object.freeze({
   }),
   encargado: Object.freeze({
     texto: 'Encargado',
-    ayuda: 'Lo de la cajera más chats, caja, clientes, reportes e historial. No ve menú, configuración ni usuarios.',
+    ayuda: 'Lo de la cajera más chats, caja, clientes, reportes, historial y Personal (sin sueldos ni prenómina). No ve menú, configuración ni usuarios.',
     permisos: Object.freeze([...CLAVES_PERMISOS]),
   }),
 });
@@ -202,6 +208,62 @@ export const RUTAS_POR_PERMISO = Object.freeze({
   ]),
   devoluciones: Object.freeze([
     'POST /api/admin/pedido/:folio/devolucion',
+  ]),
+  // Personal (personalRutas.js, checadorRutas.js, personalOperacionRutas.js).
+  // Fuera a propósito, solo del administrador: sueldos y prenómina (dinero),
+  // el cierre de la semana (lo que firma las horas para pagar) y las tablets
+  // con su configuración (foto al checar). La suite
+  // test/fase-personal-permiso-encargado.mjs exige que CADA ruta de Personal
+  // esté aquí o en su lista de «solo administrador»: una ruta nueva obliga a
+  // decidir.
+  personal: Object.freeze([
+    // Equipo: alta, datos, baja, PIN y horario base
+    'GET /api/personal/empleados',
+    'POST /api/personal/empleados',
+    'PATCH /api/personal/empleados/:id',
+    'POST /api/personal/empleados/:id/baja',
+    'POST /api/personal/empleados/:id/reactivar',
+    'GET /api/personal/empleados/:id/historial',
+    'GET /api/personal/sucursales',
+    'GET /api/personal/empleados/:id/jornada',
+    'PUT /api/personal/empleados/:id/jornada',
+    'POST /api/personal/empleados/:id/pin',
+    // Asistencia y «Para resolver»
+    'GET /api/personal/checador/checadas',
+    'GET /api/personal/checador/checadas/:id/foto',
+    'POST /api/personal/checador/correcciones',
+    'GET /api/personal/checador/revisar',
+    'POST /api/personal/checador/revisiones',
+    'POST /api/personal/checador/revisiones-secuencia',
+    'GET /api/personal/checador/exportar.csv',
+    'GET /api/personal/checador/exportar.pdf',
+    'GET /api/personal/checador/horas',
+    'GET /api/personal/checador/horas.csv',
+    'POST /api/personal/checador/ajustes-dia',
+    'GET /api/personal/checador/incidencias',
+    'POST /api/personal/checador/incidencias/arreglar',
+    'POST /api/personal/checador/incidencias/listo',
+    'POST /api/personal/checador/incidencias/sin-foto/listo',
+    'GET /api/personal/checador/avisos',
+    'POST /api/personal/checador/avisos/:id/atender',
+    // Horarios de la semana
+    'GET /api/personal/calendario',
+    'POST /api/personal/calendario',
+    'POST /api/personal/calendario/copiar',
+    'GET /api/personal/calendario/historial',
+    'GET /api/personal/calendario/diagnostico',
+    'POST /api/personal/calendario/restaurar',
+    'GET /api/personal/calendario.csv',
+    // Permisos, vacaciones e incapacidades
+    'GET /api/personal/ausencias',
+    'POST /api/personal/ausencias',
+    'GET /api/personal/ausencias/:id',
+    'POST /api/personal/ausencias/:id/resolver',
+    'GET /api/personal/vacaciones/saldo',
+    'POST /api/personal/vacaciones/movimientos',
+    'GET /api/personal/vacaciones/automaticas/:empleadoId',
+    'POST /api/personal/vacaciones/automaticas',
+    'POST /api/personal/vacaciones/automaticas/:empleadoId/actualizar',
   ]),
 });
 

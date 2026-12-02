@@ -48,6 +48,9 @@
   html, body { overflow-x:hidden; }
   body { background:var(--bg); color:var(--texto); min-height:100dvh; display:flex; flex-direction:column; }
   .oculto { display:none !important; }
+  /* Staff con el permiso «Personal» (1-dic-2026): sin sueldos, prenómina,
+     cierre de la semana ni tablets. El servidor le contesta 403 de todos modos. */
+  body.sin-admin .solo-admin { display:none !important; }
 
   header.xb { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--sup);
               border-bottom:1px solid var(--line); position:sticky; top:0; z-index:20; }
@@ -257,7 +260,7 @@
     <button type="button" role="tab" id="tab-turnos" aria-selected="false">Horarios</button>
     <button type="button" role="tab" id="tab-checador" aria-selected="false">Asistencia</button>
     <button type="button" role="tab" id="tab-ausencias" aria-selected="false">Permisos y vacaciones</button>
-    <button type="button" role="tab" id="tab-prenomina" aria-selected="false">Prenómina</button>
+    <button type="button" role="tab" id="tab-prenomina" class="solo-admin" aria-selected="false">Prenómina</button>
     <button type="button" role="tab" id="tab-empleados" aria-selected="false">Equipo</button>
   </nav>
 
@@ -274,17 +277,17 @@
     <div class="barra">
       <input type="search" id="buscar" placeholder="Nombre, número o puesto" aria-label="Buscar empleado" autocomplete="off">
       <button class="btn" id="btn-nuevo" type="button">+ Empleado</button>
-      <button class="btn sec" id="btn-sueldos" type="button">Capturar sueldos</button>
+      <button class="btn sec solo-admin" id="btn-sueldos" type="button">Capturar sueldos</button>
       <label class="bajas"><input type="checkbox" id="ver-bajas"> Mostrar bajas</label>
     </div>
     <div class="resumen" id="resumen"></div>
     <div class="lista" id="lista"></div>
-    <div class="bloque" id="ch-tablets-bloque" style="margin-top:18px">
+    <div class="bloque solo-admin" id="ch-tablets-bloque" style="margin-top:18px">
       <div class="bloque-cab"><h2>Tablets autorizadas</h2><button class="btn" id="ch-nueva" type="button">+ Autorizar tablet</button></div>
       <p class="pista-bloque">Cada tablet checa para una sola sucursal. En la tablet abre <strong id="ch-url"></strong> y escribe el código que se genera aquí.</p>
       <div class="lista" id="ch-tablets"></div>
     </div>
-    <div class="bloque">
+    <div class="bloque solo-admin" id="ch-config-bloque">
       <h2>Configuración de las tablets</h2>
       <label class="chk-linea"><input type="checkbox" id="ch-foto"> Pedir foto al checar</label>
       <p class="pista-bloque">Si la cámara de la tablet no funciona, la checada se registra igual, marcada «sin foto». Avisa a tu personal que se toma una foto al checar.</p>
@@ -648,6 +651,11 @@ const fechaHoraLocal = (iso) => {
 // 'ausencias', 'prenomina' o 'empleados' (Equipo).
 let PESTANA = 'hoy';
 let TURNO_CHEC = 0;
+// El administrador ve todo. El staff con el permiso «Personal» (la encargada)
+// no ve sueldos, prenómina, cierre de la semana ni tablets: la página no los
+// pide (darían 403) y body.sin-admin los esconde. Lo decide el arranque con
+// /api/auth/me; los módulos (ficha, operación) lo leen del body.
+const esAdminPersonal = () => !document.body.classList.contains('sin-admin');
 let TABLET_A_REVOCAR = null;
 const ACCION_CHECADA = { entrada: 'Entrada', salida: 'Salida', inicio_descanso: 'Inicio de descanso', fin_descanso: 'Fin de descanso' };
 // Por qué una checada está para revisar (Parte B3).
@@ -1499,8 +1507,8 @@ function mostrarPestana(cual) {
   if (cual === 'checador') return cargarChecador();
   else if(cual === 'ausencias') return window.XaborPersonalOperacion?.abrir();
   else if(cual === 'turnos') return window.XaborCalendario?.abrir();
-  else if(cual === 'prenomina') return window.XaborPrenomina?.abrir();
-  else { cargar(); cargarTablets(); }
+  else if(cual === 'prenomina') return esAdminPersonal() ? window.XaborPrenomina?.abrir() : mostrarPestana('hoy');
+  else { cargar(); if (esAdminPersonal()) cargarTablets(); }
 }
 
 // ── Checador: avisos, checadas, tablets y configuración ───────────────────
@@ -1539,18 +1547,22 @@ async function cargarChecador() {
   const turno = ++TURNO_CHEC;
   if (!$('ch-fecha').value) $('ch-fecha').value = hoyLocal();
   $('ch-url').textContent = location.origin + '/checador';
+  // Las tablets y su configuración son del administrador: la encargada no las pide.
+  const admin = esAdminPersonal();
   const [incidencias, checadas, tablets, config] = await Promise.all([
     api(CH + '/incidencias'), api(CH + '/checadas?fecha=' + encodeURIComponent($('ch-fecha').value)),
-    api(CH + '/dispositivos'), api(CH + '/config'),
+    admin ? api(CH + '/dispositivos') : null, admin ? api(CH + '/config') : null,
   ]);
   if (turno !== TURNO_CHEC) return;
-  const mala = [incidencias, checadas, tablets, config].find((r) => !r.ok);
+  const mala = [incidencias, checadas, tablets, config].find((r) => r && !r.ok);
   if (mala) return manejarError(mala, 'cargar la asistencia');
   pintarIncidencias(incidencias.datos);
   pintarSinPin();
   pintarChecadas(checadas.datos.checadas || [], checadas.datos.agregadas || []);
-  pintarTablets(tablets.datos.dispositivos || []);
-  $('ch-foto').checked = config.datos.foto_al_checar === true;
+  if (admin) {
+    pintarTablets(tablets.datos.dispositivos || []);
+    $('ch-foto').checked = config.datos.foto_al_checar === true;
+  }
   prepararExportar(turno);
   cargarHoras();
 }
@@ -2621,13 +2633,26 @@ $('dlg-pin').addEventListener('close', olvidarPin);
   }
   if (me.status === 401) return irAlLogin();
   if (!me.ok) return mostrarEstado('Sin acceso', me.datos?.error || 'Esta cuenta no puede abrir el directorio de empleados.');
-  if (me.datos.rol !== 'admin') return mostrarEstado('Sin permiso', 'Solo el administrador del negocio puede administrar empleados.');
+  // Entran el administrador y, desde el 1-dic-2026, el staff con el permiso
+  // «Personal» (la encargada de sucursal), este sin sueldos, prenómina,
+  // cierre de la semana ni tablets.
+  const rol = me.datos.rol;
+  const staffConPermiso = rol === 'staff' && Array.isArray(me.datos.permisos) && me.datos.permisos.includes('personal');
+  if (rol !== 'admin' && !staffConPermiso) {
+    return mostrarEstado('Sin permiso', rol === 'staff'
+      ? 'Tu usuario no tiene el permiso «Personal». Pídeselo al administrador del negocio (Configuración › Usuarios › Permisos).'
+      : 'Solo el administrador del negocio puede administrar empleados.');
+  }
   if (!Array.isArray(me.datos.modulos) || !me.datos.modulos.includes('personal')) return estadoModuloApagado();
   // El Superadmin (también en soporte) no administra empleados. El servidor lo
   // rechaza con 403 de todos modos; aquí solo se explica sin intentarlo.
-  if (me.datos.puedeAdministrarPersonal === false) {
+  if (rol === 'admin' && me.datos.puedeAdministrarPersonal === false) {
     return mostrarEstado('Sin acceso', 'El directorio de empleados lo administra solo el administrador del negocio. El Superadmin de Xabor no tiene acceso, tampoco desde una sesión de soporte.');
   }
+  if (rol === 'staff' && me.datos.puedeAdministrarPersonal !== true) {
+    return mostrarEstado('Sin acceso', 'No se pudo confirmar tu permiso «Personal». Vuelve a entrar o pídeselo al administrador del negocio.');
+  }
+  if (rol !== 'admin') document.body.classList.add('sin-admin');
   // Las sucursales primero (son pocas): la tarjeta y el alta las usan.
   await cargarSucursales();
   await cargar();
@@ -2636,12 +2661,12 @@ $('dlg-pin').addEventListener('close', olvidarPin);
 })();
 </script>
 <script type="module" src="/personal-jornada-tipo.js?v=177f7"></script>
-<script src="/personal-operacion.js?v=178i1"></script>
+<script src="/personal-operacion.js?v=178p1"></script>
 <script src="/personal-calendario.js?v=177f7"></script>
 <script src="/personal-prenomina.js?v=178i1"></script>
 <script src="/personal-vacaciones.js?v=173"></script>
 <script type="module" src="/personal-asistencia.js?v=177f7"></script>
 <script type="module" src="/personal-hoy.js?v=177f7"></script>
-<script type="module" src="/personal-ficha.js?v=178i1"></script>
+<script type="module" src="/personal-ficha.js?v=178p1"></script>
 </body>
 </html>

@@ -63,8 +63,11 @@ const ARCHIVOS = [];
 })(raiz('src'));
 const FUENTES = ARCHIVOS.map(a => ({ archivo: a, src: readFileSync(a, 'utf8') }));
 // Puertas de administrador en la línea de registro de la ruta. requireSuperadmin
-// no es del panel de un negocio: no se barre.
-const PUERTA_ADMIN = /\b(requireAdminSeguro|requireAdminModerno|requireAdminNegocio|requireAdmin|soloAdmin)\b|requireSesionNegocio\(\s*'admin'\s*\)|resolverNegocioSeguro\(\s*'admin'\s*\)/;
+// no es del panel de un negocio: no se barre. `...puertas` son las de Personal
+// (requireAdminModerno + soloAdminDelNegocio + módulo): desde el permiso
+// «Personal» (1-dic-2026) también se barren, para que sueldos, prenómina,
+// cierre y tablets sigan cerrados al Encargado.
+const PUERTA_ADMIN = /\b(requireAdminSeguro|requireAdminModerno|requireAdminNegocio|requireAdmin|soloAdmin)\b|requireSesionNegocio\(\s*'admin'\s*\)|resolverNegocioSeguro\(\s*'admin'\s*\)|\.\.\.puertas\b/;
 const RUTAS_ADMIN = [];
 for (const { archivo, src } of FUENTES) {
   for (const m of src.matchAll(/\bapp\.(get|post|put|patch|delete)\(\s*(['"`])([^'"`]+)\2([^\n]*)/g)) {

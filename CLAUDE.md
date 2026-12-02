@@ -156,6 +156,14 @@ El token se genera como `hash(contraseña)`. El middleware `requireAdmin` compar
 > `test/fase-permisos-por-persona.mjs` barre todas las rutas de
 > administrador como Encargado.
 >
+> **Permiso «Personal» (1-dic-2026).** La encargada de sucursal (staff con
+> el permiso; lo trae el perfil Encargado) administra empleados, horarios,
+> asistencia, permisos, vacaciones e incapacidades. Sueldos, prenómina,
+> cierre de la semana y tablets siguen SOLO del administrador. Cada ruta con
+> `...puertas` (Personal) debe estar en `RUTAS_POR_PERMISO.personal` o en
+> `SOLO_ADMIN` de `test/fase-personal-permiso-encargado.mjs`: una ruta nueva
+> de Personal obliga a decidir.
+>
 > **Entrar con PIN (Fase 2, migración 177).** En un aparato dado de alta
 > (cookie `xabor_aparato`; en `aparatos_pin` solo su sha256), `/login`
 > muestra «¿Quién eres?» y el staff entra con su nombre y su PIN; el

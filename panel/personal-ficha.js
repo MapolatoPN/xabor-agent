@@ -20,6 +20,8 @@ const ESTADO_AUSENCIA = { pendiente: 'Por aprobar', aprobada: 'Aprobada', rechaz
 const hora = (hhmm) => String(hhmm || '').replace(/^0(\d)/, '$1');
 const nuevaClave = () => (crypto.randomUUID ? crypto.randomUUID() : nuevaClaveAlta());
 const sesionCaida = (r) => r.status === 401 || String(r.datos?.codigo || '').startsWith('modulo_');
+// Staff con el permiso «Personal» (personal.html le pone body.sin-admin): sin sueldos.
+const esAdmin = () => !document.body.classList.contains('sin-admin');
 
 document.body.insertAdjacentHTML('beforeend', `
 <div class="emp-menu" id="emp-menu" role="menu" hidden></div>
@@ -116,7 +118,7 @@ function abrirMenu(e, b, foco = 'primero') {
   };
   if (e.estatus === 'activo') {
     item('Editar datos', 'editar', abrirEmpleado);
-    item('Cambiar sueldo', 'sueldo', cambiarSueldo);
+    if (esAdmin()) item('Cambiar sueldo', 'sueldo', cambiarSueldo);
     item('Cambiar horario', 'jornada', abrirJornada);
     item(e.tiene_pin ? 'Restablecer PIN' : 'Dar PIN', 'pin', abrirPin);
     const sep = el('div', '', 'emp-menu-sep'); sep.setAttribute('role', 'separator'); menu.append(sep);
@@ -234,11 +236,15 @@ function pintarDatos() {
 
 async function cargarSueldoYHorario() {
   const f = FICHA, mio = f.turno, id = encodeURIComponent(f.e.id);
-  const [s, j] = await Promise.all([api(`${SUELDOS}/${id}`), api(`/api/personal/empleados/${id}/jornada`)]);
+  // El sueldo es del administrador: a la encargada (permiso «Personal») ni se
+  // le pide (daría 403) ni se le muestra la sección.
+  const admin = esAdmin();
+  $('fi-sueldo').classList.toggle('oculto', !admin);
+  const [s, j] = await Promise.all([admin ? api(`${SUELDOS}/${id}`) : null, api(`/api/personal/empleados/${id}/jornada`)]);
   if (!fichaAbierta() || FICHA.turno !== mio) return;
-  if (sesionCaida(s) || sesionCaida(j)) { $('dlg-ficha').close(); return manejarError(sesionCaida(s) ? s : j); }
-  f.sueldos = s.ok ? s.datos : null; f.horario = j.ok ? j.datos : null;
-  pintarSueldo(s.ok ? null : textoDeError(s, 'consultar el sueldo'));
+  if ((s && sesionCaida(s)) || sesionCaida(j)) { $('dlg-ficha').close(); return manejarError(s && sesionCaida(s) ? s : j); }
+  f.sueldos = s?.ok ? s.datos : null; f.horario = j.ok ? j.datos : null;
+  if (s) pintarSueldo(s.ok ? null : textoDeError(s, 'consultar el sueldo'));
   pintarHorario(j.ok ? null : textoDeError(j, 'consultar el horario'));
 }
 

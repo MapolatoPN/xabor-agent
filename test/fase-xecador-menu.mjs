@@ -53,12 +53,14 @@ const menuPOS = () => [{ id: 1, nombre: 'Pollo', activa: true, orden: 1, product
 ] }];
 // Lo que contesta /api/auth/me, con la misma regla que el servidor real
 // (personalRutas.js › puedeAdministrarPersonal): el Superadmin, con su sesión
-// normal o en soporte, no administra empleados. sinPermisoXecador simula un
-// servidor que no manda el dato.
+// normal o en soporte, no administra empleados; un staff, solo con el permiso
+// «Personal» (1-dic-2026). sinPermisoXecador simula un servidor que no manda
+// el dato.
 const me = () => ({
   rol: sesion.rol, negocioId: 'neg-prueba', modulos: sesion.modulos, whatsappConfigurado: true,
-  ...(sesion.sinPermisoXecador ? {} : { puedeAdministrarPersonal: sesion.rol === 'admin' && !sesion.soporte && !sesion.superadmin
-    && sesion.modulos.includes('personal') }),
+  permisos: sesion.permisos || [],
+  ...(sesion.sinPermisoXecador ? {} : { puedeAdministrarPersonal: sesion.modulos.includes('personal') && !sesion.soporte && (
+    (sesion.rol === 'admin' && !sesion.superadmin) || (sesion.rol === 'staff' && (sesion.permisos || []).includes('personal'))) }),
   ...(sesion.soporte ? { soporte: { activo: true, negocioNombre: 'Restaurante Prueba' } } : {}),
 });
 const API = () => ({
@@ -237,6 +239,20 @@ try {
       const e = await entrada();
       assert(!e.menu && !e.vista && !e.src && e.activo === 'tab-comandas', `operador: ${JSON.stringify(e)}`);
       assert(pedidas.personal === 0 && pedidas.apiPersonal === 0, `se pidió Empleados: ${JSON.stringify(pedidas)}`);
+    } finally { sesion = { rol: 'admin', modulos: CON_PERSONAL }; }
+  });
+
+  await t('V3b. el staff con el permiso «Personal» (la encargada) sí ve Empleados y #empleados lo abre', async () => {
+    sesion = { rol: 'staff', modulos: CON_PERSONAL, permisos: ['personal'] };
+    try {
+      await abrir('/app#empleados');
+      const e = await entrada();
+      assert(e.menu && e.vista && e.src === '/personal' && e.activo === 'tab-personal', `encargada: ${JSON.stringify(e)}`);
+      // Con otra casilla pero sin «Personal», sigue sin verlo.
+      sesion = { rol: 'staff', modulos: CON_PERSONAL, permisos: ['caja'] };
+      await abrir('/app#empleados');
+      const sin = await entrada();
+      assert(!sin.menu && !sin.vista && !sin.src, `staff con Caja: ${JSON.stringify(sin)}`);
     } finally { sesion = { rol: 'admin', modulos: CON_PERSONAL }; }
   });
 

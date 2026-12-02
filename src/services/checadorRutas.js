@@ -84,34 +84,33 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
   if (!Array.isArray(puertas) || typeof requireModulo !== 'function' || typeof manejar !== 'function') {
     throw new Error('registrarRutasChecador necesita las puertas, requireModulo y manejar');
   }
-  const P = '/api/personal/checador';
 
   // ── Administrador ─────────────────────────────────────────────────────────
-  app.get(`${P}/config`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/config', ...puertas, manejar(async (req, res) => {
     res.json(await C.obtenerConfig(req.negocioId));
   }));
-  app.put(`${P}/config`, ...puertas, manejar(async (req, res) => {
+  app.put('/api/personal/checador/config', ...puertas, manejar(async (req, res) => {
     res.json(await C.guardarConfig(req.negocioId, req.body, { actorId: req.usuarioId }));
   }));
 
-  app.get(`${P}/dispositivos`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/dispositivos', ...puertas, manejar(async (req, res) => {
     res.json({ dispositivos: await C.listarDispositivos(req.negocioId) });
   }));
   // El código de un solo uso viaja SOLO en esta respuesta.
-  app.post(`${P}/dispositivos`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/dispositivos', ...puertas, manejar(async (req, res) => {
     const r = await C.crearDispositivo(req.negocioId, req.body, { actorId: req.usuarioId });
     sinCache(res);
     res.status(201).json(r);
   }));
-  app.post(`${P}/dispositivos/:id/revocar`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/dispositivos/:id/revocar', ...puertas, manejar(async (req, res) => {
     res.json({ dispositivo: await C.revocarDispositivo(req.negocioId, req.params.id, { actorId: req.usuarioId }) });
   }));
 
-  app.get(`${P}/checadas`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/checadas', ...puertas, manejar(async (req, res) => {
     const fecha = typeof req.query.fecha === 'string' ? req.query.fecha : undefined;
     res.json(await C.listarChecadas(req.negocioId, { fecha }));
   }));
-  app.get(`${P}/checadas/:id/foto`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/checadas/:id/foto', ...puertas, manejar(async (req, res) => {
     const f = await C.obtenerFoto(req.negocioId, req.params.id);
     res.set('Cache-Control', 'private, no-store');
     res.type(f.mime).send(f.datos);
@@ -121,7 +120,7 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
   // nuevo con motivo y autor; la checada original no se toca. `base` es la
   // última corrección que vio la pantalla: si otra persona corrigió después,
   // 409 CORRECCION_CAMBIO en vez de pisarla.
-  app.post(`${P}/correcciones`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/correcciones', ...puertas, manejar(async (req, res) => {
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const correccion = await corregir(req.negocioId, {
       accion: b.accion, checada_id: b.checada_id, correccion_id: b.correccion_id, empleado_id: b.empleado_id,
@@ -135,17 +134,17 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
   // distinta ya no trae checadas aquí: es solo informativa (10-nov-2026).
   // `secuencia`: turnos que no cuadran (sin salida, descanso sin cerrar,
   // repetidas, de más de 12 h, salió y volvió a entrar…).
-  app.get(`${P}/revisar`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/revisar', ...puertas, manejar(async (req, res) => {
     const dias = req.query.dias === undefined ? 31 : Number(req.query.dias);
     const [checadas, secuencia] = await Promise.all([
       C.listarParaRevisar(req.negocioId, { dias }), C.listarAlertasSecuencia(req.negocioId, { dias })]);
     res.json({ checadas, secuencia });
   }));
-  app.post(`${P}/revisiones`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/revisiones', ...puertas, manejar(async (req, res) => {
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     res.status(201).json({ revision: await C.marcarRevisada(req.negocioId, b.checada_id, { nota: b.nota, actorId: req.usuarioId }) });
   }));
-  app.post(`${P}/revisiones-secuencia`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/revisiones-secuencia', ...puertas, manejar(async (req, res) => {
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     res.status(201).json({ revision: await C.marcarSecuenciaRevisada(req.negocioId,
       { motivo: b.motivo, ancla: b.ancla, nota: b.nota }, { actorId: req.usuarioId }) });
@@ -167,11 +166,11 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
     res.set('Content-Disposition', `attachment; filename="${nombre}"`);
     res.type(tipo).send(contenido);
   };
-  app.get(`${P}/exportar.csv`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/exportar.csv', ...puertas, manejar(async (req, res) => {
     // Un parámetro repetido llega como arreglo y lo rechaza el servicio.
     descargar(res, await exportarCsv(req.negocioId, { ...opcionesExportar(req), vista: req.query.vista }), 'text/csv; charset=utf-8');
   }));
-  app.get(`${P}/exportar.pdf`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/exportar.pdf', ...puertas, manejar(async (req, res) => {
     descargar(res, await exportarPdf(req.negocioId, opcionesExportar(req)), 'application/pdf');
   }));
 
@@ -180,14 +179,14 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
   // autorizada o falta justificada (con motivo; `base` = el último ajuste
   // que vio la pantalla, como en las correcciones).
   const semanaDe = (req) => (typeof req.query.semana === 'string' ? req.query.semana : undefined);
-  app.get(`${P}/horas`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/horas', ...puertas, manejar(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     res.json(await horasDeSemana(req.negocioId, { semana: semanaDe(req) }));
   }));
-  app.get(`${P}/horas.csv`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/horas.csv', ...puertas, manejar(async (req, res) => {
     descargar(res, await exportarHorasCsv(req.negocioId, { semana: semanaDe(req) }), 'text/csv; charset=utf-8');
   }));
-  app.post(`${P}/ajustes-dia`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/ajustes-dia', ...puertas, manejar(async (req, res) => {
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const ajuste = await guardarAjusteDia(req.negocioId, {
       empleado_id: b.empleado_id, fecha: b.fecha, tipo: b.tipo, minutos: b.minutos, justificada: b.justificada, categoria: b.categoria,
@@ -199,28 +198,28 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
   // Fase 2 del rediseño (30-nov-2026): «Para resolver», una tarjeta por persona
   // y día (incidenciasService.js). «Sí, corregir» es una corrección normal y
   // «Listo» son las revisiones de siempre: nada se borra ni se cambia.
-  app.get(`${P}/incidencias`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/incidencias', ...puertas, manejar(async (req, res) => {
     res.set('Cache-Control', 'private, no-store');
     const dias = req.query.dias === undefined ? 31 : Number(req.query.dias);
     res.json(await I.listarIncidencias(req.negocioId, { dias }));
   }));
-  app.post(`${P}/incidencias/arreglar`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/incidencias/arreglar', ...puertas, manejar(async (req, res) => {
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     res.status(201).json(await I.arreglarDia(req.negocioId, { empleado_id: b.empleado_id, fecha: b.fecha, tipo: b.tipo }, { actorId: req.usuarioId }));
   }));
-  app.post(`${P}/incidencias/listo`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/incidencias/listo', ...puertas, manejar(async (req, res) => {
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     res.status(201).json(await I.marcarDiaListo(req.negocioId, { empleado_id: b.empleado_id, fecha: b.fecha, nota: b.nota }, { actorId: req.usuarioId }));
   }));
-  app.post(`${P}/incidencias/sin-foto/listo`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/incidencias/sin-foto/listo', ...puertas, manejar(async (req, res) => {
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     res.status(201).json(await I.marcarSinFotoListo(req.negocioId, { semana: b.semana, nota: b.nota }, { actorId: req.usuarioId }));
   }));
 
-  app.get(`${P}/avisos`, ...puertas, manejar(async (req, res) => {
+  app.get('/api/personal/checador/avisos', ...puertas, manejar(async (req, res) => {
     res.json({ avisos: await C.listarAvisos(req.negocioId, { pendientes: req.query.todos !== 'true' }) });
   }));
-  app.post(`${P}/avisos/:id/atender`, ...puertas, manejar(async (req, res) => {
+  app.post('/api/personal/checador/avisos/:id/atender', ...puertas, manejar(async (req, res) => {
     res.json(await C.atenderAviso(req.negocioId, req.params.id, { actorId: req.usuarioId }));
   }));
 
