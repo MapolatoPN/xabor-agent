@@ -1,0 +1,75 @@
+// ─── Rutas de la tarjeta de Rewards con QR ────────────────────────────────
+//
+// Se montan desde server.js con una línea. Dos superficies:
+//
+//   PÚBLICA (/tarjeta/:codigo y /api/tarjeta/:codigo): sin sesión, con límite
+//   por IP y sin caché. El código ES la llave: 50 bits al azar, imposible de
+//   adivinar con el límite puesto. Cualquier código que no abra (no existe,
+//   dado de baja, negocio la apagó) responde el mismo 404.
+//
+//   PANEL (/api/rewards/cliente/:telefono/tarjeta): solo administrador, con el
+//   módulo Rewards. El negocio sale de la sesión, nunca del navegador.
+//
+// La caja NO tiene ruta propia: escanear un código entra por la búsqueda de
+// clientes que ya usa (server.js → clientesPorTarjeta), así el cajero no
+// gana ningún permiso nuevo.
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+import { rateLimitMiddleware } from './rateLimit.js';
+import { tarjetaPublica, emitirTarjeta, estadoTarjetaDe, TarjetaError } from './rewardsTarjeta.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const PANEL_DIR = join(__dirname, '../../panel');
+
+function sinCache(res) {
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  // La URL lleva el código: que no viaje como Referer al cargar el logo.
+  res.setHeader('Referrer-Policy', 'no-referrer');
+}
+
+function responderError(res, e, contexto) {
+  if (e instanceof TarjetaError) return res.status(e.status || 400).json({ error: e.message, codigo: e.codigo });
+  console.error(`[RewardsTarjeta] ${contexto}:`, e?.message || e);
+  return res.status(500).json({ error: 'No se pudo completar la operación' });
+}
+
+export function registrarRutasTarjetaRewards(app, { requireAdminSeguro, requireModulo }) {
+  const tope = (env, omision) => {
+    const n = parseInt(process.env[env], 10);
+    return Number.isFinite(n) && n > 0 ? n : omision;
+  };
+  const limitePublico = rateLimitMiddleware(req => `rewards-tarjeta:${req.ip}`,
+    tope('XABOR_TARJETA_LIMITE_LECTURA', 60), 60 * 1000);
+
+  // Una sola plantilla para todos los negocios: el código no entra al HTML,
+  // la página lo lee de su propia URL y pide los datos por API.
+  app.get('/tarjeta/:codigo', limitePublico, (req, res) => {
+    sinCache(res);
+    res.sendFile(join(PANEL_DIR, 'tarjeta.html'));
+  });
+
+  app.get('/api/tarjeta/:codigo', limitePublico, async (req, res) => {
+    sinCache(res);
+    try {
+      const t = await tarjetaPublica(req.params.codigo);
+      if (!t) return res.status(404).json({ error: 'Esta tarjeta no existe o ya no es válida', codigo: 'NO_EXISTE' });
+      res.json(t);
+    } catch (e) { responderError(res, e, 'GET /api/tarjeta'); }
+  });
+
+  app.get('/api/rewards/cliente/:telefono/tarjeta', requireAdminSeguro, requireModulo('rewards'), async (req, res) => {
+    res.json(await estadoTarjetaDe(String(req.negocioId), req.params.telefono));
+  });
+
+  app.post('/api/rewards/cliente/:telefono/tarjeta', requireAdminSeguro, requireModulo('rewards'), async (req, res) => {
+    try {
+      const r = await emitirTarjeta({
+        negocioId: String(req.negocioId), telefono: req.params.telefono, origen: 'panel',
+        usuario: String(req.user || 'admin').slice(0, 100), reemitir: req.body?.reemitir === true,
+      });
+      res.json({ ok: true, ...r });
+    } catch (e) { responderError(res, e, 'POST tarjeta (panel)'); }
+  });
+}

@@ -2687,8 +2687,28 @@ function vistaRewards() {
       </div>
       <div class="seccion-tit">Movimientos</div>
       ${movs || '<div class="vacio" style="padding:24px"><p>Aún no hay movimientos.</p></div>'}
+      ${cajaError()}
     </div>`;
+    // Tarjeta con QR: solo si el negocio la encendió (el servidor lo decide).
+    if (w.tarjeta?.disponible) {
+      $('cta-pie').innerHTML = `<button class="btn" id="cta-btn-tarjeta" onclick="abrirMiTarjeta()">Ver mi tarjeta con QR</button>`;
+    }
   }).catch(e => { $('cta-cuerpo').innerHTML = `<div class="vacio"><div class="ico">⚠️</div><h3>No pudimos cargar tus puntos</h3><p>${esc(e.message)}</p></div>`; });
+}
+
+// La tarjeta se emite al primer clic (o se devuelve la que ya existe) y se
+// abre en su propia página, que el cliente puede guardar en su teléfono.
+async function abrirMiTarjeta() {
+  const btn = $('cta-btn-tarjeta');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span class="spin"></span>'; }
+  try {
+    const r = await api(API + '/cuenta/rewards/tarjeta', { method: 'POST', cuerpo: {} });
+    if (!r?.ruta || !/^\/tarjeta\/XR[0-9A-Z]{10}$/.test(r.ruta)) throw new Error('No pudimos abrir tu tarjeta');
+    location.href = r.ruta;
+  } catch (e) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Ver mi tarjeta con QR'; }
+    errorCuenta(e.message);
+  }
 }
 
 // Fase 3: inscribirse es un acto explícito del cliente. Los puntos de antes

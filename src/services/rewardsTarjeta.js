@@ -1,0 +1,277 @@
+// ─── Tarjeta de Rewards con QR (Fase 1 de la tarjeta digital) ─────────────
+//
+// Archivo nuevo a propósito (CLAUDE.md: módulos nuevos en archivos nuevos).
+// La tarjeta NO es otro sistema de puntos: es una forma de decir «soy esta
+// persona» en caja sin dictar el teléfono. El saldo, la acumulación y el canje
+// siguen siendo de rewardsService.js, sin cambiar una sola regla.
+//
+// LO QUE ESTE MÓDULO GARANTIZA:
+//
+//   · El QR lleva un código al azar (XR + 10 caracteres Crockford), nunca el
+//     teléfono. Una tarjeta se da de baja y se reemite sin tocar los puntos.
+//
+//   · Apagada por omisión, por negocio: sin la clave rewards_tarjeta_qr_v1 =
+//     'true' en `configuracion` no se emite ninguna, la página pública da 404
+//     y la caja no reconoce códigos. Fallo CERRADO también ante errores.
+//
+//   · Solo personas INSCRITAS y vigentes (las mismas que la caja encuentra al
+//     buscar por nombre o teléfono). Un teléfono del negocio o un cliente
+//     interno nunca tiene tarjeta.
+//
+//   · Aislamiento: un código de otro negocio no existe para este. La caja
+//     solo resuelve tarjetas de req.negocioId.
+//
+//   · La página pública muestra el nombre de pila, el saldo y el nivel; nunca
+//     el teléfono.
+import { randomInt } from 'crypto';
+import { pool, obtenerEstadoModulo } from './database.js';
+import { obtenerConfig, calcularNivel, telefonoRewards, sqlCuentaVigente } from './rewardsService.js';
+import { generarMatrizQr } from './autofacturaQr.js';
+
+export const CLAVE_TARJETA_QR = 'rewards_tarjeta_qr_v1';
+export const ORIGENES_TARJETA = ['tienda', 'panel'];
+
+// Mismo criterio que rewardsService/requireModulo: 'activo' o 'configurado'.
+const ESTADOS_DISPONIBLES = ['activo', 'configurado'];
+
+// Crockford base32: sin I, L, O ni U, para que no se confundan al leerlo.
+const ALFABETO = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+const RE_CODIGO = /^XR[0-9A-HJKMNP-TV-Z]{10}$/;
+
+export class TarjetaError extends Error {
+  constructor(mensaje, codigo, status = 400) {
+    super(mensaje); this.codigo = codigo; this.status = status;
+  }
+}
+
+export function generarCodigoTarjeta() {
+  let s = 'XR';
+  for (let i = 0; i < 10; i++) s += ALFABETO[randomInt(ALFABETO.length)];
+  return s;
+}
+
+/**
+ * El código de tarjeta contenido EXACTAMENTE en un texto, o null. Tolera lo
+ * que pasa al teclearlo o escanearlo: minúsculas (Bloq Mayús), espacios o
+ * guiones entre grupos, y las letras que Crockford lee como dígito (O→0,
+ * I/L→1). Nada más: «Ana» o un teléfono nunca son un código.
+ */
+export function normalizarCodigoTarjeta(texto) {
+  const s = String(texto == null ? '' : texto).toUpperCase().replace(/[\s-]/g, '');
+  if (s.length !== 12 || !s.startsWith('XR')) return null;
+  const cuerpo = s.slice(2).replace(/O/g, '0').replace(/[IL]/g, '1');
+  const codigo = `XR${cuerpo}`;
+  return RE_CODIGO.test(codigo) ? codigo : null;
+}
+
+export function rutaTarjeta(codigo) {
+  return `/tarjeta/${codigo}`;
+}
+
+/** ¿Este negocio encendió la tarjeta? Fallo cerrado. */
+export async function tarjetaQrEncendida(negocioId, ejecutor = pool) {
+  const nid = String(negocioId || '').trim();
+  if (!nid) return false;
+  try {
+    const { rows: [r] } = await ejecutor.query(
+      'SELECT valor FROM configuracion WHERE negocio_id = $1 AND clave = $2 LIMIT 1', [nid, CLAVE_TARJETA_QR]);
+    return String(r?.valor || '').trim() === 'true';
+  } catch (e) {
+    console.error(`[RewardsTarjeta] No se pudo leer la bandera de ${nid}: ${e.message}`);
+    return false;
+  }
+}
+
+// Rewards contratado y con configuración. `pausado` = el programa existe pero
+// está apagado (rewards_config.activo = false): la tarjeta se ve, sin QR.
+async function estadoPrograma(negocioId) {
+  const estado = await obtenerEstadoModulo(negocioId, 'rewards');
+  if (!ESTADOS_DISPONIBLES.includes(estado)) return null;
+  const config = await obtenerConfig(String(negocioId));
+  if (!config) return null;
+  return { config, pausado: !config.activo };
+}
+
+// La cuenta inscrita y vigente de esa persona en ese negocio, con el mismo
+// orden que usa la caja para resolverla (inscrita, luego 10 dígitos exactos,
+// luego la más vieja). El nombre cae al de la Lista si la cuenta no tiene.
+async function personaInscrita(ejecutor, negocioId, tel10) {
+  const { rows: [p] } = await ejecutor.query(
+    `SELECT a.id AS account_id, a.telefono, COALESCE(a.nombre, cn.nombre) AS nombre,
+            a.puntos_balance, a.puntos_acumulados_total, a.created_at AS rewards_desde,
+            a.inscrito_at, a.inscripcion_origen
+       FROM rewards_accounts a
+       LEFT JOIN clientes_negocio cn ON cn.negocio_id::text = a.tenant_id AND cn.telefono = right(a.telefono, 10)
+      WHERE a.tenant_id = $1 AND right(a.telefono, 10) = $2
+        AND a.inscrito_at IS NOT NULL
+        AND ${sqlCuentaVigente('a')}
+      ORDER BY (a.telefono = $2) DESC, a.created_at, a.id
+      LIMIT 1`,
+    [String(negocioId), tel10]);
+  return p || null;
+}
+
+/**
+ * Emite (o devuelve la vigente) la tarjeta de una persona inscrita.
+ * `reemitir` da de baja la vigente y crea otra: la vieja deja de abrir y la
+ * caja ya no la reconoce. Devuelve { codigo, ruta, nueva }.
+ */
+export async function emitirTarjeta({ negocioId, telefono, origen, usuario = null, reemitir = false }) {
+  const nid = typeof negocioId === 'string' ? negocioId.trim() : '';
+  if (!nid) throw new TarjetaError('Sin negocio', 'SIN_NEGOCIO', 401);
+  if (!ORIGENES_TARJETA.includes(origen)) throw new TarjetaError('Origen inválido', 'ORIGEN_INVALIDO');
+  const tel10 = telefonoRewards(telefono);
+  if (!tel10) throw new TarjetaError('El teléfono debe tener 10 dígitos', 'TELEFONO_INVALIDO');
+  if (!await tarjetaQrEncendida(nid)) throw new TarjetaError('La tarjeta no está disponible', 'TARJETA_APAGADA', 404);
+  const programa = await estadoPrograma(nid);
+  if (!programa || programa.pausado) throw new TarjetaError('El programa de puntos no está disponible', 'REWARDS_NO_DISPONIBLE', 404);
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // Una emisión a la vez por persona: dos clics seguidos no crean dos.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('rewards-tarjeta:' || $1::text || ':' || $2::text, 0))", [nid, tel10]);
+    if (!await personaInscrita(client, nid, tel10)) {
+      throw new TarjetaError('Solo las personas inscritas tienen tarjeta', 'NO_INSCRITO', 409);
+    }
+    const { rows: [vigente] } = await client.query(
+      'SELECT id, codigo FROM rewards_tarjetas WHERE negocio_id = $1 AND telefono = $2 AND revocada_at IS NULL',
+      [nid, tel10]);
+    if (vigente && !reemitir) {
+      await client.query('COMMIT');
+      return { codigo: vigente.codigo, ruta: rutaTarjeta(vigente.codigo), nueva: false };
+    }
+    if (vigente) {
+      await client.query(
+        'UPDATE rewards_tarjetas SET revocada_at = NOW(), revocada_por = $2 WHERE id = $1',
+        [vigente.id, String(usuario || origen)]);
+    }
+    let codigo = null;
+    for (let intento = 0; intento < 5 && !codigo; intento++) {
+      const candidato = generarCodigoTarjeta();
+      const { rowCount } = await client.query(
+        `INSERT INTO rewards_tarjetas (negocio_id, telefono, codigo, origen, creada_por)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (codigo) DO NOTHING`,
+        [nid, tel10, candidato, origen, usuario]);
+      if (rowCount === 1) codigo = candidato;
+    }
+    if (!codigo) throw new TarjetaError('No se pudo emitir la tarjeta', 'SIN_CODIGO', 500);
+    await client.query('COMMIT');
+    return { codigo, ruta: rutaTarjeta(codigo), nueva: true };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+/** La tarjeta vigente de una persona, sin crearla. null si no tiene o está apagada. */
+export async function tarjetaVigenteDe(negocioId, telefono) {
+  const nid = String(negocioId || '').trim();
+  const tel10 = telefonoRewards(telefono);
+  if (!nid || !tel10 || !await tarjetaQrEncendida(nid)) return null;
+  const { rows: [t] } = await pool.query(
+    `SELECT codigo, origen, created_at FROM rewards_tarjetas
+      WHERE negocio_id = $1 AND telefono = $2 AND revocada_at IS NULL`, [nid, tel10]);
+  return t ? { codigo: t.codigo, ruta: rutaTarjeta(t.codigo), origen: t.origen, creada: t.created_at } : null;
+}
+
+/**
+ * Lo que la tienda y el panel necesitan saber para pintar el botón: si esta
+ * persona puede tener tarjeta y, si ya la tiene, su ruta. Nunca lanza.
+ */
+export async function estadoTarjetaDe(negocioId, telefono) {
+  const no = { disponible: false, ruta: null };
+  try {
+    const nid = String(negocioId || '').trim();
+    const tel10 = telefonoRewards(telefono);
+    if (!nid || !tel10 || !await tarjetaQrEncendida(nid)) return no;
+    const programa = await estadoPrograma(nid);
+    if (!programa || programa.pausado) return no;
+    if (!await personaInscrita(pool, nid, tel10)) return no;
+    const t = await tarjetaVigenteDe(nid, tel10);
+    return { disponible: true, ruta: t?.ruta || null };
+  } catch (e) {
+    console.error(`[RewardsTarjeta] estadoTarjetaDe: ${e.message}`);
+    return no;
+  }
+}
+
+/**
+ * Para la caja: si el texto es un código de tarjeta, devuelve la lista de
+ * clientes que le corresponde ([] si no es válida aquí) con la MISMA forma
+ * que buscarClientesRewards. Si el texto no es un código, devuelve null y la
+ * búsqueda normal sigue como siempre.
+ */
+export async function clientesPorTarjeta(texto, negocioId) {
+  const codigo = normalizarCodigoTarjeta(texto);
+  if (!codigo) return null;
+  const nid = String(negocioId || '').trim();
+  if (!nid || !await tarjetaQrEncendida(nid)) return [];
+  const { rows: [t] } = await pool.query(
+    `SELECT telefono FROM rewards_tarjetas
+      WHERE codigo = $1 AND negocio_id = $2 AND revocada_at IS NULL`, [codigo, nid]);
+  if (!t) return [];
+  const p = await personaInscrita(pool, nid, t.telefono);
+  if (!p) return [];
+  return [{
+    telefono: p.telefono, nombre: p.nombre, ultima_visita: null,
+    account_id: p.account_id, puntos_balance: p.puntos_balance,
+    puntos_acumulados_total: p.puntos_acumulados_total,
+    rewards_activo: true, rewards_desde: p.rewards_desde,
+    inscrito: true, inscrito_at: p.inscrito_at, inscripcion_origen: p.inscripcion_origen,
+    por_tarjeta: true,
+  }];
+}
+
+// Solo la primera palabra del nombre: la página se abre con el código, y el
+// código viaja en el QR que la persona enseña en caja.
+function nombreDePila(nombre) {
+  const n = String(nombre || '').trim().split(/\s+/)[0] || '';
+  return n.slice(0, 40) || null;
+}
+
+/**
+ * Los datos de la página pública /tarjeta/<código>. null si el código no
+ * existe, está dado de baja, su negocio la apagó, Rewards no está contratado
+ * o la persona ya no está inscrita: desde fuera, todo eso es «no existe».
+ */
+export async function tarjetaPublica(texto) {
+  const codigo = normalizarCodigoTarjeta(texto);
+  if (!codigo) return null;
+  const { rows: [t] } = await pool.query(
+    `SELECT t.negocio_id, t.telefono, n.nombre AS negocio_nombre, n.activo, n.estado,
+            tc.titular, tc.color_primario, tc.logo_url
+       FROM rewards_tarjetas t
+       JOIN negocios n ON n.id = t.negocio_id
+       LEFT JOIN tienda_config tc ON tc.negocio_id = t.negocio_id
+      WHERE t.codigo = $1 AND t.revocada_at IS NULL`, [codigo]);
+  if (!t || !t.activo || t.estado === 'suspendido') return null;
+  const nid = String(t.negocio_id);
+  if (!await tarjetaQrEncendida(nid)) return null;
+  const programa = await estadoPrograma(nid);
+  if (!programa) return null;
+  const p = await personaInscrita(pool, nid, t.telefono);
+  if (!p) return null;
+
+  const nivel = calcularNivel(p.puntos_acumulados_total);
+  const color = /^#[0-9a-f]{6}$/i.test(String(t.color_primario || '')) ? t.color_primario : null;
+  const logo = /^(https:\/\/|\/)[^\s"'<>]+$/i.test(String(t.logo_url || '')) ? t.logo_url : null;
+  const base = {
+    negocio: { nombre: t.titular || t.negocio_nombre, color, logo },
+    programa: programa.config.nombre_programa || 'Rewards',
+    nombre: nombreDePila(p.nombre),
+    pausado: programa.pausado,
+  };
+  if (programa.pausado) return base;
+  return {
+    ...base,
+    codigo,
+    puntos: parseInt(p.puntos_balance, 10) || 0,
+    nivel: { nombre: nivel.nombre, emoji: nivel.emoji, siguiente: nivel.siguiente, falta: nivel.falta },
+    canjeMinimo: parseInt(programa.config.canje_minimo, 10) || 100,
+    valorPunto: parseFloat(programa.config.puntos_por_peso) || 0,
+    qr: generarMatrizQr(codigo, { nivel: 'M' }),
+  };
+}

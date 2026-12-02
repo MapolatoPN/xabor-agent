@@ -412,6 +412,11 @@ const SCRIPTS = [
   // Va antes del binario: registrar una incapacidad escribe ahí. Va al final
   // porque se publica después de la 174; solo depende de la 168.
   '178-personal-incapacidades',
+  // 179 (1-dic-2026): tarjeta de Rewards con QR. Aditiva: una tabla nueva que
+  // nace vacía; la función queda apagada hasta encender rewards_tarjeta_qr_v1
+  // en `configuracion`. Va antes del binario: emitir una tarjeta escribe ahí.
+  // Va al final porque se publica después de la 178; no depende de ella.
+  '179-rewards-tarjetas',
 ];
 
 for (const nombre of CHECKS) {
