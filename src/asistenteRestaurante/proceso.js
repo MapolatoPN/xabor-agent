@@ -25,6 +25,7 @@ import { pedirJson } from './ia.js';
 import { entradaAvisos, aplicarRespuestaAvisos, SISTEMA_AVISOS, SISTEMA_AVISOS_V2, ESQUEMA_AVISOS } from './redaccion.js';
 import { concretarHallazgos, reglasV2Encendidas } from './recomendaciones.js';
 import { armarRevisiones } from './revisiones.js';
+import { frecuentesV2Encendida } from './frecuentes.js';
 
 export const HORA_DESDE = 6;   // hora local en que empieza la ventana
 export const HORA_HASTA = 12;  // y en la que termina (sin incluirla)
@@ -76,7 +77,7 @@ export async function leerMemoria(db, negocioId, hoy) {
  * memoria trae además los tipos apagados, los mínimos y el máximo al día.
  * `v2` (Mejora 2): recomendaciones concretas y el orden en tres grupos.
  */
-export async function calcularSucursal(db, { negocio, hoy, ahora = new Date(), memoria = { hoy }, umbrales = {}, v2 = false }) {
+export async function calcularSucursal(db, { negocio, hoy, ahora = new Date(), memoria = { hoy }, umbrales = {}, v2 = false, frecuentesV2 = false }) {
   const cliente = await db.connect();
   let datos;
   try {
@@ -84,7 +85,7 @@ export async function calcularSucursal(db, { negocio, hoy, ahora = new Date(), m
   } finally {
     cliente.release();
   }
-  const { hallazgos, umbralGrande, esLunes, notas } = buscarHallazgos({ ...datos, umbrales }, v2 ? { concretar: concretarHallazgos } : {});
+  const { hallazgos, umbralGrande, esLunes, notas } = buscarHallazgos({ ...datos, umbrales, frecuentesV2: frecuentesV2 === true }, v2 ? { concretar: concretarHallazgos } : {});
   const { elegidos, todos } = priorizar(hallazgos, { ...memoria, hoy, v2 });
   return { ventas: datos.ventas.length, umbralGrande, esLunes, elegidos, todos, notas };
 }
@@ -167,7 +168,9 @@ export async function correrSucursal({ db = pool, negocio, modo = 'ensayo', hoy,
     };
     // Mejora 2: las recomendaciones concretas, solo con su bandera.
     const v2 = await reglasV2Encendidas(db, nid);
-    const r = await calcularSucursal(db, { negocio, hoy, ahora, memoria, umbrales: ajustes.umbrales, v2 });
+    // Mejora 6: «clientes frecuentes que dejaron de venir» sin cifras infladas.
+    const frecuentesV2 = await frecuentesV2Encendida(db, nid);
+    const r = await calcularSucursal(db, { negocio, hoy, ahora, memoria, umbrales: ajustes.umbrales, v2, frecuentesV2 });
     // Fase 3: solo si la sucursal encendió «Redactar con IA».
     let todos = r.todos;
     let estadoIA = null;

@@ -34,6 +34,7 @@ import { nombreVisible, UMBRALES_V2, DIAS_PARA_REVISAR } from '../services/repor
 import { MINIMO_TICKETS } from '../services/reporteConsejero.js';
 import { FRANJAS, DIAS_SEMANA } from '../services/reporteProductos.js';
 import { evaluarHorarioLocal } from '../services/horarioSemanal.js';
+import { semanasDistintas, gastoAlMes } from './frecuentes.js';
 
 export const UMBRALES_ASISTENTE = Object.freeze({
   ticketsProducto: MINIMO_TICKETS, // 100 (el mismo mínimo del consejero)
@@ -52,6 +53,7 @@ export const UMBRALES_ASISTENTE = Object.freeze({
   clienteCadaMaximo: 14, // días entre visitas (la mediana)
   clienteAusenciaMinima: 21,
   clienteAusenciaFactor: 3,
+  clienteSemanas: 3, // Mejora 6, solo con su bandera: semanas distintas con visita
   cohorteMinima: 30,
   cohorteCaidaPuntos: 10,
   frecuenteVisitas: 6,
@@ -436,8 +438,11 @@ function porCliente(ctx) {
 }
 const nombreCliente = (c) => nombre(c.nombre, `Cliente sin nombre (#${String(c.id).slice(0, 8)})`);
 
+// Mejora 6 (bandera asistente_restaurante_frecuentes_v2, ver frecuentes.js):
+// `ctx.frecuentesV2` pide 3 semanas distintas y no infla el gasto al mes.
 function clientesDejaron(ctx) {
   const U = ctx.umbrales;
+  const v2 = ctx.frecuentesV2 === true;
   const desde = sumarDias(ctx.ayer, -119);
   const perdidos = [];
   let comparados = 0;
@@ -445,6 +450,7 @@ function clientesDejaron(ctx) {
     const vs = c.ventas.filter((v) => dentro(v.fecha, { desde, hasta: ctx.ayer }));
     const fechas = [...new Set(vs.map((v) => v.fecha))].sort();
     if (fechas.length < U.clienteVisitas) continue;
+    if (v2 && semanasDistintas(fechas) < U.clienteSemanas) continue;
     const huecos = fechas.slice(1).map((f, i) => diasEntre(fechas[i], f));
     const cada = mediana(huecos);
     if (!(cada > 0) || cada > U.clienteCadaMaximo) continue;
@@ -452,8 +458,9 @@ function clientesDejaron(ctx) {
     const sin = diasEntre(fechas[fechas.length - 1], ctx.ayer);
     if (sin < Math.max(U.clienteAusenciaMinima, Math.ceil(cada * U.clienteAusenciaFactor))) continue;
     const gasto = vs.filter((v) => v.neta <= ctx.umbralGrande).reduce((s, v) => s + v.neta, 0);
-    const meses = Math.max(1, diasEntre(fechas[0], fechas[fechas.length - 1]) / 30);
-    perdidos.push({ c, visitas: fechas.length, cada, ultima: fechas[fechas.length - 1], sin, alMes: redondear(gasto / meses) });
+    const lapso = diasEntre(fechas[0], fechas[fechas.length - 1]);
+    const alMes = v2 ? gastoAlMes(gasto, lapso, cada) : redondear(gasto / Math.max(1, lapso / 30));
+    perdidos.push({ c, visitas: fechas.length, cada, ultima: fechas[fechas.length - 1], sin, alMes });
   }
   anotar(ctx, 'clientes_dejaron', { comparados, minimo: U.clienteVisitas });
   if (!perdidos.length) return [];
@@ -472,7 +479,9 @@ function clientesDejaron(ctx) {
         formatos: ['texto', 'entero', 'entero', 'texto', 'dinero'],
         filas: top.map((p) => [nombreCliente(p.c), p.visitas, Math.round(p.cada), fechaCorta(p.ultima), p.alMes]),
       },
-      nota: 'Frecuente = 4 visitas o más en 120 días, con una visita cada 14 días o menos. Solo los clientes que dejan su teléfono (casi nunca los de mesa y mostrador).',
+      nota: v2
+        ? `Frecuente = ${U.clienteVisitas} visitas o más en 120 días, en ${U.clienteSemanas} semanas distintas o más, con una visita cada ${U.clienteCadaMaximo} días o menos. Gasto al mes: lo que gastó entre el tiempo que vino (un mes como mínimo). Solo los clientes que dejan su teléfono (casi nunca los de mesa y mostrador).`
+        : 'Frecuente = 4 visitas o más en 120 días, con una visita cada 14 días o menos. Solo los clientes que dejan su teléfono (casi nunca los de mesa y mostrador).',
     },
     sugerencia: perdidos.length === 1
       ? 'Escríbele o mándale una promoción para que vuelva.'
