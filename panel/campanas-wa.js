@@ -182,13 +182,19 @@
         p.encabezado?.tipo === 'texto' ? `<strong>${esc(p.encabezado.texto)}</strong>\n` : p.encabezado?.tipo === 'imagen' ? '🖼️ [imagen]\n' : ''}${
         esc(p.cuerpo)}${p.pie ? `\n<span style="color:var(--color-text-muted);">${esc(p.pie)}</span>` : ''}${
         p.botones.length ? `\n${p.botones.map(b => `[ ${esc(b.texto)} ]`).join(' ')}` : ''}</div>`;
+    // Solo el PRIMER texto libre arranca en «El nombre del cliente»; los demás
+    // arrancan en «Un texto que yo escribo» con la caja a la vista. Antes todos
+    // arrancaban en el nombre, y en «Hola {{1}}, {{2}}» el {{2}} (el texto de la
+    // promo) salía como el nombre del cliente si nadie lo cambiaba (1-dic-2026).
+    const primerTexto = p.ranuras.find(r => r.tipo === 'texto');
     cont.innerHTML = p.ranuras.map(r => {
       const puedeNombre = r.tipo === 'texto';
+      const empiezaEnNombre = r === primerTexto;
       return `<div class="tnd-campo" data-ranura="${esc(r.clave)}">
         <label>${esc(etiqueta(r))}</label>
         ${puedeNombre ? `<select data-fuente style="margin-bottom:6px;">
-            <option value="nombre">El nombre del cliente</option><option value="fijo">Un texto que yo escribo</option></select>` : ''}
-        <input type="text" data-texto placeholder="${esc(r.ejemplo || '')}" style="${puedeNombre ? 'display:none;' : ''}">
+            <option value="nombre"${empiezaEnNombre ? ' selected' : ''}>El nombre del cliente</option><option value="fijo"${empiezaEnNombre ? '' : ' selected'}>Un texto que yo escribo</option></select>` : ''}
+        <input type="text" data-texto placeholder="${esc(r.ejemplo || '')}" style="${empiezaEnNombre ? 'display:none;' : ''}">
       </div>`;
     }).join('') + (p.ranuras.some(r => r.tipo === 'texto') ? `<div class="tnd-campo" id="cwa-respaldo-campo">
         <label>Si no sabemos el nombre del cliente, poner:</label>
