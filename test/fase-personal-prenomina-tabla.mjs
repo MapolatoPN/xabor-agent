@@ -246,12 +246,20 @@ try {
  }
  const vista = (extra = {}) => api('/api/personal/prenomina/vista', { semana: W, ...extra });
  const de = (v, e) => v.empleados.find((x) => x.id === e.id);
+ // Ana faltó el miércoles 25 y trabajó el domingo 29, su descanso: desde el 2-dic-2026 la
+ // prenómina pregunta «¿Cambió su día de descanso?». «No lo cambió» = los dos como siempre.
+ const CAMBIO_ANA = (si) => [{ empleado_id: ana.id, tipo: 'falta', fecha: '2026-11-25', aplicar: !si }, { empleado_id: ana.id, tipo: 'descanso', fecha: '2026-11-29', aplicar: !si }];
 
  await t('16. la vista trae el estado real de los pasos: cierre, pendientes, aceptación y quién no tiene sueldo', async () => {
   const r = await vista(); assert.equal(r.status, 200, r.texto); const v = r.datos;
   assert.equal(v.terminada, true); assert.equal(v.cierre.estado, 'abierta'); assert.deepEqual(v.cierre.bloqueos, []); assert.equal(v.cierre.sin_respuesta, 3);
   assert.deepEqual(v.aceptacion, { confirmaron: 0, total: 3 }); assert.equal(v.sin_sueldo, 1);
-  const a = de(v, ana);
+  const a0 = de(v, ana);
+  assert.deepEqual(a0.cambios_descanso, [{ falta: '2026-11-25', descanso: '2026-11-29', respuesta: null }]);
+  assert.equal(a0.faltas, 0); assert.equal(a0.faltas_por_confirmar, 1); assert.equal(a0.descanso_festivo_centavos, 0);
+  assert(a0.bloqueos.includes('¿Cambió su día de descanso? Faltó el miércoles 25 y trabajó su descanso del domingo 29'), JSON.stringify(a0.bloqueos));
+  const a = de((await vista({ confirmaciones: CAMBIO_ANA(false) })).datos, ana);
+  assert.equal(a.cambios_descanso[0].respuesta, 'no'); assert.deepEqual(a.bloqueos, []);
   assert.equal(a.faltas, 1); assert.equal(a.prima_dominical_centavos, 10417); assert.equal(a.descanso_festivo_centavos, 2 * SALARIO_DIA); assert.equal(a.extras_minutos, 60);
   assert.equal(a.hora_origen, 'automatica'); assert.equal(a.extras_dobles_centavos, 10416); assert.equal(a.total_centavos, 312500);
   const c = de(v, carla); assert.equal(c.faltas, 0); assert.equal(c.total_centavos, 300000); assert(c.lineas.some((l) => l.texto === 'Permiso aprobado: martes 24'));
@@ -286,6 +294,9 @@ try {
  const paso = (n) => page.$eval(`#pn-pasos .pn-paso:nth-child(${n})`, (x) => ({ clase: x.className, texto: x.textContent }));
  const fila = (e) => `#pn-filas tr[data-empleado="${e.id}"]`;
  const celdas = (e) => page.$$eval(fila(e) + ' > *', (xs) => xs.map((x) => x.textContent.trim()));
+ // Dentro del detalle, el pie fijo («Cambiar sueldo», «Revisado») puede tapar lo que está al final de la vista:
+ // se centra antes de tocarlo, como haría la persona al desplazarse (puppeteer no detecta que algo lo tapa).
+ const enDetalle = async (sel) => { await page.$eval(sel, (x) => x.scrollIntoView({ block: 'center' })); await page.click(sel); };
  const esperaTotal = (texto) => page.waitForFunction((x) => document.querySelector('#pn-total').textContent === x, { timeout: 10000 }, texto);
  await page.setViewport({ width: 1280, height: 1000 });
 
@@ -294,7 +305,7 @@ try {
   assert.equal(await page.$$eval('.pn-card', (x) => x.length), 0);
   assert.deepEqual(await page.$$eval('#pn-tabla thead th', (xs) => xs.map((x) => x.textContent.trim())), ['Empleado', 'Días trabajados', 'Faltas', 'Horas extra', 'Bonos', 'Descuentos', 'Total a pagar', 'Revisión']);
   const c = await celdas(carla); assert.equal(c[0], '#3Carla Prueba'); assert.deepEqual(c.slice(1, 7), ['5', '—', '—', '—', '—', '$3,000.00']);
-  const a = await celdas(ana); assert.deepEqual(a.slice(1, 7), ['6', '1', '$104.161:00 h', '$937.51', '$416.67', '$3,125.00']);
+  const a = await celdas(ana); assert.match(a[0], /1 por decidir/); assert.equal(a[2], '—1 por confirmar');
   const b = await celdas(beto); assert.match(b[0], /1 por decidir/); assert(!/pendiente/.test(b[0]), 'la fila no dice «pendiente»: ese nombre es del paso ①'); assert.equal(b[2], '—1 por confirmar'); assert.equal(b[6], 'Falta sueldo'); assert(!b.join(' ').includes('$0.00'));
   assert.equal(await page.$eval('#pn-vacio', (x) => x.textContent), 'Te falta capturar el sueldo de 1 empleadoCapturar sueldos');
   assert.match(await page.$eval('#pn-aceptacion', (x) => x.textContent), /^0 de 3 confirmaron sus horas.*tablet al checar/);
@@ -302,6 +313,33 @@ try {
   assert.equal(await page.$eval('#pn-semana', (x) => x.textContent), '23 – 29 nov');
   assert.equal(await page.$eval('#pn-pie', (x) => getComputedStyle(x).position), 'sticky');
   await foto('1-antes-de-cerrar-1280');
+ });
+ await t('17b. «¿Cambió su día de descanso?»: una pregunta en el detalle; «Sí» deja la semana neutra y «No» paga falta y descanso como siempre', async () => {
+  await page.click(fila(ana) + ' .pn-nombre'); await page.waitForFunction(() => document.querySelector('#pn-detalle').open);
+  const caja = () => page.$eval('#pn-det-alertas .pn-pregunta', (x) => ({ texto: x.textContent, botones: [...x.querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]) }));
+  const c0 = await caja();
+  assert.match(c0.texto, /^¿Cambió su día de descanso\?Faltó el miércoles 25 nov y trabajó su descanso del domingo 29 nov\. Si lo cambió, la falta no se descuenta y el descanso no se paga doble\./);
+  assert.deepEqual(c0.botones, [['Sí, lo cambió', 'false'], ['No lo cambió', 'false']]);
+  assert(!(await page.$$eval('#pn-det-alertas .pn-alerta', (xs) => xs.some((x) => x.textContent.startsWith('¿Cambió')))), 'la pregunta no se repite como aviso rojo');
+  assert.equal(await page.$$eval('#pn-det-lineas .pn-decide', (x) => x.length), 0, 'los dos días se deciden con la pregunta, no línea por línea');
+  await foto('1b-pregunta-cambio-descanso-1280');
+  // «Sí»: ni falta ni pago doble (el domingo conserva su prima) = un salario del día menos que «No».
+  const si = de((await vista({ confirmaciones: CAMBIO_ANA(true) })).datos, ana);
+  assert.equal(si.total_centavos, 312500 - SALARIO_DIA + (si.extras_dobles_centavos - 10416), 'un día menos, más las 2 h del domingo como extra normal');
+  // Sin responder, el total ya es el de «Sí» (ni falta ni pago doble): se espera a que el botón quede elegido.
+  const elegido = (texto) => page.waitForFunction((x) => [...document.querySelectorAll('#pn-det-alertas .pn-pregunta button')].some((b) => b.textContent === x && b.getAttribute('aria-pressed') === 'true'), { timeout: 10000 }, texto);
+  assert.equal(await page.$eval('#pn-det-total', (x) => x.textContent), mxn(si.total_centavos), 'sin responder no se descuenta ni se paga doble');
+  await page.evaluate(() => [...document.querySelectorAll('#pn-det-alertas .pn-pregunta button')].find((b) => b.textContent === 'Sí, lo cambió').click());
+  await elegido('Sí, lo cambió');
+  assert.equal(await page.$eval('#pn-det-total', (x) => x.textContent), mxn(si.total_centavos));
+  assert.deepEqual((await caja()).botones, [['Sí, lo cambió', 'true'], ['No lo cambió', 'false']]);
+  assert(await page.$$eval('#pn-det-lineas .pn-linea-que', (xs) => xs.some((x) => x.textContent === 'Cambio de descanso: no vino el miércoles 25')));
+  await page.evaluate(() => [...document.querySelectorAll('#pn-det-alertas .pn-pregunta button')].find((b) => b.textContent === 'No lo cambió').click());
+  await elegido('No lo cambió');
+  assert.equal(await page.$eval('#pn-det-total', (x) => x.textContent), '$3,125.00');
+  assert.deepEqual((await caja()).botones, [['Sí, lo cambió', 'false'], ['No lo cambió', 'true']]);
+  await page.click('#pn-det-cerrar');
+  const a = await celdas(ana); assert.deepEqual(a.slice(1, 7), ['6', '1', '$104.161:00 h', '$937.51', '$416.67', '$3,125.00']); assert(!/por decidir/.test(a[0]));
  });
  await t('18. los pasos se habilitan en orden: sin cerrar, nadie se puede marcar revisado ni descargar', async () => {
   assert.match((await paso(1)).clase, /hecho/); assert.match((await paso(1)).texto, /Sin pendientes/);
@@ -357,13 +395,13 @@ try {
   assert(!lineas.some(([x]) => /festivo/i.test(x)));
   assert.match(await page.$eval('#pn-det-lineas', (x) => x.textContent), /Las primeras 9 h a doble, después a triple/);
   assert.equal(await page.$eval('#pn-det-total', (x) => x.textContent), '$3,125.00');
-  await page.click('#pn-aj-abrir'); await page.select('#pn-aj-concepto', 'prestamo');
+  await enDetalle('#pn-aj-abrir'); await page.select('#pn-aj-concepto', 'prestamo');
   assert(!(await page.$eval('#pn-aj-acordado-l', (x) => x.classList.contains('oculto'))));
   assert.deepEqual(await page.$$eval('#pn-aj-concepto option', (xs) => xs.map((x) => x.textContent)), ['Bono', 'Préstamo', 'Adelanto', 'Uniforme', 'Otro']);
-  await page.type('#pn-aj-importe', '150'); await page.type('#pn-aj-nota', 'Préstamo de prueba'); await page.click('#pn-aj-agregar');
+  await page.type('#pn-aj-importe', '150'); await page.type('#pn-aj-nota', 'Préstamo de prueba'); await enDetalle('#pn-aj-agregar');
   assert.match(await page.$eval('#pn-aj-error', (x) => x.textContent), /acordaste con la persona/);
-  await page.click('#pn-aj-acordado'); assert.equal(await page.$eval('#pn-aj-error', (x) => x.textContent), '', 'el aviso se quita al corregir');
-  await page.click('#pn-aj-agregar');
+  await enDetalle('#pn-aj-acordado'); assert.equal(await page.$eval('#pn-aj-error', (x) => x.textContent), '', 'el aviso se quita al corregir');
+  await enDetalle('#pn-aj-agregar');
   await page.waitForFunction(() => document.querySelector('#pn-det-total').textContent === '$2,975.00', { timeout: 10000 });
   assert.equal((await page.$$eval('#pn-det-lineas .pn-linea', (xs) => xs.map((x) => [x.querySelector('.pn-linea-que').textContent, x.querySelector('.pn-linea-monto').textContent]))).find(([x]) => x.startsWith('Préstamo'))[1], '−$150.00');
   assert.equal(await page.$eval('#pn-det-revisado', (b) => b.getAttribute('aria-pressed')), 'false', 'un cambio pide revisarlo de nuevo');

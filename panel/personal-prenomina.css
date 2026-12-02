@@ -112,6 +112,9 @@ dialog.pn-detalle { width:min(640px, calc(100vw - 24px)); padding:0; }
 .pn-enlace.peligro { color:var(--rojo); }
 .btn.pn-decide { min-height:44px; padding:6px 12px; font-size:14px; }
 .btn.pn-decide.elegido { background:var(--texto); color:#fff; }
+/* «¿Cambió su día de descanso?»: una pregunta por par, con sus dos respuestas. */
+.pn-pregunta { border-radius:10px; padding:10px 12px; margin:8px 0; background:#FFFBEB; color:#92400E; font-size:14px; overflow-wrap:anywhere; }
+.pn-pregunta p { margin:4px 0 2px; line-height:1.45; }
 .pn-det-total { display:flex; justify-content:space-between; align-items:baseline; padding:14px 0 12px; font-weight:800; }
 .pn-det-total strong { font-size:22px; font-variant-numeric:tabular-nums; }
 #pn-aj-abrir { margin:4px 0 8px; }

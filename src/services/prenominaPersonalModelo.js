@@ -24,6 +24,14 @@
 //     falta, un salario del día, sin pasar de su sueldo de la semana junto con
 //     las faltas. Va en su propia línea, una por incapacidad. Los permisos y
 //     las vacaciones siguen sin descontarse.
+//   · «¿Cambió su día de descanso?» (2-dic-2026, decisión del dueño): una falta
+//     en un día que su horario base trabaja y un descanso de su horario base
+//     que sí trabajó, en la misma semana y sin cambio en el calendario, casi
+//     siempre son un cambio de descanso que nadie registró en Horarios. Pagado
+//     tal cual cobraría un día de más (−1 por la falta, +2 por el descanso).
+//     Los dos quedan «Por confirmar» con una sola pregunta. «Sí» = ni se
+//     descuenta la falta ni se paga doble el descanso; «No» = los dos como
+//     siempre. Se guarda con las mismas confirmaciones de cada día.
 // Todo en centavos (MXN), redondeado al centavo con la mitad hacia arriba.
 import { createHash } from 'node:crypto';
 import { celdaCsv, escaparHtml } from './exportacionFormato.js';
@@ -80,6 +88,21 @@ export function confirmacionesNomina(lista,ids) {
 }
 const AUSENCIA={permiso:'Permiso aprobado',vacaciones:'Vacaciones',incapacidad:'Incapacidad'};
 /**
+ * Empareja cada descanso trabajado con la falta más cercana de la misma semana
+ * (a igual distancia, la anterior). Las faltas que sobran se tratan como
+ * siempre. El salario del día es el mismo toda la semana: cuál falta queda en
+ * el par no cambia el importe.  faltas, descansos: fechas 'AAAA-MM-DD'.
+ */
+export function emparejarCambiosDescanso(faltas,descansos) {
+ const libres=[...faltas].sort(),pares=[],dist=(a,b)=>Math.abs(Date.parse(a+'T12:00:00Z')-Date.parse(b+'T12:00:00Z'));
+ for(const descanso of [...descansos].sort()) {
+  if(!libres.length)break;
+  let i=0;for(let j=1;j<libres.length;j++)if(dist(libres[j],descanso)<dist(libres[i],descanso))i=j;
+  pares.push({falta:libres.splice(i,1)[0],descanso});
+ }
+ return pares;
+}
+/**
  * La prenómina de la semana a partir del reporte de horas (la copia del cierre).
  *   sueldos         el vigente de cada empleado esa semana (con hora_auto_centavos si aplica)
  *   bases           Map empleado_id → { laborables, turno: { 'AAAA-MM-DD': true|false } } de su horario base
@@ -96,16 +119,30 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
   const bloqueos=[],pendientes=[],faltasL=[],primasL=[],infoL=[],sinSalario=new Set();
   let faltas=0,faltasPorConfirmar=0,faltasCentavos=0,prima=0,descansos=0,excluidos=0;
   const justificados=new Map(),incapacidades=new Map();
+  const pedidaDia=fecha=>solicitudes.some(a=>a.empleado_id===e.id&&(a.dias||[]).includes(fecha));
+  const festivoDe=d=>(d.notas||[]).includes('festivo_trabajado')?nombreDescansoObligatorio(d.fecha):null;
+  // «¿Cambió su día de descanso?»: solo lo que su horario base dice y el calendario no tocó.
+  const pares=hb?emparejarCambiosDescanso(
+   e.dias.filter(d=>d.falta&&!d.justificada&&hb.turno[d.fecha]===true&&!pedidaDia(d.fecha)).map(d=>d.fecha),
+   e.dias.filter(d=>(d.notas||[]).includes('descanso_trabajado')&&!festivoDe(d)&&hb.turno[d.fecha]===false).map(d=>d.fecha)):[];
+  const parDe=(tipo,fecha)=>{const p=pares.find(x=>x[tipo]===fecha);return p?{falta:p.falta,descanso:p.descanso}:null;};
+  const cambios=pares.map(p=>{
+   const df=decision('falta',p.falta),dd=decision('descanso',p.descanso);
+   // Las dos respuestas tienen que coincidir: «no descontar la falta y pagar doble» cobraría dos días de más.
+   if(df===null||df!==dd)pendientes.push({tipo:'cambio_descanso',fecha:p.falta,texto:`¿Cambió su día de descanso? Faltó el ${diaYFecha(p.falta)} y trabajó su descanso del ${diaYFecha(p.descanso)}`});
+   return {falta:p.falta,descanso:p.descanso,respuesta:df===false&&dd===false?'si':df===true&&dd===true?'no':null};
+  });
   for(const d of e.dias) {
    const fecha=d.fecha,nombre=diaYFecha(fecha),turnoBase=hb?hb.turno[fecha]:undefined;
    if(d.falta&&!d.justificada) {
-    const pedida=solicitudes.some(a=>a.empleado_id===e.id&&(a.dias||[]).includes(fecha));
-    const duda=turnoBase===false?'Su horario base dice descanso ese día; un cambio del calendario lo puso a trabajar.':pedida?'Tiene una solicitud de ausencia sin resolver para ese día.':null;
-    const dec=duda?decision('falta',fecha):true,confirmar=duda?{confirmar:{tipo:'falta',fecha},decision:dec}:{};
-    if(dec===null){faltasPorConfirmar++;pendientes.push({tipo:'falta',fecha,texto:`Decide si se descuenta la falta del ${nombre}`});faltasL.push({tipo:'falta',fecha,texto:`Falta por confirmar: ${nombre}`,detalle:`${duda} No se descuenta hasta que lo decidas.`,centavos:0,...confirmar});}
+    const pedida=pedidaDia(fecha),par=parDe('falta',fecha);
+    const duda=turnoBase===false?'Su horario base dice descanso ese día; un cambio del calendario lo puso a trabajar.':pedida?'Tiene una solicitud de ausencia sin resolver para ese día.':par?`¿Cambió su día de descanso? Trabajó su descanso del ${diaYFecha(par.descanso)}.`:null;
+    const dec=duda?decision('falta',fecha):true,confirmar=duda?{confirmar:{tipo:'falta',fecha},decision:dec,...(par?{par}:{})}:{};
+    if(dec===null){faltasPorConfirmar++;if(!par)pendientes.push({tipo:'falta',fecha,texto:`Decide si se descuenta la falta del ${nombre}`});faltasL.push({tipo:'falta',fecha,texto:`Falta por confirmar: ${nombre}`,detalle:`${duda} No se descuenta hasta que lo decidas.`,centavos:0,...confirmar});}
+    else if(dec===false&&par)faltasL.push({tipo:'falta',fecha,texto:`Cambio de descanso: no vino el ${nombre}`,detalle:`Cambió su descanso por el ${diaYFecha(par.descanso)}: no se descuenta.`,centavos:0,...confirmar});
     else if(dec===false)faltasL.push({tipo:'falta',fecha,texto:`Falta: ${nombre}`,detalle:`No se descuenta: lo decidiste al revisar. ${duda}`,centavos:0,...confirmar});
     else if(salarioDia===null){faltas++;sinSalario.add('faltas');faltasL.push({tipo:'falta',fecha,texto:`Falta: ${nombre} — no checó`,detalle:'Falta su horario base para calcular el salario del día.',centavos:0,...confirmar});}
-    else {faltas++;faltasCentavos+=salarioDia;faltasL.push({tipo:'falta',fecha,texto:`Falta: ${nombre} — no checó`,detalle:`Se descuenta un salario del día (${mxn(salarioDia)}).`,centavos:-salarioDia,...confirmar});}
+    else {faltas++;faltasCentavos+=salarioDia;faltasL.push({tipo:'falta',fecha,texto:`Falta: ${nombre} — no checó`,detalle:`Se descuenta un salario del día (${mxn(salarioDia)}).${par?' Revisaste: no fue un cambio de descanso.':''}`,centavos:-salarioDia,...confirmar});}
    } else if(d.falta&&d.justificada) {
     const cat=d.ausencia?.categoria||d.ajustes?.falta?.categoria,etiqueta=AUSENCIA[cat]||'Falta justificada';
     if(cat==='incapacidad'){
@@ -119,18 +156,20 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
     if(salarioDia===null)sinSalario.add('domingo');
     else {const p=mitadArriba(salarioDia*25,100);prima+=p;primasL.push({tipo:'prima_dominical',fecha,texto:`Domingo trabajado: ${nombre}`,detalle:`25 % de su salario del día (${mxn(salarioDia)}).`,centavos:p});}
    }
-   const festivo=(d.notas||[]).includes('festivo_trabajado')?nombreDescansoObligatorio(fecha):null,descanso=(d.notas||[]).includes('descanso_trabajado');
+   const festivo=festivoDe(d),descanso=(d.notas||[]).includes('descanso_trabajado');
    if(festivo||descanso) {
-    const duda=descanso&&!festivo&&turnoBase===true?'Su horario base dice que trabaja ese día; un cambio del calendario lo puso de descanso.':null;
-    const dec=duda?decision('descanso',fecha):true,confirmar=duda?{confirmar:{tipo:'descanso',fecha},decision:dec}:{};
+    const par=descanso&&!festivo?parDe('descanso',fecha):null;
+    const duda=descanso&&!festivo&&turnoBase===true?'Su horario base dice que trabaja ese día; un cambio del calendario lo puso de descanso.':par?`¿Cambió su día de descanso? Faltó el ${diaYFecha(par.falta)}.`:null;
+    const dec=duda?decision('descanso',fecha):true,confirmar=duda?{confirmar:{tipo:'descanso',fecha},decision:dec,...(par?{par}:{})}:{};
     const texto=festivo?`Festivo trabajado: ${nombre} (${festivo})`:`Descanso trabajado: ${nombre}`;
-    if(dec===null){pendientes.push({tipo:'descanso',fecha,texto:`Decide si se paga doble el ${nombre}`});primasL.push({tipo:'descanso',fecha,texto:`${texto} — por confirmar`,detalle:`${duda} No se paga doble hasta que lo decidas.`,centavos:0,...confirmar});}
+    if(dec===null){if(!par)pendientes.push({tipo:'descanso',fecha,texto:`Decide si se paga doble el ${nombre}`});primasL.push({tipo:'descanso',fecha,texto:`${texto} — por confirmar`,detalle:`${duda} No se paga doble hasta que lo decidas.`,centavos:0,...confirmar});}
+    else if(dec===false&&par)primasL.push({tipo:'descanso',fecha,texto:`Cambio de descanso: trabajó el ${nombre}`,detalle:`Era su descanso y lo cambió por el ${diaYFecha(par.falta)}: no se paga doble.`,centavos:0,...confirmar});
     else if(dec===false)primasL.push({tipo:'descanso',fecha,texto,detalle:`No se paga doble: lo decidiste al revisar. ${duda}`,centavos:0,...confirmar});
     else if(salarioDia===null)sinSalario.add('descanso');
     else {
      const m=2*salarioDia;descansos+=m;if(descanso&&d.autorizado)excluidos+=d.autorizado;
      primasL.push({tipo:'descanso',fecha,texto,centavos:m,...confirmar,
-      detalle:`Se paga doble: 2 × su salario del día (${mxn(salarioDia)}).${festivo&&descanso?' También era su día de descanso: se paga una vez.':''}${descanso&&d.autorizado?` Las ${hm(d.autorizado)} h extra autorizadas de ese día ya van aquí.`:''}`});
+      detalle:`Se paga doble: 2 × su salario del día (${mxn(salarioDia)}).${festivo&&descanso?' También era su día de descanso: se paga una vez.':''}${descanso&&d.autorizado?` Las ${hm(d.autorizado)} h extra autorizadas de ese día ya van aquí.`:''}${par?' Revisaste: no fue un cambio de descanso.':''}`});
     }
    }
    if(d.festivo&&!trabajo)infoL.push({tipo:'info',fecha,texto:`Festivo: ${nombre} (${nombreDescansoObligatorio(fecha)})`,detalle:'Descanso obligatorio: se paga con su sueldo y no cuenta como falta.',centavos:0});
@@ -188,7 +227,7 @@ export function calcularPrenomina(reporte,sueldos,{ajustes=[],revisados=[],confi
    prima_dominical_centavos:prima,descanso_festivo_centavos:descansos,bonos_capturados_centavos:bonos,descuentos_capturados_centavos:descMan,
    // Las columnas de siempre siguen sumando: base + extras + adicionales − descuentos = total.
    adicionales_centavos:bonos+prima+descansos,descuentos_centavos:descMan+faltasCentavos+incapCentavos,total_centavos:total,
-   ajustes:propios,lineas,pendientes,notas:[...faltasL,...incapL,...primasL,...infoL].map(l=>l.texto),bloqueos,revisado:revisados.includes(e.id)};
+   cambios_descanso:cambios,ajustes:propios,lineas,pendientes,notas:[...faltasL,...incapL,...primasL,...infoL].map(l=>l.texto),bloqueos,revisado:revisados.includes(e.id)};
  });
  return {empleados,total_centavos:empleados.reduce((n,e)=>n+e.total_centavos,0),sin_sueldo:empleados.filter(e=>!e.sueldo_id).length,moneda:'MXN'};
 }

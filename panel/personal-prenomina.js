@@ -19,6 +19,8 @@
  const CONCEPTOS = { bono: ['Bono', 'bono'], prestamo: ['Préstamo', 'descuento'], adelanto: ['Adelanto', 'descuento'], uniforme: ['Uniforme', 'descuento'], otro: ['Otro', null] };
  const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
  const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+ // El servidor empieza con este texto el pendiente de un cambio de descanso sin responder.
+ const PREGUNTA_CAMBIO = '¿Cambió su día de descanso?';
 
  let semana = null, datos = null, carga = 0, fuenteHuella = null, abierto = null, deAlmacen = false;
  let draft = { ajustes: [], revisados: [], confirmaciones: [] };
@@ -267,7 +269,9 @@
   $('pn-det-sub').textContent = [`#${e.numero}`, e.sucursal, `Semana del ${textoSemana(semana)}`].filter(Boolean).join(' · ');
   const al = $('pn-det-alertas'); al.replaceChildren();
   if (!cerrada) al.append(el('p', 'Montos preliminares: la semana todavía no está cerrada.', 'pn-alerta ambar'));
-  for (const b of e.bloqueos) al.append(el('p', b, 'pn-alerta rojo'));
+  // La pregunta de cada cambio de descanso va en su caja, con sus botones: no se repite como aviso rojo.
+  for (const b of e.bloqueos) if (!b.startsWith(PREGUNTA_CAMBIO)) al.append(el('p', b, 'pn-alerta rojo'));
+  for (const c of e.cambios_descanso || []) al.append(preguntaCambio(e, c));
   const ul = $('pn-det-lineas'); ul.replaceChildren();
   for (const l of e.lineas) ul.append(linea(e, l));
   $('pn-det-total').textContent = e.sueldo_id ? mxn(e.total_centavos) : '—';
@@ -286,7 +290,8 @@
   if (l.fecha && (l.tipo === 'falta' || l.tipo === 'descanso' || l.tipo === 'prima_dominical')) {
    acciones.append(btn('Ver el día', () => { $('pn-detalle').close(); verDia(l.fecha); }, 'pn-enlace'));
   }
-  if (l.confirmar) {
+  // Un día de un cambio de descanso se decide con la pregunta de arriba, no aquí.
+  if (l.confirmar && !l.par) {
    const [si, no] = l.confirmar.tipo === 'falta' ? ['Descontar', 'No descontar'] : ['Pagar doble', 'No pagar doble'];
    for (const [texto, aplicar] of [[si, true], [no, false]]) {
     const b = btn(texto, () => decidir(e.id, l.confirmar, aplicar), 'btn sec pn-decide');
@@ -303,6 +308,27 @@
  function decidir(eid, c, aplicar) {
   draft.confirmaciones = draft.confirmaciones.filter((x) => !(x.empleado_id === eid && x.tipo === c.tipo && x.fecha === c.fecha));
   draft.confirmaciones.push({ empleado_id: eid, tipo: c.tipo, fecha: c.fecha, aplicar });
+  return cambio(eid);
+ }
+ // «¿Cambió su día de descanso?» (2-dic-2026): una falta y un descanso trabajado de
+ // la misma semana que nadie registró en Horarios. Una sola respuesta decide los dos
+ // días: «Sí» = ni se descuenta la falta ni se paga doble el descanso.
+ function preguntaCambio(e, c) {
+  const caja = el('div', null, 'pn-pregunta'); caja.dataset.falta = c.falta; caja.dataset.descanso = c.descanso;
+  caja.append(el('strong', PREGUNTA_CAMBIO),
+   el('p', `Faltó el ${diaLargo(c.falta)} y trabajó su descanso del ${diaLargo(c.descanso)}. Si lo cambió, la falta no se descuenta y el descanso no se paga doble. Si no, se descuenta la falta y se paga doble el descanso.`));
+  const acc = el('div', null, 'pn-linea-acc');
+  for (const [texto, si] of [['Sí, lo cambió', true], ['No lo cambió', false]]) {
+   const b = btn(texto, () => decidirCambio(e.id, c, si), 'btn sec pn-decide'), elegido = c.respuesta === (si ? 'si' : 'no');
+   b.setAttribute('aria-pressed', String(elegido)); if (elegido) b.classList.add('elegido');
+   acc.append(b);
+  }
+  caja.append(acc);
+  return caja;
+ }
+ function decidirCambio(eid, c, si) {
+  draft.confirmaciones = draft.confirmaciones.filter((x) => !(x.empleado_id === eid && ((x.tipo === 'falta' && x.fecha === c.falta) || (x.tipo === 'descanso' && x.fecha === c.descanso))));
+  draft.confirmaciones.push({ empleado_id: eid, tipo: 'falta', fecha: c.falta, aplicar: !si }, { empleado_id: eid, tipo: 'descanso', fecha: c.descanso, aplicar: !si });
   return cambio(eid);
  }
  $('pn-det-cerrar').addEventListener('click', () => $('pn-detalle').close());
