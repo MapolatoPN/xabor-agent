@@ -308,6 +308,31 @@ try {
         await p.page.$eval('[data-acc="cerrar"]', (b) => b.click());
       });
 
+      await t('B2b. «Nueva campaña» sin aviso: {{1}} arranca en el nombre y {{2}} en «Un texto que yo escribo», con la caja a la vista', async () => {
+        // Antes (hasta el 1-dic-2026) los dos arrancaban en «El nombre del cliente» y
+        // el texto de la promo salía como el nombre si nadie cambiaba el {{2}}.
+        await p.page.$eval('#vista-campanas [data-acc="nueva"]', (b) => b.click());
+        await p.page.waitForFunction(() => document.getElementById('cwa-modal')?.style.display === 'flex'
+          && !document.getElementById('cwa-plantilla').disabled
+          && [...document.getElementById('cwa-plantilla').options].some((o) => o.value === '0'), { timeout: 15000 });
+        await p.page.select('#cwa-plantilla', '0');
+        await p.page.waitForSelector('[data-ranura="cuerpo:2"] [data-texto]', { timeout: 5000 });
+        const v = await p.page.evaluate(() => {
+          const caja = (n) => document.querySelector(`[data-ranura="cuerpo:${n}"]`);
+          const visible = (n) => caja(n).querySelector('[data-texto]').style.display !== 'none';
+          return {
+            f1: caja(1).querySelector('[data-fuente]').value, caja1: visible(1),
+            f2: caja(2).querySelector('[data-fuente]').value, caja2: visible(2),
+            t2: caja(2).querySelector('[data-texto]').value,
+            respaldo: document.getElementById('cwa-respaldo-campo')?.style.display !== 'none',
+            sugerencia: !!document.getElementById('cwa-sugerencia'),
+          };
+        });
+        assert.deepStrictEqual(v, { f1: 'nombre', caja1: false, f2: 'fijo', caja2: true, t2: '', respaldo: true, sugerencia: false });
+        await p.page.$eval('[data-acc="cerrar"]', (b) => b.click());
+        assert.strictEqual(META.envios, 0, 'salió un mensaje');
+      });
+
       await t('B3. «Abrir en Menú» abre el platillo del aviso para editarlo (sin guardar nada)', async () => {
         await asistente(p);
         await pulsar(p, H.producto);
