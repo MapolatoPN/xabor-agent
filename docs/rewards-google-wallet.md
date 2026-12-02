@@ -56,8 +56,11 @@ Son cuentas y llaves de Google: las crea Mario, no se hacen desde aquí.
    - `GOOGLE_WALLET_CREDENCIALES` = el contenido del JSON, tal cual o en
      Base64.
 
-   Cambiar variables reinicia el servicio: mejor en una hora tranquila. Si
-   alguna de las dos está mal, el log dice
+   Conviene ponerlas juntas, porque cambiar variables reinicia el servicio:
+   mejor en una hora tranquila. Las dos están declaradas con `preserve()` en
+   `.railway/railway.ts`, igual que las demás credenciales, para que un plan de
+   Railway no las borre. Por eso tienen que existir en Railway antes de
+   publicar. Si alguna de las dos está mal, el log dice
    `[RewardsWallet] GOOGLE_WALLET_ISSUER_ID o GOOGLE_WALLET_CREDENCIALES no son
    válidas` y Google Wallet queda apagado, sin afectar lo demás.
 6. **Modo de demostración.** Una cuenta de emisor nueva empieza en modo demo.
