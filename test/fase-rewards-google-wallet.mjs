@@ -730,6 +730,20 @@ try {
     assert.ok(!salida.includes(TROZO_LLAVE) && !salida.includes('PRIVATE KEY') && !salida.includes(CRED_B64.slice(200, 260)), 'el log del servidor trae la llave');
   });
 
+  // Sin azar: el clic simultáneo de arriba solo pasa por aquí si dos chocan
+  // justo. Aquí el PATCH dice 404 y, al crearlo, el objeto ya existe (409).
+  await t('CONC', 'si otro lo creó entre el 404 y el POST (409), lo pone al día con PATCH', async () => {
+    await saldo(NEG_U, U1, 47, 47);
+    G.fallas.push({ tipo: 'loyaltyObject', metodo: 'PATCH', status: 404, veces: 1 });
+    const marca = G.llamadas.length;
+    const s = await sincronizar();
+    assert.deepStrictEqual([s.enviados, s.errores], [1, 0], JSON.stringify(s));
+    const ls = deTipo(desde(marca), 'loyaltyObject').filter(l => l.id === idObj(KU.id));
+    assert.deepStrictEqual(ls.map(l => l.metodo), ['PATCH', 'POST', 'PATCH']);
+    assert.strictEqual(G.objetos.get(idObj(KU.id)).loyaltyPoints.balance.int, 47);
+    assert.strictEqual((await paseDe(KU.id)).intentos_fallidos, 0);
+  });
+
   await t('LOCK', 'con otra sincronización en curso, esta no hace nada', async () => {
     const c = await pool.connect();
     try {
