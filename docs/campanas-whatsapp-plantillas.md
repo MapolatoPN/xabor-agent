@@ -35,7 +35,26 @@ Para escribirle a cualquier cliente, Meta exige una **plantilla aprobada**
    aparecen aparte con el motivo (no aprobada, encabezado de video, etc.).
 3. Llenar las variables: cada una puede ser **el nombre del cliente** (con un
    respaldo, por omisión «cliente», para quien no tiene nombre) o un **texto
-   fijo**.
+   fijo**. Solo la primera arranca en el nombre; las demás arrancan en
+   «Un texto que yo escribo» (1-dic-2026: antes todas arrancaban en el nombre y
+   el texto de la promo salía como el nombre del cliente).
+   - **Imagen del encabezado** (plantillas con encabezado de imagen, como
+     `promocion_con_imagen`): cada campaña lleva la suya. **📷 Subir imagen**
+     la sube desde la computadora o el celular (JPG, PNG o WEBP de hasta 8 MB)
+     y llena la liga sola; también se puede pegar la liga https de una imagen
+     que ya esté en internet. La imagen que se mandó a Meta al crear la
+     plantilla es solo de muestra para su revisión: ningún cliente la recibe.
+   - Lo subido sale siempre como JPG de hasta 5 MB (lo que WhatsApp acepta),
+     de 2048 px como mucho y sin los datos ocultos de la foto (ubicación). Se
+     sirve en `https://xabor.mx/img/campana/<negocio>/<32 letras al azar>.jpg`:
+     es pública porque Meta la descarga sin sesión al mandar cada mensaje,
+     pero no se puede adivinar. Vive en `configuracion`
+     (`campanas_wa_imagenes`) y en el almacenamiento del negocio
+     (`…/negocios/<negocio>/campanas/`). La que usa una campaña que se está
+     mandando no se borra nunca; las demás se quedan hasta pasar de 200 por
+     negocio, y aun así solo salen las de más de 30 días
+     (`src/services/campanasWaImagenes.js`, suite
+     `test/fase-campanas-wa-imagen-db.mjs`).
 4. Elegir a quién: todos, VIP, frecuentes, en riesgo, dormidos, nuevos o por
    puntos de Rewards. «Todos» es la **Lista de Clientes** del negocio, menos
    quienes se dieron de baja, los teléfonos del negocio y los internos (el

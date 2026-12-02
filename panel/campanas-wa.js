@@ -20,7 +20,7 @@
 // el NÚMERO del aviso; los clientes los lee el servidor.
 (function () {
   const E = { cont: null, campanas: [], meta: null, analisis: null, revisado: null, ocupado: false, reloj: null,
-    aviso: null, pendiente: null };
+    aviso: null, pendiente: null, subiendo: false };
   const SEGMENTO_AVISO = 'asistente';
 
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -190,11 +190,17 @@
     cont.innerHTML = p.ranuras.map(r => {
       const puedeNombre = r.tipo === 'texto';
       const empiezaEnNombre = r === primerTexto;
+      // Imagen del encabezado: se sube desde aquí o se pega una liga (2-dic-2026).
+      const subir = r.tipo === 'imagen' ? `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;">
+          <label class="tnd-btn sec chico" style="cursor:pointer;margin:0;">📷 Subir imagen<input type="file" accept="image/jpeg,image/png,image/webp" data-subir-imagen style="display:none;"></label>
+          <span class="sub" data-subir-estado style="margin:0;">O pega la liga de una imagen que ya esté en internet.</span></div>
+        <img data-miniatura alt="Imagen de la campaña" style="display:none;max-width:180px;max-height:180px;border-radius:8px;margin-top:6px;">` : '';
       return `<div class="tnd-campo" data-ranura="${esc(r.clave)}">
         <label>${esc(etiqueta(r))}</label>
         ${puedeNombre ? `<select data-fuente style="margin-bottom:6px;">
             <option value="nombre"${empiezaEnNombre ? ' selected' : ''}>El nombre del cliente</option><option value="fijo"${empiezaEnNombre ? '' : ' selected'}>Un texto que yo escribo</option></select>` : ''}
-        <input type="text" data-texto placeholder="${esc(r.ejemplo || '')}" style="${empiezaEnNombre ? 'display:none;' : ''}">
+        <input type="text" data-texto placeholder="${esc(r.ejemplo || (r.tipo === 'imagen' ? 'https://…' : ''))}" style="${empiezaEnNombre ? 'display:none;' : ''}">
+        ${subir}
       </div>`;
     }).join('') + (p.ranuras.some(r => r.tipo === 'texto') ? `<div class="tnd-campo" id="cwa-respaldo-campo">
         <label>Si no sabemos el nombre del cliente, poner:</label>
@@ -479,8 +485,53 @@
     }
   }
 
+  // Sube la imagen del encabezado (POST /api/admin/campanas-wa/imagen) y pone
+  // su liga en la casilla. El servidor la deja en JPG de hasta 5 MB.
+  const MAX_MB_IMAGEN = 8;
+  function leerBase64(archivo) {
+    return new Promise((ok, mal) => {
+      const lector = new FileReader();
+      lector.onload = () => ok(String(lector.result).split(',')[1] || '');
+      lector.onerror = () => mal(new Error('No se pudo leer la imagen'));
+      lector.readAsDataURL(archivo);
+    });
+  }
+  async function subirImagen(input) {
+    const archivo = input.files && input.files[0];
+    input.value = '';
+    const caja = input.closest('[data-ranura]');
+    if (!archivo || !caja) return;
+    const estado = caja.querySelector('[data-subir-estado]');
+    const texto = caja.querySelector('[data-texto]');
+    const mini = caja.querySelector('[data-miniatura]');
+    const avisar = (t, color) => { estado.textContent = t; estado.style.color = color || ''; };
+    if (archivo.size > MAX_MB_IMAGEN * 1024 * 1024) return avisar(`La imagen pesa más de ${MAX_MB_IMAGEN} MB.`, 'var(--color-danger)');
+    if (E.subiendo) return;
+    E.subiendo = true;
+    avisar('Subiendo la imagen…');
+    try {
+      const { r, d } = await pedir('/api/admin/campanas-wa/imagen', post({ base64: await leerBase64(archivo) }));
+      if (!r.ok || !d.url) throw new Error(d.error || 'No se pudo subir la imagen');
+      texto.value = d.url;
+      mini.dataset.url = d.url;
+      mini.src = d.ruta || d.url;
+      mini.style.display = '';
+      avisar('Lista: esta es la imagen que les llegará.', 'var(--color-success, #1a7f37)');
+      invalidar();
+    } catch (err) {
+      avisar(err.message || 'No se pudo subir la imagen', 'var(--color-danger)');
+    } finally {
+      E.subiendo = false;
+    }
+  }
+
   function alCambiar(e) {
     if (!e.target.closest('#cwa-modal') || e.target.id === 'cwa-prueba-tel' || e.target.id === 'cwa-nombre') return;
+    // Un archivo dispara 'input' y 'change': se sube una sola vez.
+    if (e.target.matches('[data-subir-imagen]')) { if (e.type === 'change') subirImagen(e.target); return; }
+    // Si se cambia la liga a mano, la miniatura ya no es la que se mandará.
+    const mini = e.target.matches('[data-texto]') ? e.target.closest('[data-ranura]')?.querySelector('[data-miniatura]') : null;
+    if (mini && e.target.value !== mini.dataset.url) mini.style.display = 'none';
     if (e.target.id === 'cwa-plantilla') pintarVariables();
     if (e.target.matches('[data-fuente]')) {
       const caja = e.target.closest('[data-ranura]');

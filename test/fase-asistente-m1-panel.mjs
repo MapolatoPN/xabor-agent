@@ -19,10 +19,12 @@
 // servidor de prueba no le corre la revisión de la mañana (de 6 a 12).
 import assert from 'assert';
 import http from 'http';
-import { readFileSync } from 'fs';
+import { readFileSync, writeFileSync, rmSync } from 'fs';
 import { createHash, randomUUID } from 'crypto';
 import { join, dirname } from 'path';
+import { tmpdir } from 'os';
 import { fileURLToPath } from 'url';
+import sharp from 'sharp';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const raiz = (r) => join(__dirname, '..', r);
@@ -48,12 +50,21 @@ const PLANTILLA_UNA = {
     { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Detener promociones' }] },
   ],
 };
+// Con encabezado de IMAGEN, como promocion_con_imagen (B2c: «Subir imagen»).
+const PLANTILLA_IMG = {
+  id: '113', name: 'tarjeta_imagen_m1', status: 'APPROVED', category: 'MARKETING', language: 'es_MX',
+  components: [
+    { type: 'HEADER', format: 'IMAGE', example: { header_handle: ['https://example.invalid/muestra.png'] } },
+    { type: 'BODY', text: 'Hola {{1}}, {{2}}', example: { body_text: [['Ana', 'te esperamos']] } },
+    { type: 'BUTTONS', buttons: [{ type: 'QUICK_REPLY', text: 'Detener promociones' }] },
+  ],
+};
 const servidorMeta = http.createServer(async (req, res) => {
   for await (const _ of req) { /* cuerpo */ }
   const json = (s, d) => { res.writeHead(s, { 'content-type': 'application/json' }); res.end(JSON.stringify(d)); };
   const m = new URL(req.url, 'http://x').pathname.match(/^\/v\d+\.\d+\/([^/]+)(\/[a-z_]+)?$/);
   if (!m) return json(404, { error: { code: 100 } });
-  if (m[2] === '/message_templates') return json(200, { data: [PLANTILLA, PLANTILLA_UNA] });
+  if (m[2] === '/message_templates') return json(200, { data: [PLANTILLA, PLANTILLA_UNA, PLANTILLA_IMG] });
   if (m[2] === '/messages') { META.envios++; return json(200, { messages: [{ id: `wamid.prueba.${randomUUID()}` }] }); }
   if (!m[2]) return json(200, { quality_rating: 'GREEN', messaging_limit_tier: 'TIER_1K' });
   return json(404, {});
@@ -331,6 +342,56 @@ try {
         assert.deepStrictEqual(v, { f1: 'nombre', caja1: false, f2: 'fijo', caja2: true, t2: '', respaldo: true, sugerencia: false });
         await p.page.$eval('[data-acc="cerrar"]', (b) => b.click());
         assert.strictEqual(META.envios, 0, 'salió un mensaje');
+      });
+
+      await t('B2c. «Subir imagen» sube la foto, pone su liga https y enseña la miniatura servida por Xabor; nada se manda', async () => {
+        // Página aparte: B8 revisa que el recorrido de los botones no escriba nada, y subir sí guarda.
+        const p2 = await abrirPanel();
+        const archivo = join(tmpdir(), `cwa-m1-${process.pid}.png`);
+        let claveGuardada = null;
+        try {
+          await p2.page.evaluate(() => mostrarTab('campanas'));
+          await p2.page.waitForSelector('#vista-campanas [data-acc="nueva"]', { timeout: 15000 });
+          await p2.page.$eval('#vista-campanas [data-acc="nueva"]', (b) => b.click());
+          await p2.page.waitForFunction(() => document.getElementById('cwa-modal')?.style.display === 'flex'
+            && !document.getElementById('cwa-plantilla').disabled
+            && [...document.getElementById('cwa-plantilla').options].some((o) => /tarjeta_imagen_m1/.test(o.textContent)), { timeout: 15000 });
+          const valor = await p2.page.$eval('#cwa-plantilla', (s) => [...s.options].find((o) => /tarjeta_imagen_m1/.test(o.textContent)).value);
+          await p2.page.select('#cwa-plantilla', valor);
+          await p2.page.waitForSelector('[data-ranura="encabezado:imagen"] [data-subir-imagen]', { timeout: 5000 });
+          writeFileSync(archivo, await sharp({ create: { width: 640, height: 480, channels: 3, background: '#e67e22' } }).png().toBuffer());
+          const subida = p2.page.waitForResponse((r) => r.url().endsWith('/api/admin/campanas-wa/imagen'), { timeout: 15000 });
+          await (await p2.page.$('[data-ranura="encabezado:imagen"] [data-subir-imagen]')).uploadFile(archivo);
+          const r = await subida;
+          assert.strictEqual(r.status(), 200, await r.text());
+          const d = await r.json();
+          await p2.page.waitForFunction(() => {
+            const m = document.querySelector('[data-ranura="encabezado:imagen"] [data-miniatura]');
+            return m && m.style.display !== 'none' && m.complete && m.naturalWidth > 0;
+          }, { timeout: 10000 });
+          const v = await p2.page.evaluate(() => {
+            const c = document.querySelector('[data-ranura="encabezado:imagen"]');
+            const m = c.querySelector('[data-miniatura]');
+            return { liga: c.querySelector('[data-texto]').value, src: m.getAttribute('src'), ancho: m.naturalWidth,
+              estado: c.querySelector('[data-subir-estado]').textContent, mandar: document.getElementById('cwa-mandar').disabled };
+          });
+          assert.match(v.liga, new RegExp(`^https://[^/]+/img/campana/${A}/[a-f0-9]{32}\\.jpg$`));
+          assert.deepStrictEqual([v.liga, v.src, v.ancho, v.mandar], [d.url, `/img/campana/${A}/${d.id}.jpg`, 640, true]);
+          assert.match(v.estado, /^Lista/);
+          claveGuardada = JSON.parse((await uno('SELECT valor FROM configuracion WHERE negocio_id = $1 AND clave = $2', [A, 'campanas_wa_imagenes'])).valor).fotos[d.id].storage_key;
+          // Si se cambia la liga a mano, la miniatura ya no es la que se mandará.
+          await p2.page.$eval('[data-ranura="encabezado:imagen"] [data-texto]', (el) => {
+            el.value = 'https://otra.example/x.jpg'; el.dispatchEvent(new Event('input', { bubbles: true }));
+          });
+          assert.strictEqual(await p2.page.$eval('[data-ranura="encabezado:imagen"] [data-miniatura]', (m) => m.style.display), 'none');
+          assert.deepStrictEqual(p2.errores, []);
+          assert.strictEqual(META.envios, 0, 'salió un mensaje');
+          assert.strictEqual((await uno('SELECT COUNT(*)::int AS n FROM campanas WHERE negocio_id = $1', [A])).n, 0);
+        } finally {
+          await p2.cerrar();
+          rmSync(archivo, { force: true });
+          if (claveGuardada) rmSync(raiz(join('storage', 'documentos', claveGuardada.split('/').slice(0, 3).join('/'))), { recursive: true, force: true });
+        }
       });
 
       await t('B3. «Abrir en Menú» abre el platillo del aviso para editarlo (sin guardar nada)', async () => {

@@ -5,15 +5,25 @@
  * requireModulo('whatsapp')): el operador no manda campañas
  * (test/fase-permisos-operador.mjs lo vigila). El negocio sale SIEMPRE de la
  * sesión, nunca del cuerpo ni de la dirección.
+ *
+ * La única excepción es GET /img/campana/:negocioId/:archivo (2-dic-2026): la
+ * imagen del encabezado que Meta descarga SIN sesión al mandar cada mensaje.
+ * Solo lee, y solo una imagen de campaña de ese negocio (campanasWaImagenes.js).
  */
 import {
   ErrorCampana, crearCampanaPlantilla, detenerCampana, enviarPrueba, listarCampanasWa, pausarCampana, plantillasDelNegocio,
   prepararCampana, reanudarCampana, trazabilidadEncendida,
 } from './campanasWa.js';
 import { DIAS_SIN_REPETIR, HORARIO_ENVIO, SEGMENTOS, TANDAS, TARIFA_APROX_USD } from './campanasWaPlantillas.js';
+import { leerImagenCampana, subirImagenCampana } from './campanasWaImagenes.js';
+import { rateLimitMiddleware } from './rateLimit.js';
 
 const CODIGO_HTTP = { LISTA_CAMBIO: 409, OTRA_EN_CURSO: 409, NO_EN_CURSO: 409, NO_PAUSADA: 409, DEMASIADAS_PRUEBAS: 429,
   META_RECHAZO: 502, META_NO_RESPONDE: 502 };
+// Subidas por negocio y por minuto (el panel sube una por campaña); lecturas
+// públicas por IP y por minuto (Meta la descarga al mandar cada mensaje).
+const SUBIDAS_POR_MINUTO = 20;
+const LECTURAS_POR_MINUTO = 600;
 
 function responderError(res, e, que) {
   if (e instanceof ErrorCampana) {
@@ -44,9 +54,33 @@ export function registrarRutasCampanasWa(app, { requireAdminSeguro, requireModul
   const s = {
     listar: listarCampanasWa, plantillas: plantillasDelNegocio, trazabilidad: trazabilidadEncendida, preparar: prepararCampana,
     crear: crearCampanaPlantilla, prueba: enviarPrueba, detener: detenerCampana, pausar: pausarCampana,
-    reanudar: reanudarCampana, ...servicio,
+    reanudar: reanudarCampana, subirImagen: subirImagenCampana, leerImagen: leerImagenCampana, ...servicio,
   };
   const wa = requireModulo('whatsapp');
+  const limiteSubida = rateLimitMiddleware((req) => `campanas-wa-imagen:${req.negocioId}`, SUBIDAS_POR_MINUTO, 60 * 1000,
+    'Subiste muchas imágenes seguidas. Espera un minuto e inténtalo de nuevo.');
+  const limiteLectura = rateLimitMiddleware((req) => `campanas-wa-img:${req.ip}`, LECTURAS_POR_MINUTO, 60 * 1000);
+
+  // La imagen del encabezado (campanasWaImagenes.js). PÚBLICA a propósito:
+  // Meta la descarga sin sesión al mandar cada mensaje. El nombre son 128 bits
+  // al azar y solo resuelve imágenes de campañas de ese negocio.
+  app.get('/img/campana/:negocioId/:archivo', limiteLectura, async (req, res) => {
+    const imagen = await s.leerImagen(req.params.negocioId, req.params.archivo).catch(() => null);
+    if (!imagen) return res.status(404).end();
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // Cada subida trae nombre nuevo: el caché largo nunca sirve una imagen vieja.
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.send(imagen);
+  });
+
+  app.post('/api/admin/campanas-wa/imagen', requireAdminSeguro, wa, limiteSubida, async (req, res) => {
+    try {
+      const base64 = req.body?.base64;
+      if (typeof base64 !== 'string' || !base64.trim()) throw new ErrorCampana('No recibimos ninguna imagen', 'IMAGEN_INVALIDA');
+      res.json({ ok: true, ...(await s.subirImagen(req.negocioId, Buffer.from(base64, 'base64'))) });
+    } catch (e) { responderError(res, e, 'subir imagen'); }
+  });
 
   app.get('/api/admin/campanas-wa', requireAdminSeguro, wa, async (req, res) => {
     try {
