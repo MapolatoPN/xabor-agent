@@ -379,6 +379,8 @@ if (PARTES.has('A')) {
       + ((await hay('xecador_ajustes_dia')) ? ', xecador_ajustes_dia' : '')
       + ((await hay('xecador_caras')) ? ', xecador_caras' : '')
       + ((await hay('xecador_aceptaciones')) ? ', xecador_aceptaciones' : '')
+      // Desde la 182, los enlaces para aceptar la semana apuntan a los expedientes.
+      + ((await hay('xecador_enlaces_semana')) ? ', xecador_enlaces_semana' : '')
       + ((await hay('xecador_ausencias')) ? ', xecador_ausencias, xecador_ausencia_decisiones, xecador_vacaciones_movimientos' : '')
       // Desde la 178, los certificados de incapacidad apuntan a las ausencias.
       + ((await hay('xecador_incapacidades')) ? ', xecador_incapacidades' : '')

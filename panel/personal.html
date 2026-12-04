@@ -177,6 +177,9 @@
   .horas-dias .fila { background:var(--sup); }
   .horas-dias .fila .etq { margin-left:0; }
   .horas-nota { font-size:13px; color:#92400E; overflow-wrap:anywhere; }
+  .enlace-semana { color:inherit; display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; }
+  .enlace-semana .enlace-estado { flex-basis:100%; }
+  .enlace-url { display:block; margin-top:4px; overflow-wrap:anywhere; user-select:all; -webkit-user-select:all; }
   .horas-nota.sub { color:var(--sub); }
   dialog .radios { display:grid; gap:2px; margin-top:10px; }
   dialog .radios label.chk { min-height:40px; font-size:15px; }
@@ -1760,6 +1763,10 @@ function tarjetaHoras(e) {
   const cuerpo = document.createElement('div');
   cuerpo.className = 'horas-dias';
   if (e.aceptacion?.comentario) { const p=document.createElement('p'); p.className='horas-nota'; p.textContent='Comentario del empleado: '+e.aceptacion.comentario; cuerpo.append(p); }
+  // B5 por enlace (migración 182): si no ha aceptado una semana que ya terminó,
+  // un enlace para que la responda desde su teléfono.
+  const lunesHs = HS_LUNES || lunesLocal(hoyLocal());
+  if (e.aceptacion && e.aceptacion.estado !== 'aceptada' && sumarDiasLocal(lunesHs,6)<hoyLocal()) cuerpo.append(bloqueEnlaceSemana(e, lunesHs));
   for (const a of e.avisos) {
     const p = document.createElement('div');
     p.className = 'horas-nota';
@@ -1775,6 +1782,36 @@ function tarjetaHoras(e) {
   for (const d of e.dias) cuerpo.append(filaDiaHoras(e, d));
   det.append(cuerpo);
   return det;
+}
+
+// El enlace viaja solo en la respuesta: se copia (o se comparte desde el
+// teléfono) y se enseña para que la persona lo mande ella misma. Xabor no
+// manda nada al empleado.
+function bloqueEnlaceSemana(e, lunes) {
+  const div = document.createElement('div');
+  div.className = 'horas-nota enlace-semana';
+  const texto = document.createElement('span');
+  texto.textContent = 'Para que acepte esta semana desde su teléfono: ';
+  const estado = document.createElement('span');
+  estado.className = 'sub enlace-estado';
+  const b = boton('Copiar enlace para aceptar', 'btn sec', async () => {
+    b.disabled = true; estado.textContent = 'Generando…';
+    try {
+      const r = await api('/api/personal/checador/semana-enlace', { method: 'POST', body: JSON.stringify({ empleado_id: e.id, semana: lunes }) });
+      if (!r.ok) { estado.textContent = textoDeError(r, 'generar el enlace'); return; }
+      const url = location.origin + r.datos.enlace.ruta;
+      const vence = new Date(r.datos.enlace.vence_at).toLocaleDateString('es-MX', { timeZone: ZONA_PERSONAL, day: 'numeric', month: 'long' });
+      let copiado = false;
+      try { await navigator.clipboard.writeText(url); copiado = true; } catch { copiado = false; }
+      estado.textContent = (copiado ? 'Copiado. ' : 'Cópialo: ') + 'Mándaselo a ' + e.nombre + '; le pedirá su PIN. Vence el ' + vence + '. ';
+      const liga = document.createElement('code');
+      liga.className = 'enlace-url';
+      liga.textContent = url;
+      estado.append(liga);
+    } finally { b.disabled = false; }
+  });
+  div.append(texto, b, estado);
+  return div;
 }
 
 function filaDiaHoras(e, d) {

@@ -425,6 +425,12 @@ const SCRIPTS = [
   // en el servidor y rewards_wallet_google_v1 encendida. Depende de la 179
   // (la llave foránea a rewards_tarjetas), por eso va detrás.
   '180-rewards-wallet',
+  // 182 (4-dic-2026): aceptar la semana por enlace (B5 del checador). Aditiva:
+  // una tabla nueva de solo inserción y la respuesta del empleado puede traer
+  // la tablet o el enlace. Depende de la 167 (xecador_aceptaciones); va al
+  // final porque se publica después de la 180. La 181 la tiene apartada la
+  // rama de Apple Wallet.
+  '182-xecador-semana-enlace',
 ];
 
 for (const nombre of CHECKS) {

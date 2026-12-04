@@ -78,10 +78,10 @@ await t('A', 'el runner aplica la 177 después de la 176, una vez, y conserva la
   const resto = RUNNER.slice(pos('177-aparatos-pin') + 1, RUNNER.indexOf('];', pos('177-aparatos-pin')));
   // Después de la 177 solo va lo que se publicó después de ella: la 174 (tablet
   // de Personal, 30-nov), la 178 (incapacidades de Personal, 1-dic), la 179
-  // (tarjeta de Rewards con QR, 1-dic) y la 180 (esa tarjeta en Google Wallet,
-  // 2-dic).
+  // (tarjeta de Rewards con QR, 1-dic), la 180 (esa tarjeta en Google Wallet,
+  // 2-dic) y la 182 (aceptar la semana por enlace, 4-dic).
   const despues = [...resto.matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map((m) => m[1]);
-  assert.deepStrictEqual(despues, ['174-xecador-foto-motivo', '178-personal-incapacidades', '179-rewards-tarjetas', '180-rewards-wallet'], 'después de la 177 solo van la 174, la 178, la 179 y la 180, que se publicaron después');
+  assert.deepStrictEqual(despues, ['174-xecador-foto-motivo', '178-personal-incapacidades', '179-rewards-tarjetas', '180-rewards-wallet', '182-xecador-semana-enlace'], 'después de la 177 solo van la 174, la 178, la 179, la 180 y la 182, que se publicaron después');
   assert.ok(existsSync(raiz('scripts/predeploy-177-aparatos-pin.mjs')), 'falta el script de la 177');
 });
 
