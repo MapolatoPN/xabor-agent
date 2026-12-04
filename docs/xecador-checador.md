@@ -17,15 +17,16 @@ del 1 de enero de 2027; B4 y B5 después. Piloto en Acuña.
 | Secuencia | La red de cada tablet es solo un dato; en descanso solo se puede terminar el descanso; «Para revisar» trae los turnos que no cuadran, con «Revisada» | 133 |
 | Botones por turno | «Salida» primero y más grande pasada la mayor parte del turno; un descanso abierto más de 4 h termina el turno; el resumen CSV dice las alertas | (sin migración) |
 | B4 | Horas y faltas: cada día contra la jornada que regía, fuera de jornada solo con extra autorizada, retardos sin tolerancia, faltas justificables, dobles y triples, máximo semanal por fecha | 138 |
+| PIN + cara | Tras el PIN, la tablet compara la cara con la registrada (con consentimiento); si no coincide, se registra igual y queda para revisar. Ver `docs/xecador-cara.md` | 134 |
 | B5 | Aceptación o desacuerdo del empleado en la tablet, con versión y comentario | 167 |
 
 ## Orden de despliegue
 
 Las migraciones van en el runner del Pre-Deploy (`scripts/predeploy-run-032-033.mjs`)
-en orden: 127 → 128 → 129 → 130 → 131 → 132 → 133 → 138 → 167. Cada predeploy necesita a la
+en orden: 127 → 128 → 129 → 130 → 131 → 132 → 133 → 134 → 138 → 167. Cada predeploy necesita a la
 anterior y falla cerrado si no está (la 138 pide las tablas de jornadas y
 checadas). Para revertir: primero el código y después
-las migraciones en orden inverso (133 → 132 → 131 → 130 → 129 → 128); cada reversa se
+las migraciones en orden inverso (134 → 133 → 132 → 131 → 130 → 129 → 128); cada reversa se
 niega a correr si ya hay datos que se perderían. La 132 no guarda nada que no
 se pueda reconstruir: el código anterior no la usa, así que basta revertir el
 código para volver a número + PIN. La 133 tampoco estorba al código anterior
