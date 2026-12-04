@@ -43,6 +43,7 @@ import { pool } from './database.js';
 import { sqlCuentaVigente, calcularNivel } from './rewardsService.js';
 import { esEntornoProductivo } from './entornoProductivo.js';
 import { leerBandera, datosNegocioTarjeta, datosTarjetaVigente } from './rewardsTarjeta.js';
+import { VERSION_DISENO, nombresDelPase, siluetaDe, franjaPng } from './rewardsWalletFranja.js';
 
 export const CLAVE_WALLET_APPLE = 'rewards_wallet_apple_v1';
 export const RUTA_SERVICIO_APPLE = '/api/wallet-apple';
@@ -144,12 +145,16 @@ export async function appleWalletDisponible(negocioId) {
 }
 
 // ── Imágenes del pase ───────────────────────────────────────────────────
-// Apple exige el icono (29, 58 y 87 px). El logo va arriba a la izquierda
-// (hasta 160×50 puntos). Salen del logo de la tienda si es una dirección
-// pública; si no hay o no se puede bajar, del icono de Xabor.
+// Apple exige el icono (29, 58 y 87 px). Salen del logo de la tienda si es
+// una dirección pública; si no hay o no se puede bajar, del icono de Xabor.
+// El pase vigente (diseño 2) lleva además la franja: el logo grande, en
+// blanco y sin fondo (rewardsWalletFranja.js). El pase anulado conserva el
+// diseño de antes, con el logo chico arriba a la izquierda (hasta 160×50
+// puntos).
 const ICONOS = [['icon.png', 29], ['icon@2x.png', 58], ['icon@3x.png', 87]];
 const LOGOS = [['logo.png', 160, 50], ['logo@2x.png', 320, 100], ['logo@3x.png', 480, 150]];
 const cacheImagenes = new Map();
+const cacheFranjas = new Map();
 const VIDA_OK = 6 * 3600_000;
 const VIDA_FALLO = 15 * 60_000;
 
@@ -218,9 +223,12 @@ function imagenesDeXabor() {
   return imagenesXabor;
 }
 
-export async function imagenesDe(logo) {
+// { imgs, silueta }: las imágenes de siempre y la figura del logo para la
+// franja (null si no hay logo o no se deja recortar). Una descarga por logo
+// cada 6 horas.
+async function logoDe(logo) {
   const url = direccionLogo(logo);
-  if (!url) return imagenesDeXabor();
+  if (!url) return { imgs: await imagenesDeXabor(), silueta: null };
   const c = cacheImagenes.get(url);
   if (c && c.vence > Date.now()) return c.promesa;
   if (cacheImagenes.size > 200) cacheImagenes.clear();
@@ -228,13 +236,45 @@ export async function imagenesDe(logo) {
   entrada.promesa = (async () => {
     try {
       const b = await descargarLogo(url);
-      if (b) { const imgs = await hacerImagenes(b); entrada.vence = Date.now() + VIDA_OK; return imgs; }
+      if (b) {
+        const imgs = await hacerImagenes(b);
+        let silueta = null;
+        try { silueta = await siluetaDe(b); } catch { silueta = null; }
+        entrada.vence = Date.now() + VIDA_OK;
+        return { imgs, silueta };
+      }
     } catch { /* cae al de Xabor */ }
     entrada.vence = Date.now() + VIDA_FALLO;
-    return imagenesDeXabor();
+    return { imgs: await imagenesDeXabor(), silueta: null };
   })();
   cacheImagenes.set(url, entrada);
   return entrada.promesa;
+}
+
+/**
+ * Las imágenes del .pkpass. Sin `diseno`: icono y logo chico (el pase
+ * anulado). Con `diseno` (el de disenoDelPase): icono y franja.
+ */
+export async function imagenesDe(logo, diseno = null) {
+  const { imgs, silueta } = await logoDe(logo);
+  if (!diseno) return imgs;
+  const iconos = Object.fromEntries(ICONOS.map(([n]) => [n, imgs[n]]));
+  const clave = `${silueta?.huella || 'letras'}|${JSON.stringify(diseno)}`;
+  let franja = cacheFranjas.get(clave);
+  if (!franja) {
+    if (cacheFranjas.size > 200) cacheFranjas.clear();
+    // Si dibujar falla, el pase sale igual: con el nombre en letras o, en
+    // último caso, sin franja (y se vuelve a intentar la siguiente vez).
+    franja = (async () => {
+      try { return await franjaPng(silueta, diseno); } catch { /* sigue */ }
+      if (silueta) { try { return await franjaPng(null, diseno); } catch { /* sigue */ } }
+      cacheFranjas.delete(clave);
+      console.error('[RewardsWallet] Apple: no se pudo dibujar la franja; el pase sale sin ella');
+      return {};
+    })();
+    cacheFranjas.set(clave, franja);
+  }
+  return { ...iconos, ...(await franja) };
 }
 
 // ── El pase ─────────────────────────────────────────────────────────────
@@ -255,9 +295,27 @@ function colores(hex) {
 }
 
 /**
+ * Lo que la franja dibuja, sacado de los mismos datos que el pase: el fondo y
+ * la tinta del pase, la etiqueta («REWARDS») y el nombre corto, que va en
+ * letras si el logo no se deja recortar. Entra en la huella: si cambia (el
+ * nombre del programa, por ejemplo), los iPhones reciben el pase nuevo.
+ */
+export function disenoDelPase(datos) {
+  const negocio = datos?.negocio || {};
+  const { nombre, etiqueta } = nombresDelPase(corto(negocio.nombre, 60) || 'Xabor', corto(datos?.programa?.nombre, 30) || 'Rewards');
+  const c = colores(negocio.color);
+  return { version: VERSION_DISENO, fondo: c.backgroundColor, tinta: c.foregroundColor, etiqueta, nombre };
+}
+
+/**
  * El pass.json de una tarjeta. `datos` = { negocio, programa, codigo, nombre,
  * puntos, nivel } (como lo da datosTarjetaVigente); con `anulado` el pase
  * dice que ya no vale y no lleva QR.
+ *
+ * Diseño 2 (aprobado por Mario el 4-dic-2026): arriba a la izquierda el
+ * nombre corto («Mapolato») y a la derecha los PUNTOS, que es lo único que se
+ * ve con los pases apilados; en medio la franja con el logo; abajo, en una
+ * fila, nombre, nivel y lo que falta para el siguiente; luego el QR.
  */
 export function paseDeseado(cred, { serial, token, datos, anulado = false }) {
   const negocio = datos?.negocio || {};
@@ -272,13 +330,13 @@ export function paseDeseado(cred, { serial, token, datos, anulado = false }) {
     authenticationToken: token,
     organizationName: nombreNegocio,
     description: `Tarjeta de puntos de ${nombreNegocio}`,
-    logoText: programa,
     ...colores(negocio.color),
     sharingProhibited: true,
   };
   if (anulado) {
     return {
       ...base,
+      logoText: programa,
       voided: true,
       storeCard: {
         primaryFields: [{ key: 'estado', label: 'TARJETA', value: 'Ya no es válida' }],
@@ -305,26 +363,33 @@ export function paseDeseado(cred, { serial, token, datos, anulado = false }) {
     { key: 'tarjeta', label: 'Tarjeta', value: agrupar(datos.codigo) },
     { key: 'saldo', label: 'Saldo', value: 'Se pone al día solo, unos minutos después de cada compra. En caja siempre cuenta el saldo real.' },
   );
+  const secundarios = [{ key: 'nombre', label: 'NOMBRE', value: corto(datos.nombre, 40) || 'Cliente' }];
+  if (nivel.nombre) secundarios.push({ key: 'nivel', label: 'NIVEL', value: `${nivel.emoji || ''} ${nivel.nombre}`.trim() });
   return {
     ...base,
+    logoText: disenoDelPase(datos).nombre,
     barcodes: [{ format: 'PKBarcodeFormatQR', message: datos.codigo, messageEncoding: 'iso-8859-1', altText: agrupar(datos.codigo) }],
     storeCard: {
-      headerFields: nivel.nombre ? [{ key: 'nivel', label: 'NIVEL', value: `${nivel.emoji || ''} ${nivel.nombre}`.trim() }] : [],
-      primaryFields: [{
+      headerFields: [{
         key: 'puntos', label: 'PUNTOS', value: Number(datos.puntos) || 0,
         numberStyle: 'PKNumberStyleDecimal', changeMessage: 'Ahora tienes %@ puntos.',
       }],
-      secondaryFields: [{ key: 'nombre', label: 'NOMBRE', value: corto(datos.nombre, 40) || 'Cliente' }],
+      // Vacío a propósito: la franja queda limpia, sin texto encima.
+      primaryFields: [],
+      secondaryFields: secundarios,
       auxiliaryFields: nivel.siguiente
-        ? [{ key: 'siguiente', label: `PARA ${String(nivel.siguiente).toUpperCase()}`, value: `faltan ${nivel.falta} pts` }]
+        ? [{ key: 'siguiente', label: `PARA ${String(nivel.siguiente).toUpperCase()}`, value: `faltan ${nivel.falta}` }]
         : [],
       backFields: reverso,
     },
   };
 }
 
-// La huella cubre lo que la persona ve: el pase y el logo del negocio.
-export const huellaPase = (pase, logo) => sha256(JSON.stringify({ pase, logo: logo || null }));
+// La huella cubre lo que la persona ve: el pase, el logo del negocio y lo que
+// dibuja la franja (con la versión del diseño: subirla pone al día todos los
+// pases).
+export const huellaPase = (pase, logo, diseno = null) =>
+  sha256(JSON.stringify({ pase, logo: logo || null, diseno: diseno || null }));
 
 // Firma PKCS#7 separada del manifiesto, con el certificado del Pass Type ID
 // y el intermedio WWDR, como pide Apple.
@@ -347,9 +412,10 @@ export function firmarManifiesto(cred, manifiesto) {
   return Buffer.from(forge.asn1.toDer(p7.toAsn1()).getBytes(), 'binary');
 }
 
-/** El archivo .pkpass (zip) de un pass.json. */
-export async function empaquetar(cred, pase, logo) {
-  const archivos = { 'pass.json': Buffer.from(JSON.stringify(pase), 'utf8'), ...(await imagenesDe(logo)) };
+/** El archivo .pkpass (zip) de un pass.json. El anulado va sin franja. */
+export async function empaquetar(cred, pase, logo, diseno = null) {
+  const imgs = await imagenesDe(logo, pase.voided ? null : diseno);
+  const archivos = { 'pass.json': Buffer.from(JSON.stringify(pase), 'utf8'), ...imgs };
   const manifiesto = {};
   for (const [n, b] of Object.entries(archivos)) manifiesto[n] = sha1(b);
   const manifiestoBuf = Buffer.from(JSON.stringify(manifiesto), 'utf8');
@@ -401,14 +467,15 @@ export async function paseAppleDeTarjeta(texto) {
     `SELECT id, objeto_id, token_apple, huella, estado_enviado FROM rewards_wallet_pases
       WHERE tarjeta_id = $1 AND proveedor = 'apple'`, [d.tarjetaId]);
   const pase = paseDeseado(cred, { serial: fila.objeto_id, token: fila.token_apple, datos: d });
-  const huella = huellaPase(pase, d.negocio.logo);
+  const diseno = disenoDelPase(d);
+  const huella = huellaPase(pase, d.negocio.logo, diseno);
   if (fila.huella !== huella || fila.estado_enviado !== 'ACTIVE') {
     // Si ya hay iPhones con este pase, que también se enteren.
     const { rows: [n] } = await pool.query(
       'SELECT count(*)::int AS n FROM rewards_wallet_apple_registros WHERE pase_id = $1', [fila.id]);
     await anotarCambio(fila.id, { estado: 'ACTIVE', puntos: d.puntos, huella, avisar: n.n > 0 });
   }
-  return empaquetar(cred, pase, d.negocio.logo);
+  return empaquetar(cred, pase, d.negocio.logo, diseno);
 }
 
 // ── Servicio web de Apple Wallet ────────────────────────────────────────
@@ -527,6 +594,7 @@ export async function paseParaDispositivo({ tipo, serial, llave, siModificadoDes
 
   let pase = null;
   let logo = null;
+  let diseno = null;
   let datosEstado = null;
   const neg = await negocioVigente(p.negocio_id);
   const d = p.revocada_at ? null : await datosTarjetaVigente(p.codigo);
@@ -537,7 +605,8 @@ export async function paseParaDispositivo({ tipo, serial, llave, siModificadoDes
   } else if (neg && d) {
     pase = paseDeseado(cred, { serial: p.objeto_id, token: p.token_apple, datos: d });
     logo = d.negocio.logo;
-    datosEstado = { estado: 'ACTIVE', puntos: d.puntos, huella: huellaPase(pase, logo) };
+    diseno = disenoDelPase(d);
+    datosEstado = { estado: 'ACTIVE', puntos: d.puntos, huella: huellaPase(pase, logo, diseno) };
   } else {
     return { status: 304 };
   }
@@ -555,7 +624,7 @@ export async function paseParaDispositivo({ tipo, serial, llave, siModificadoDes
   const segundo = Math.floor(new Date(cambiado).getTime() / 1000);
   const pedido = Date.parse(String(siModificadoDesde || ''));
   if (Number.isFinite(pedido) && Math.floor(pedido / 1000) >= segundo) return { status: 304, modificado: new Date(segundo * 1000) };
-  return { status: 200, archivo: await empaquetar(cred, pase, logo), modificado: new Date(segundo * 1000) };
+  return { status: 200, archivo: await empaquetar(cred, pase, logo, diseno), modificado: new Date(segundo * 1000) };
 }
 
 // El negocio puede poner al día pases: bandera de Apple encendida, tarjeta
@@ -706,7 +775,8 @@ export async function sincronizarPasesApple({ maximo = 200 } = {}) {
             puntos: parseInt(r.puntos_balance, 10) || 0,
             nivel: { nombre: nivel.nombre, emoji: nivel.emoji, siguiente: nivel.siguiente, falta: nivel.falta },
           };
-          const huella = huellaPase(paseDeseado(cred, { serial: r.objeto_id, token: r.token_apple, datos }), neg.negocio.logo);
+          const huella = huellaPase(paseDeseado(cred, { serial: r.objeto_id, token: r.token_apple, datos }),
+            neg.negocio.logo, disenoDelPase(datos));
           if ((huella !== r.huella || r.estado_enviado !== 'ACTIVE')
               && await anotarCambio(r.id, { estado: 'ACTIVE', puntos: datos.puntos, huella, avisar: r.registros > 0 })) {
             cambio = true;
@@ -755,4 +825,5 @@ export async function sincronizarPasesApple({ maximo = 200 } = {}) {
 export function _reiniciarParaPruebas() {
   cacheCred = { fuente: null, valor: null };
   cacheImagenes.clear();
+  cacheFranjas.clear();
 }

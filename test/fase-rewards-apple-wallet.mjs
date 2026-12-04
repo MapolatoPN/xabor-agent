@@ -22,6 +22,11 @@
 //   IMG   El logo sale de la tienda; si no se puede bajar (404, no es imagen,
 //         más de 3 MB) va el icono de Xabor; en producción nunca se baja de
 //         la red interna ni por http.
+//   FRANJA Diseño 2 (4-dic-2026): el logo grande, de un solo color y sin su
+//         fondo (transparente o liso), con «REWARDS» debajo; un logo que no
+//         se deja recortar (foto, sello, liso entero) o ninguno: el nombre en
+//         letras. El pase vigente lleva franja y no logo chico; el anulado,
+//         al revés. Cambiar el nombre del programa pone al día los pases.
 //   OFF   Con credenciales pero sin rewards_wallet_apple_v1: ni botón ni pase.
 //   ADD   El .pkpass va firmado, con lo que debe ver la persona y el QR de la
 //         caja; bajarlo otra vez da el mismo pase.
@@ -87,6 +92,7 @@ const conCredenciales = () => { process.env.APPLE_WALLET_CREDENCIALES = CRED_B64
 const { pool } = await import('../src/services/database.js');
 const tq = await import('../src/services/rewardsTarjeta.js');
 const wa = await import('../src/services/rewardsWalletApple.js');
+const fr = await import('../src/services/rewardsWalletFranja.js');
 const { calcularNivel } = await import('../src/services/rewardsService.js');
 
 let pasadas = 0, fallidas = 0;
@@ -105,6 +111,27 @@ async function mismaImagen(a, b) {
   return x.info.width === y.info.width && x.info.height === y.info.height && x.data.equals(y.data);
 }
 const medida = async (b) => { const m = await sharp(b).metadata(); return [m.width, m.height]; };
+async function pixel(b, x, y) {
+  const { data, info } = await pixeles(b);
+  const i = (y * info.width + x) * info.channels;
+  return [data[i], data[i + 1], data[i + 2]];
+}
+// Cuántos pixeles cumplen `f`, y el ancho que ocupan.
+async function contar(b, f) {
+  const { data, info } = await pixeles(b);
+  let n = 0, x0 = Infinity, x1 = -1;
+  for (let i = 0, p = 0; i < data.length; i += info.channels, p++) {
+    if (f(data[i], data[i + 1], data[i + 2])) {
+      n++;
+      const x = p % info.width;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+    }
+  }
+  return { n, ancho: x1 < 0 ? 0 : x1 - x0 + 1 };
+}
+const blanco = (r, g, b) => r > 235 && g > 235 && b > 235;
+const rojizo = (r, g, b) => r > 150 && g < 90 && b < 90;
 
 // ── APNs simulado: exige el certificado del pase ────────────────────────
 const TLS = lib.crearCertificadoServidor();
@@ -137,6 +164,29 @@ const LOGO_ROJO = await sharp({ create: { width: 400, height: 200, channels: 4, 
 const LOGO_AZUL = await sharp({ create: { width: 300, height: 300, channels: 4, background: { r: 20, g: 40, b: 220, alpha: 1 } } }).png().toBuffer();
 // Un PNG válido de más de 3 MB (ruido sin comprimir) y uno servido como HTML.
 const LOGO_ENORME = await sharp(randomBytes(1100 * 1100 * 4), { raw: { width: 1100, height: 1100, channels: 4 } }).png({ compressionLevel: 0 }).toBuffer();
+// Para la franja: «letras» rojas sobre fondo blanco (como el de Mapolato, en
+// JPEG), unas barras azules sobre fondo transparente, un sello (un círculo que
+// llena su recuadro) y una foto (ruido: no tiene fondo).
+const bloques = (xs, color) => xs.map(([left, top, w, h]) => ({
+  input: { create: { width: w, height: h, channels: 4, background: color } }, left, top,
+}));
+const BLANCO = { r: 255, g: 255, b: 255, alpha: 1 };
+const ROJO = { r: 230, g: 10, b: 30, alpha: 1 };
+const LOGO_LETRAS = await sharp({ create: { width: 600, height: 300, channels: 4, background: BLANCO } })
+  .composite(bloques([[120, 120, 30, 60], [180, 110, 30, 70], [240, 120, 60, 25], [240, 155, 60, 25],
+    [330, 120, 30, 60], [400, 120, 80, 20]], ROJO))
+  .jpeg({ quality: 85 }).toBuffer();
+const LOGO_TRANSP = await sharp({ create: { width: 400, height: 200, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+  .composite(bloques([[60, 70, 280, 20], [60, 110, 200, 20]], { r: 20, g: 40, b: 220, alpha: 1 }))
+  .png().toBuffer();
+const LOGO_SELLO = await sharp(Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="#fff"/><circle cx="150" cy="150" r="120" fill="#e60a1e"/></svg>'))
+  .png().toBuffer();
+const LOGO_FOTO = await sharp(randomBytes(200 * 200 * 3), { raw: { width: 200, height: 200, channels: 3 } }).png().toBuffer();
+// Un degradado de blanco a negro: su borde no es de un solo color.
+const LOGO_DEGRADADO = await sharp(Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="150"><defs><linearGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#000"/></linearGradient></defs><rect width="300" height="150" fill="url(#g)"/></svg>'))
+  .png().toBuffer();
 const IMG = { pedidos: [], conexiones: 0 };
 const srvImg = http.createServer((req, res) => {
   IMG.pedidos.push(req.url);
@@ -147,6 +197,10 @@ const srvImg = http.createServer((req, res) => {
   if (req.url === '/logo-redirige') { res.writeHead(302, { Location: '/logo-azul.png' }); return res.end(); }
   if (req.url === '/logo-texto') { res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(LOGO_AZUL); }
   if (req.url === '/logo-enorme') return png(LOGO_ENORME);
+  if (req.url === '/logo-letras.jpg') { res.writeHead(200, { 'Content-Type': 'image/jpeg' }); return res.end(LOGO_LETRAS); }
+  if (req.url === '/logo-transparente.png') return png(LOGO_TRANSP);
+  if (req.url === '/logo-sello.png') return png(LOGO_SELLO);
+  if (req.url === '/logo-foto.png') return png(LOGO_FOTO);
   res.writeHead(404); res.end();
 });
 srvImg.on('connection', (s) => { IMG.conexiones++; s.on('error', () => {}); });
@@ -524,6 +578,72 @@ try {
     }
   });
 
+  // ── Diseño 2: la franja ──
+  const DISENO = { version: fr.VERSION_DISENO, fondo: 'rgb(18, 58, 188)', tinta: 'rgb(255, 255, 255)', etiqueta: 'REWARDS', nombre: 'Taquería' };
+
+  await t('FRANJA', 'el nombre corto y la etiqueta salen del negocio y del programa', async () => {
+    assert.deepStrictEqual(fr.nombresDelPase('Mapolato Obispado', 'Mapolato Rewards'), { nombre: 'Mapolato', etiqueta: 'REWARDS' });
+    assert.deepStrictEqual(fr.nombresDelPase('Taquería RWAW', 'Rewards'), { nombre: 'Taquería RWAW', etiqueta: 'REWARDS' });
+    assert.deepStrictEqual(fr.nombresDelPase('Taqueria  rwaw', 'Taquería RWAW Club'), { nombre: 'Taquería RWAW', etiqueta: 'CLUB' });
+    assert.deepStrictEqual(fr.nombresDelPase('Mapolato', 'Mapolato'), { nombre: 'Mapolato', etiqueta: 'REWARDS' });
+    assert.deepStrictEqual(fr.nombresDelPase('', ''), { nombre: 'Xabor', etiqueta: 'REWARDS' });
+  });
+
+  await t('FRANJA', 'recorta el logo sobre fondo liso o transparente; una foto, un sello o un cuadro liso no', async () => {
+    const letras = await fr.siluetaDe(LOGO_LETRAS);
+    assert.ok(letras, 'no recortó las letras sobre blanco');
+    // El recuadro de las letras (360×70) y 2 px de orilla por lado; el JPEG
+    // corre la orilla a lo más un pixel.
+    assert.ok(Math.abs(letras.ancho - 364) <= 2 && Math.abs(letras.alto - 74) <= 2, `${letras.ancho}x${letras.alto}`);
+    const transp = await fr.siluetaDe(LOGO_TRANSP);
+    assert.ok(transp, 'no recortó sobre transparente');
+    assert.deepStrictEqual([transp.ancho, transp.alto], [284, 64]);
+    for (const [n, b] of [['sello', LOGO_SELLO], ['foto', LOGO_FOTO], ['degradado', LOGO_DEGRADADO],
+      ['cuadro rojo', LOGO_ROJO], ['cuadro azul', LOGO_AZUL]]) {
+      assert.strictEqual(await fr.siluetaDe(b), null, `${n}: la silueta sería una mancha`);
+    }
+  });
+
+  await t('FRANJA', 'el pase vigente lleva la franja en sus tres tamaños: el logo grande, de un solo color y sin su fondo', async () => {
+    wa._reiniciarParaPruebas();
+    const marca = IMG.pedidos.length;
+    const imgs = await wa.imagenesDe('/logo-letras.jpg', DISENO);
+    assert.deepStrictEqual(Object.keys(imgs).sort(), ['icon.png', 'icon@2x.png', 'icon@3x.png', 'strip.png', 'strip@2x.png', 'strip@3x.png']);
+    for (const [n, m] of [['strip.png', [375, 144]], ['strip@2x.png', [750, 288]], ['strip@3x.png', [1125, 432]]]) {
+      assert.deepStrictEqual(await medida(imgs[n]), m, n);
+    }
+    const s = imgs['strip@2x.png'];
+    assert.deepStrictEqual(await pixel(s, 4, 4), [18, 58, 188], 'el fondo no es el del pase');
+    assert.strictEqual((await contar(s, rojizo)).n, 0, 'quedó el color original del logo');
+    const b = await contar(s, blanco);
+    assert.ok(b.n > 750 * 288 * 0.05, `poco logo: ${b.n} pixeles`);
+    assert.ok(b.ancho >= 560, `el logo no es grande: ${b.ancho} de 750`);
+    // Las letras de un logo transparente también, y del color de la tinta.
+    const t2 = await wa.imagenesDe('/logo-transparente.png', { ...DISENO, fondo: 'rgb(245, 245, 245)', tinta: 'rgb(17, 24, 39)' });
+    const oscuros = await contar(t2['strip@2x.png'], (r, g, bl) => r < 40 && g < 45 && bl < 60);
+    assert.ok(oscuros.ancho >= 560, `logo transparente: ${oscuros.ancho}`);
+    // El logo y la franja salen de una sola descarga.
+    await wa.imagenesDe('/logo-letras.jpg');
+    await wa.imagenesDe('/logo-letras.jpg', DISENO);
+    assert.deepStrictEqual(IMG.pedidos.slice(marca).filter((p) => p === '/logo-letras.jpg'), ['/logo-letras.jpg'], 'se bajó dos veces');
+  });
+
+  await t('FRANJA', 'sin logo que recortar, la franja lleva el nombre en letras; el texto va escapado', async () => {
+    const letras = (await wa.imagenesDe(null, DISENO))['strip@2x.png'];
+    for (const r of [null, '/logo-rojo.png', '/logo-sello.png', '/logo-foto.png', '/logo-no-existe.png']) {
+      const imgs = await wa.imagenesDe(r, DISENO);
+      assert.ok(!('logo.png' in imgs), `${r}: logo chico en el pase vigente`);
+      assert.ok(await mismaImagen(imgs['strip@2x.png'], letras), `${r}: no salió el nombre en letras`);
+    }
+    const b = await contar(letras, blanco);
+    assert.ok(b.n > 1500, `sin letras: ${b.n}`);
+    const rojo = await wa.imagenesDe('/logo-rojo.png', DISENO);
+    assert.ok(!(await mismaImagen(rojo['icon@3x.png'], XABOR['icon@3x.png'])), 'el icono no salió del logo de la tienda');
+    const raro = await fr.franjaPng(null, { ...DISENO, nombre: '<b>&"Tacos"</b>', etiqueta: "A&B <CLUB>'" });
+    assert.deepStrictEqual(await medida(raro['strip@3x.png']), [1125, 432]);
+    assert.ok((await contar(raro['strip.png'], blanco)).n > 100, 'el texto raro no se dibujó');
+  });
+
   // ════════════ Con base ════════════
   const crear = async (nombre, slug) => (await pool.query(
     'INSERT INTO negocios (nombre, slug) VALUES ($1, $2) RETURNING id::text AS id', [nombre, slug])).rows[0].id;
@@ -608,15 +728,17 @@ try {
     assert.deepStrictEqual(x.pase, {
       formatVersion: 1, passTypeIdentifier: PT, teamIdentifier: TEAM, serialNumber: F1.objeto_id,
       webServiceURL: `${IMG_BASE}/api/wallet-apple`, authenticationToken: F1.token_apple,
-      organizationName: 'Taquería RWAW', description: 'Tarjeta de puntos de Taquería RWAW', logoText: g.body.programa,
+      // El programa se llama «Xabor Rewards» (el de omisión) y no comparte
+      // palabras con el negocio: arriba va el nombre del negocio.
+      organizationName: 'Taquería RWAW', description: 'Tarjeta de puntos de Taquería RWAW', logoText: 'Taquería RWAW',
       backgroundColor: 'rgb(18, 58, 188)', foregroundColor: 'rgb(255, 255, 255)', labelColor: 'rgb(255, 255, 255)',
       sharingProhibited: true,
       barcodes: [{ format: 'PKBarcodeFormatQR', message: K1.codigo, messageEncoding: 'iso-8859-1', altText: agrupar(K1.codigo) }],
       storeCard: {
-        headerFields: [{ key: 'nivel', label: 'NIVEL', value: `${nv.emoji} ${nv.nombre}` }],
-        primaryFields: [{ key: 'puntos', label: 'PUNTOS', value: 250, numberStyle: 'PKNumberStyleDecimal', changeMessage: 'Ahora tienes %@ puntos.' }],
-        secondaryFields: [{ key: 'nombre', label: 'NOMBRE', value: 'María' }],
-        auxiliaryFields: [{ key: 'siguiente', label: `PARA ${nv.siguiente.toUpperCase()}`, value: `faltan ${nv.falta} pts` }],
+        headerFields: [{ key: 'puntos', label: 'PUNTOS', value: 250, numberStyle: 'PKNumberStyleDecimal', changeMessage: 'Ahora tienes %@ puntos.' }],
+        primaryFields: [],
+        secondaryFields: [{ key: 'nombre', label: 'NOMBRE', value: 'María' }, { key: 'nivel', label: 'NIVEL', value: `${nv.emoji} ${nv.nombre}` }],
+        auxiliaryFields: [{ key: 'siguiente', label: `PARA ${nv.siguiente.toUpperCase()}`, value: `faltan ${nv.falta}` }],
         backFields: [
           { key: 'canje', label: 'Cómo usar tus puntos', value: 'Cada 100 puntos valen $50 de descuento. Muestra este pase en caja para sumar o canjear.' },
           { key: 'tarjeta', label: 'Tarjeta', value: agrupar(K1.codigo) },
@@ -624,7 +746,11 @@ try {
         ],
       },
     });
-    assert.deepStrictEqual(await medida(x.archivos['logo.png']), [100, 50], 'no es el logo de la tienda');
+    assert.strictEqual(g.body.programa, 'Xabor Rewards');
+    assert.deepStrictEqual(Object.keys(x.archivos).filter((n) => n.endsWith('.png')).sort(),
+      ['icon.png', 'icon@2x.png', 'icon@3x.png', 'strip.png', 'strip@2x.png', 'strip@3x.png'], 'imágenes del pase');
+    assert.deepStrictEqual(await medida(x.archivos['strip@3x.png']), [1125, 432]);
+    assert.deepStrictEqual(await pixel(x.archivos['strip.png'], 1, 1), [18, 58, 188], 'la franja no es del color del pase');
     assert.deepStrictEqual(IMG.pedidos.slice(marcaImg), ['/logo-rojo.png']);
   });
 
@@ -688,7 +814,7 @@ try {
     assert.strictEqual(r.headers.get('cache-control'), 'no-store');
     const lm = r.headers.get('last-modified');
     assert.strictEqual(lm, new Date(segundo(F1.cambiado_at) * 1000).toUTCString());
-    assert.strictEqual(abrir(r.buf).pase.storeCard.primaryFields[0].value, 250);
+    assert.strictEqual(abrir(r.buf).pase.storeCard.headerFields[0].value, 250);
     assert.strictEqual((await paseWs(F1, { ims: lm })).status, 304);
     assert.strictEqual((await paseWs(F1, { ims: new Date(Date.parse(lm) - 1000).toUTCString() })).status, 200);
     assert.strictEqual((await paseWs(F1, { llave: 'y'.repeat(32) })).status, 401);
@@ -745,7 +871,7 @@ try {
     assert.deepStrictEqual(c.json, { serialNumbers: [F1.objeto_id], lastUpdated: String(segundo(f.cambiado_at)) });
     const r = await paseWs(F1, { ims: new Date(segundo(antes.cambiado_at) * 1000).toUTCString() });
     assert.strictEqual(r.status, 200);
-    assert.strictEqual(abrir(r.buf).pase.storeCard.primaryFields[0].value, 300);
+    assert.strictEqual(abrir(r.buf).pase.storeCard.headerFields[0].value, 300);
     const otra = await sincronizar();
     assert.deepStrictEqual([otra.cambiados, otra.avisados], [0, 0], 'avisó dos veces');
   });
@@ -754,7 +880,7 @@ try {
     await saldo(NEG_T, T1, 305, 250);
     const r = await paseWs(F1);
     assert.strictEqual(r.status, 200);
-    assert.strictEqual(abrir(r.buf).pase.storeCard.primaryFields[0].value, 305);
+    assert.strictEqual(abrir(r.buf).pase.storeCard.headerFields[0].value, 305);
     assert.strictEqual((await paseDe(K1.id)).aviso_pendiente, true, 'el otro iPhone se quedaría sin enterarse');
     const marca = A.avisos.length;
     const s = await sincronizar();
@@ -787,17 +913,43 @@ try {
     };
     await vuelta(() => saldo(NEG_T, T1, 300, 600), (x) => {
       const nv = calcularNivel(600);
-      assert.strictEqual(x.pase.storeCard.headerFields[0].value, `${nv.emoji} ${nv.nombre}`);
+      assert.deepStrictEqual(x.pase.storeCard.secondaryFields[1], { key: 'nivel', label: 'NIVEL', value: `${nv.emoji} ${nv.nombre}` });
     });
-    await vuelta(() => pool.query("UPDATE tienda_config SET color_primario = '#f5f5f5' WHERE negocio_id = $1", [NEG_T]), (x) => {
+    await vuelta(() => pool.query("UPDATE tienda_config SET color_primario = '#f5f5f5' WHERE negocio_id = $1", [NEG_T]), async (x) => {
       assert.strictEqual(x.pase.backgroundColor, 'rgb(245, 245, 245)');
       assert.strictEqual(x.pase.foregroundColor, 'rgb(17, 24, 39)', 'texto claro sobre fondo claro');
+      assert.deepStrictEqual(await pixel(x.archivos['strip.png'], 1, 1), [245, 245, 245], 'la franja se quedó del color de antes');
     });
-    await vuelta(() => pool.query("UPDATE tienda_config SET logo_url = '/logo-azul.png' WHERE negocio_id = $1", [NEG_T]), async (x) => {
-      assert.deepStrictEqual(await medida(x.archivos['logo.png']), [50, 50], 'no cambió el logo');
+    let franjaAntes = null;
+    await vuelta(() => pool.query("UPDATE tienda_config SET logo_url = '/logo-letras.jpg' WHERE negocio_id = $1", [NEG_T]), async (x) => {
+      const letras = await wa.imagenesDe('/logo-letras.jpg');
+      assert.ok(await mismaImagen(x.archivos['icon@3x.png'], letras['icon@3x.png']), 'no cambió el icono');
+      assert.ok((await contar(x.archivos['strip@2x.png'], (r, g, b) => r < 40 && g < 45 && b < 60)).ancho >= 560, 'la franja no trae el logo nuevo');
+      franjaAntes = x.archivos['strip@2x.png'];
     });
+    // El nombre del programa solo vive en la franja («CLUB» en vez de
+    // «REWARDS»): el pass.json no cambia, pero el pase se pone al día.
+    await vuelta(() => pool.query("UPDATE rewards_config SET nombre_programa = 'Taquería RWAW Club' WHERE tenant_id = $1", [NEG_T]), async (x) => {
+      assert.strictEqual(x.pase.logoText, 'Taquería RWAW');
+      assert.ok(!(await mismaImagen(x.archivos['strip@2x.png'], franjaAntes)), 'la franja no cambió');
+    });
+    await pool.query("UPDATE rewards_config SET nombre_programa = DEFAULT WHERE tenant_id = $1", [NEG_T]);
     await pool.query("UPDATE tienda_config SET color_primario = '#123abc', logo_url = '/logo-rojo.png' WHERE negocio_id = $1", [NEG_T]);
     await sincronizar();
+  });
+
+  await t('SYNC', 'un pase con el diseño anterior se pone al día solo y avisa a sus iPhones', async () => {
+    // Como el de Mario en Obispado: su huella es la del diseño 1.
+    await pool.query("UPDATE rewards_wallet_pases SET huella = 'diseno-1' WHERE id = $1", [F1.id]);
+    const marca = A.avisos.length;
+    const s = await sincronizar();
+    assert.deepStrictEqual([s.cambiados, s.avisados], [1, 1], JSON.stringify(s));
+    assert.strictEqual(avisosDesde(marca).length, 2);
+    const x = abrir((await paseWs(F1)).buf);
+    assert.deepStrictEqual(x.pase.storeCard.primaryFields, []);
+    assert.ok(x.archivos['strip@3x.png'] && !x.archivos['logo.png'], 'el pase nuevo no trae la franja');
+    const otra = await sincronizar();
+    assert.deepStrictEqual([otra.cambiados, otra.avisados], [0, 0], 'avisó dos veces');
   });
 
   await t('APNS', 'un token que Apple ya no reconoce (410, BadDeviceToken) se borra; los demás reciben su aviso', async () => {
@@ -881,7 +1033,7 @@ try {
     const s = await sincronizar();
     assert.deepStrictEqual([s.cambiados, s.avisados], [1, 1], JSON.stringify(s));
     assert.strictEqual(avisosDesde(marca).length, 2);
-    assert.strictEqual(abrir((await paseWs(F1)).buf).pase.storeCard.primaryFields[0].value, 777);
+    assert.strictEqual(abrir((await paseWs(F1)).buf).pase.storeCard.headerFields[0].value, 777);
   });
 
   await t('PAUSA', 'con la bandera apagada el pase también se congela (no se anula)', async () => {
@@ -924,10 +1076,14 @@ try {
     assert.deepStrictEqual([f.estado_enviado, f.aviso_pendiente, f.huella], ['EXPIRED', false, null]);
     const r = await paseWs(F1);
     assert.strictEqual(r.status, 200);
-    const x = abrir(r.buf).pase;
+    const anulado = abrir(r.buf);
+    const x = anulado.pase;
     assert.strictEqual(x.voided, true);
     assert.strictEqual(x.barcodes, undefined, 'el pase anulado trae QR');
     assert.strictEqual(x.storeCard.primaryFields[0].value, 'Ya no es válida');
+    // Con el diseño de antes: logo chico y sin franja (el aviso iría encima).
+    assert.strictEqual(x.logoText, 'Xabor Rewards');
+    assert.ok(anulado.archivos['logo.png'] && !anulado.archivos['strip.png'], 'el pase anulado trae franja');
     const m2 = A.avisos.length;
     const s2 = await sincronizar();
     assert.deepStrictEqual([s2.revisados, s2.anulados, s2.avisados], [1, 0, 0], JSON.stringify(s2));
@@ -970,7 +1126,7 @@ try {
     assert.deepStrictEqual(tokensDe(avisosDesde(marca)), [P3]);
     const x = abrir((await paseWs(F2)).buf).pase;
     assert.strictEqual(x.voided, undefined);
-    assert.strictEqual(x.storeCard.primaryFields[0].value, 80);
+    assert.strictEqual(x.storeCard.headerFields[0].value, 80);
     assert.strictEqual((await paseDe(K2.id)).estado_enviado, 'ACTIVE');
   });
 

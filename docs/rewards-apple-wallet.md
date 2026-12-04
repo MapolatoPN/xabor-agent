@@ -26,6 +26,49 @@ A diferencia de Google, Apple no guarda nada de su lado. El pase es un archivo
 firmado con un certificado de Xabor, y Xabor guarda qué iPhones tienen cada
 pase.
 
+## Cómo se ve (diseño 2, aprobado por Mario el 4-dic-2026)
+
+```
+┌───────────────────────────────────┐
+│ Mapolato                   PUNTOS │  ← nombre corto · puntos (lo único
+│                               120 │    que se ve con los pases apilados)
+│                                   │
+│          [ m a p o l a t o ]      │  ← la franja: el logo de la tienda
+│              R E W A R D S        │    grande, en blanco y sin su fondo
+│                                   │
+│ NOMBRE     NIVEL       PARA SILVER│  ← una sola fila
+│ Ana        🥉 Bronze   faltan 380 │
+│                                   │
+│             ┌───────┐             │
+│             │  QR   │             │  ← el mismo QR de la página
+│             └───────┘             │
+└───────────────────────────────────┘
+```
+
+- **Nombre corto y etiqueta.** Salen del nombre del negocio y del programa: las
+  primeras palabras que comparten son el nombre corto («Mapolato Obispado» +
+  «Mapolato Rewards» → «Mapolato») y lo que sigue del programa es la etiqueta
+  de la franja («REWARDS»). Si no comparten nada, arriba va el nombre del
+  negocio y en la franja el programa completo (el de omisión es «Xabor
+  Rewards»). Mayúsculas y acentos no cuentan.
+- **La franja** (`strip.png`, 375×144 puntos, en 1×, 2× y 3×) la arma
+  `src/services/rewardsWalletFranja.js` con el logo de la tienda: recorta la
+  figura de su fondo (transparente o de un solo color, como el JPEG rojo sobre
+  blanco de Mapolato) y la pinta del color del texto del pase (blanco sobre un
+  color oscuro, casi negro sobre uno claro) encima del color de la tienda.
+- **Si el logo no se deja recortar** (una foto, un degradado, un sello que llena
+  su recuadro, un cuadro liso) o no hay logo, la franja lleva el nombre corto
+  en letras grandes y la etiqueta debajo. Nunca una mancha.
+- **El pase anulado** conserva el diseño de antes: logo chico arriba, sin
+  franja, con «Ya no es válida».
+- **Los pases ya guardados se ponen al día solos.** La huella del pase incluye
+  lo que dibuja la franja y la versión del diseño, así que la primera vuelta
+  después de publicar avisa a cada iPhone y este baja el pase nuevo. Cambiar el
+  nombre del programa también pone al día los pases, aunque el `pass.json` no
+  cambie.
+- Las letras de la franja usan Liberation Sans (viene en la imagen de Docker,
+  paquete `fonts-liberation`). Las demás letras del pase las pone el iPhone.
+
 ## Lo que garantiza
 
 - **Apagado por omisión, con dos llaves.** Sin la variable
@@ -146,8 +189,11 @@ certificado nuevo, porque el Pass Type ID es el mismo.
   se descarga de la página de lineamientos de marketing de Apple Wallet.
 - **El logo del negocio** sale del logo de la tienda (`https://…` o una ruta
   del propio Xabor), y se baja una vez cada 6 horas. Si no hay o no se puede
-  bajar, va el de Xabor. Cambiar la imagen en la MISMA dirección no avisa a los
-  iPhones: el logo nuevo llega con el siguiente cambio del pase.
+  bajar, el icono es el de Xabor y la franja lleva el nombre en letras. Cambiar
+  la imagen en la MISMA dirección no avisa a los iPhones: el logo nuevo llega
+  con el siguiente cambio del pase. Por lo mismo, si el logo no se pudo bajar
+  justo cuando un iPhone pidió el pase, ese iPhone se queda con la franja en
+  letras hasta el siguiente cambio (un punto más basta).
 
 ## Límites conocidos
 
@@ -167,6 +213,8 @@ certificado nuevo, porque el Pass Type ID es el mismo.
   `scripts/predeploy-181-rewards-wallet-apple.mjs`.
 - `src/services/rewardsWalletApple.js`: credenciales, el pase y su firma, el
   servicio web, los avisos por APNs y la vuelta de cada 5 minutos.
+- `src/services/rewardsWalletFranja.js`: la franja del diseño 2 (recortar el
+  logo y dibujar `strip.png`). No toca la base ni la red.
 - `src/services/rewardsWalletAppleRutas.js`:
   `GET /api/tarjeta/:codigo/apple-wallet` y el servicio web
   `/api/wallet-apple/v1/…` que define Apple.

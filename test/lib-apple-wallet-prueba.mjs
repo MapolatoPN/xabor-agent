@@ -87,6 +87,8 @@ export function revisarPkpass(buffer, { wwdrPem, certPem }) {
   const archivos = {};
   for (const e of zip.getEntries()) archivos[e.entryName] = e.getData();
   const manifiesto = JSON.parse(archivos['manifest.json'].toString('utf8'));
+  // Sin icon.png el iPhone no acepta el pase.
+  if (!archivos['icon.png']) throw new Error('el pase no trae icon.png');
   const nombres = Object.keys(archivos).filter((n) => n !== 'manifest.json' && n !== 'signature').sort();
   if (JSON.stringify(Object.keys(manifiesto).sort()) !== JSON.stringify(nombres)) {
     throw new Error(`el manifiesto no cubre exactamente los archivos: ${Object.keys(manifiesto)} vs ${nombres}`);
