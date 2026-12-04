@@ -216,7 +216,7 @@ export async function enviarNotificacionAltaBasico({ solicitudId, negocio, propi
   if (process.env.NODE_ENV !== 'production' || !RESEND_API_KEY) return { enviado:false, motivo:'proveedor_no_disponible' };
   const nombrePlan=plan==='pro'?'Pro':'Básico';
   const filas = [['Negocio',negocio],['Propietario',propietario],['Correo verificado',email],
-    ['Ciudad',ciudad||'No indicada'],[telefonoVerificado?'Celular verificado (SMS)':'Teléfono',telefono||'No indicado'],['Plan',nombrePlan],
+    ['Ciudad',ciudad||'No indicada'],[telefonoVerificado?'Celular verificado (WhatsApp)':'Teléfono',telefono||'No indicado'],['Plan',nombrePlan],
     ['Estado',diasPrueba>0?'Prueba de siete días':'Pendiente de contratación y pago']];
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto;line-height:1.6;color:#1a1a1a">
     <h1 style="font-size:22px">Nuevo negocio en Xabor ${nombrePlan}</h1>

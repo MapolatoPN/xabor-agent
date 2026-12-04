@@ -50,38 +50,19 @@ const remitenteSms = () => {
   const from = process.env.OTP_SMS_DESDE || process.env.TWILIO_PHONE_NUMBER || process.env.TWILIO_SMS_NUMBER;
   return from ? { from } : null;
 };
-// Twilio por su API REST con fetch (la misma llamada que hacía el SDK), para
-// que las pruebas puedan atenderla con un proveedor falso en loopback igual que
-// a Resend y Mercado Pago. Los errores de Twilio pueden citar números de
-// teléfono: se quitan del mensaje antes de que llegue al log.
-const sinTelefonos = (texto) => String(texto || '').replace(/\+?\d[\d\s-]{7,}\d/g, '[número]');
 const sms = {
   nombre: 'sms',
   disponible: () => Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && remitenteSms()),
   async enviar({ telefono, codigo, nombreNegocio }) {
-    const sid = process.env.TWILIO_ACCOUNT_SID;
+    const { default: twilio } = await import('twilio');
+    const client = twilio(process.env.TWILIO_ACCOUNT_SID, process.env.TWILIO_AUTH_TOKEN);
     // E.164 para un móvil mexicano: +52 + 10 dígitos.
     const to = `+${process.env.OTP_SMS_PREFIJO || '52'}${telefono}`;
-    const remitente = remitenteSms();
-    const form = new URLSearchParams({
-      To: to,
-      Body: `${nombreNegocio || 'Xabor'}: tu código de acceso es ${codigo}. Vence en 5 minutos. No lo compartas.`,
+    const r = await client.messages.create({
+      ...remitenteSms(), to,
+      body: `${nombreNegocio || 'Xabor'}: tu código de acceso es ${codigo}. Vence en 5 minutos. No lo compartas.`,
     });
-    if (remitente.messagingServiceSid) form.set('MessagingServiceSid', remitente.messagingServiceSid);
-    else form.set('From', remitente.from);
-    const resp = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
-      method: 'POST',
-      signal: AbortSignal.timeout(20000),
-      headers: {
-        Authorization: 'Basic ' + Buffer.from(`${sid}:${process.env.TWILIO_AUTH_TOKEN}`).toString('base64'),
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: form.toString(),
-    });
-    const r = await resp.json().catch(() => ({}));
-    if (!resp.ok || !r?.sid) {
-      throw new Error(`Twilio respondió ${resp.status}${r?.code ? ` (${r.code})` : ''}: ${sinTelefonos(r?.message) || 'sin confirmación del envío'}`);
-    }
+    if (!r?.sid) throw new Error('Twilio no confirmó el envío');
     return { canal: 'sms' };
   },
 };

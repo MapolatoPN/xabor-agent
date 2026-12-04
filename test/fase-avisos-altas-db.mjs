@@ -12,8 +12,8 @@ async function solicitud(){
   const telefono='56'+String(Date.now()%1e6).padStart(6,'0')+String(serie++%100).padStart(2,'0');
   await pool.query(`INSERT INTO solicitudes_registro_basico(email,token_hash,password_hash,nombre_propietario,nombre_negocio,telefono,expires_at)
     VALUES($1,$2,'QA_HASH_SIN_ACCESO','Propietario QA','Aviso alta QA',$3,now()+INTERVAL '30 minutes')`,[email,hashTokenRegistro(token),telefono]);
-  // El celular se confirma antes del alta; aquí el SMS lo atiende la prueba.
-  let codigo;await solicitarCodigoTelefono(token,{ip:'qa-'+randomUUID(),enviarSms:async m=>{codigo=m.codigo;}});
+  // El celular se confirma antes del alta; aquí el WhatsApp lo atiende la prueba.
+  let codigo;await solicitarCodigoTelefono(token,{ip:'qa-'+randomUUID(),enviar:async m=>{codigo=m.codigo;}});
   return {token,email,codigo};
 }
 test('la confirmación concurrente crea una sola alta y avisa después de que el COMMIT sea visible',async()=>{

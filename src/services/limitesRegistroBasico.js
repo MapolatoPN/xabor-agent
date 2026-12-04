@@ -20,10 +20,10 @@ export async function permitirRegistroBasico(req){
   await pool.query("DELETE FROM limites_registro_basico WHERE ventana<NOW()-INTERVAL '1 day'");
   return true;
 }
-// Códigos por SMS del alta: tope por celular entre TODAS las solicitudes (un
-// correo nuevo no reinicia la cuenta) y por IP. Cada SMS cuesta dinero.
+// Códigos por WhatsApp del alta: tope por celular entre TODAS las solicitudes
+// (un correo nuevo no reinicia la cuenta) y por IP. Meta cobra cada código.
 export async function permitirCodigoTelefono({telefono,ip}){
-  for(const [nombre,valor,limite] of [['sms-tel',telefono,3],['sms-ip',ip,6]]){
+  for(const [nombre,valor,limite] of [['codigo-tel',telefono,3],['codigo-ip',ip,6]]){
     if(!(await contarIntento(nombre,valor,limite)))return false;
   }
   return true;

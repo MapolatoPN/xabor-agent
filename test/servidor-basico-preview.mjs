@@ -13,7 +13,7 @@ if(!rows.length){
   await pool.query(`INSERT INTO solicitudes_registro_basico(email,token_hash,password_hash,nombre_propietario,nombre_negocio,telefono,expires_at)
     VALUES('qa-ui@ejemplo.invalid',$1,$2,'Persona sintética','Fonda La Esquina · QA','5555550100',NOW()+INTERVAL '30 minutes')`,
     [hashTokenRegistro(token),hashPassword('QaMostrador2026!')]);
-  let codigo;await solicitarCodigoTelefono(token,{enviarSms:async m=>{codigo=m.codigo;}});
+  let codigo;await solicitarCodigoTelefono(token,{enviar:async m=>{codigo=m.codigo;}});
   await confirmarRegistroBasico(token,{codigo});
 }
 await import('../src/server.js');

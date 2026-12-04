@@ -27,7 +27,7 @@ small{display:block;color:#69707c;line-height:1.5;margin-top:12px}
 <label for="email">Correo electrónico</label><input id="email" name="email" type="email" maxlength="320" autocomplete="email" required>
 <label for="password">Crea una contraseña</label><input id="password" name="password" type="password" minlength="10" maxlength="128" autocomplete="new-password" required>
 <label for="telefono">Celular</label><input id="telefono" name="telefono" type="tel" inputmode="tel" maxlength="25" autocomplete="tel-national" placeholder="10 dígitos" minlength="10" required aria-describedby="nota-telefono">
-<small id="nota-telefono" style="margin-top:6px">Te enviaremos un código por SMS para confirmar que es tuyo antes de crear el negocio.</small>
+<small id="nota-telefono" style="margin-top:6px">Te enviaremos un código por WhatsApp para confirmar que es tuyo antes de crear el negocio.</small>
 <label for="ciudad">Ciudad (opcional)</label><input id="ciudad" name="ciudad" maxlength="100" autocomplete="address-level2" placeholder="Piedras Negras">
 <label class="check"><input id="privacidad" type="checkbox" required><span>He leído y acepto el <a target="_blank" rel="noopener noreferrer" href="/aviso-privacidad.html">aviso de privacidad</a>.</span></label>
 <button id="enviar" type="submit" disabled>Verificar mi correo</button>
@@ -56,7 +56,7 @@ form.addEventListener('submit',async event=>{
  payload.aceptaAvisoPrivacidad=document.getElementById('privacidad').checked;
  try{const r=await fetch('/api/publico/registro-basico/solicitar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
  const d=await r.json();if(!r.ok){msg(d.error||'No pudimos iniciar el registro.');enviar.disabled=false;return}
- form.hidden=true;msg('Revisa tu correo. Si la dirección puede registrarse, recibirás un enlace; al abrirlo te enviaremos un código por SMS a tu celular.');
+ form.hidden=true;msg('Revisa tu correo. Si la dirección puede registrarse, recibirás un enlace; al abrirlo te enviaremos un código por WhatsApp a tu celular.');
  }catch{msg('No hay conexión. Intenta de nuevo.');enviar.disabled=false;}
 });
 </script></body></html>

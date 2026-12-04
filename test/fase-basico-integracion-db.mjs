@@ -11,9 +11,9 @@ assert.match(db.pathname,/^\/test_basico_/);
 assert.match(process.env.NODE_OPTIONS || '',/red-solo-local/);
 const { pool } = await import('../src/services/database.js');
 const { default: WebSocket } = await import('ws');
-const correos=[],smsEnviados=[];
+const correos=[],waEnviados=[];
 const contratos=new Map(), facturas=new Map(), pagos=new Map();
-let smsFalla=false;
+let waFalla=false;
 let altasMp=0, errorAltaMp=0, identidadMpValida=true, logs='', base, proceso;
 const firmaSecret='QA_WEBHOOK_SECRET_LOCAL_ONLY';
 const password='ClaveLocalDePrueba2026!';
@@ -24,10 +24,11 @@ const proveedor=createServer(async(req,res)=>{
   const url=new URL(req.url,'http://127.0.0.1');
   const salida=x=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(x));};
   if(url.pathname==='/api.resend.com/emails') {correos.push(body);return salida({id:randomUUID()});}
-  // Twilio falso: guarda el SMS para que la prueba lea el código.
-  if(/^\/api\.twilio\.com\/2010-04-01\/Accounts\/[^/]+\/Messages\.json$/.test(url.pathname)&&req.method==='POST') {
-    if(smsFalla){res.statusCode=400;return salida({code:21660,message:"Mismatch between the 'From' number +525500000000 and the account"});}
-    smsEnviados.push({...body,autorizacion:req.headers.authorization});res.statusCode=201;return salida({sid:'SMQA'+randomUUID().replace(/-/g,'')});
+  // Meta falso: guarda el WhatsApp para que la prueba lea el código.
+  if(/^\/graph\.facebook\.com\/v\d+\.0\/[^/]+\/messages$/.test(url.pathname)&&req.method==='POST') {
+    if(waFalla){res.statusCode=400;return salida({error:{code:132001,message:'Template name does not exist in the translation'}});}
+    waEnviados.push({...body,ruta:url.pathname,autorizacion:req.headers.authorization});
+    return salida({messaging_product:'whatsapp',messages:[{id:'wamid.QA'+randomUUID().replace(/-/g,'')}]});
   }
   if(url.pathname==='/api.mercadopago.com/users/me')return salida({id:10001,site_id:'MLM',tags:identidadMpValida?['test_user']:[],email:'vendedor@ejemplo.invalid'});
   if(url.pathname==='/api.mercadopago.com/preapproval'&&req.method==='POST') {
@@ -69,7 +70,7 @@ const request=async(path,{method='GET',body,cookie,headers={}}={})=>{
   const text=await r.text();let data;try{data=JSON.parse(text);}catch{data=text;}
   return {status:r.status,data,cookie:r.headers.get('set-cookie')?.split(';')[0],location:r.headers.get('location')};
 };
-// Un celular distinto por correo: el tope de SMS es por celular.
+// Un celular distinto por correo: el tope de códigos es por celular.
 const celulares=new Map();
 const celularDe=email=>{if(!celulares.has(email))celulares.set(email,'57'+String(Date.now()%1e6).padStart(6,'0')+String(celulares.size%100).padStart(2,'0'));return celulares.get(email);};
 const datos=email=>({nombreNegocio:'Fonda QA '+email.split('@')[0],nombrePropietario:'Persona de prueba',email,password,telefono:celularDe(email),aceptaAvisoPrivacidad:true});
@@ -77,18 +78,23 @@ const tokenCorreo=email=>{
   const c=correos.findLast(c=>c.to.includes(email));assert(c,'Debe existir correo en proveedor falso');
   return c.html.match(/\?token=([a-f0-9]{64})/)[1];
 };
-// Paso 2 del alta: con el enlace se pide el código y se lee del SMS falso.
-async function codigoSms(token,email,headers={}){
-  const antes=smsEnviados.length;
+// El código va en el cuerpo y en el botón «Copiar código» de la plantilla.
+const codigoDe=wa=>{
+  const [cuerpo,boton]=wa.template.components,codigo=cuerpo.parameters[0].text;
+  assert.match(codigo,/^\d{6}$/);assert.equal(boton.parameters[0].text,codigo);return codigo;
+};
+// Paso 2 del alta: con el enlace se pide el código y se lee del WhatsApp falso.
+async function codigoWa(token,email,headers={}){
+  const antes=waEnviados.length;
   const r=await request('/api/publico/registro-basico/codigo',{method:'POST',headers,body:{token}});
   assert.equal(r.status,202,JSON.stringify(r.data));assert.equal(r.data.codigo,undefined);
-  assert.equal(smsEnviados.length,antes+1,'Debe salir un SMS');
-  const sms=smsEnviados.at(-1);assert.equal(sms.To,'+52'+celularDe(email));
-  return sms.Body.match(/\b(\d{6})\b/)[1];
+  assert.equal(waEnviados.length,antes+1,'Debe salir un WhatsApp');
+  const wa=waEnviados.at(-1);assert.equal(wa.to,'52'+celularDe(email));
+  return codigoDe(wa);
 }
 async function registrar(email) {
   assert.equal((await request('/api/publico/registro-basico/solicitar',{method:'POST',body:datos(email)})).status,202);
-  const token=tokenCorreo(email),codigo=await codigoSms(token,email);
+  const token=tokenCorreo(email),codigo=await codigoWa(token,email);
   assert.equal((await request('/api/publico/registro-basico/confirmar',{method:'POST',body:{token,codigo}})).status,201);
   const login=await request('/api/auth/negocio/login',{method:'POST',body:{email,password}});
   assert.equal(login.status,200,JSON.stringify(login.data));assert(login.cookie);
@@ -120,7 +126,7 @@ test('Xabor Básico: HTTP real + PostgreSQL, proveedores simulados sin red exter
   const {confirmarRegistroBasico,solicitarCodigoTelefono,hashTokenRegistro}=await import('../src/services/registroBasico.js');
   await pool.query(`INSERT INTO solicitudes_registro_basico(email,token_hash,password_hash,nombre_propietario,nombre_negocio,telefono,expires_at)
    VALUES($1,$2,$3,'QA piloto','QA piloto sintético',$4,NOW()+INTERVAL '30 minutes')`,[emailPiloto,hashTokenRegistro(tokenPiloto),hashPassword(password),celularDe(emailPiloto)]);
-  let codigoPiloto;await solicitarCodigoTelefono(tokenPiloto,{ip:'qa-piloto-'+randomUUID(),enviarSms:async m=>{codigoPiloto=m.codigo;}});
+  let codigoPiloto;await solicitarCodigoTelefono(tokenPiloto,{ip:'qa-piloto-'+randomUUID(),enviar:async m=>{codigoPiloto=m.codigo;}});
   await confirmarRegistroBasico(tokenPiloto,{codigo:codigoPiloto});
   const {rows:[piloto]}=await pool.query('SELECT id AS usuario_id,negocio_id FROM usuarios WHERE email=$1',[emailPiloto]);
   proceso=spawn(process.execPath,['src/server.js'],{env:{...process.env,
@@ -133,10 +139,10 @@ test('Xabor Básico: HTTP real + PostgreSQL, proveedores simulados sin red exter
     XABOR_ALTA_BASICO_MODO:'publico',XABOR_ALTA_BASICO_EMAIL_PERMITIDO:'solo-invitado@ejemplo.invalid',
     XABOR_PILOTO_COBRO_NEGOCIO_ID:piloto.negocio_id,XABOR_PILOTO_COBRO_USUARIO_ID:piloto.usuario_id,
     XABOR_BASICO_QA:'SI',XABOR_QA_PROVEEDORES_URL:'http://127.0.0.1:'+proveedor.address().port,
-    // El código del celular sale por el Twilio falso (api.twilio.com se
-    // redirige al proveedor local); las credenciales no son reales.
-    OTP_PROVEEDOR:'sms',TWILIO_ACCOUNT_SID:'ACQA00000000000000000000000000000',TWILIO_AUTH_TOKEN:'QA_TWILIO_NO_REAL',
-    TWILIO_PHONE_NUMBER:'+525500000000',TWILIO_SMS_NUMBER:'',OTP_SMS_DESDE:'',OTP_SMS_MESSAGING_SERVICE:'',
+    // El código del celular sale por el Meta falso (graph.facebook.com se
+    // redirige al proveedor local); el token no es real.
+    XABOR_ALTA_WA_PHONE_ID:'1000000000001',XABOR_ALTA_WA_TOKEN:'QA_META_TOKEN_NO_REAL',
+    XABOR_ALTA_WA_PLANTILLA:'xabor_codigo_alta_qa',XABOR_ALTA_WA_IDIOMA:'',META_GRAPH_BASE_URL:'',
     NODE_OPTIONS:process.env.NODE_OPTIONS+' --import=./test/basico-proveedores-locales.mjs',
   },stdio:['ignore','pipe','pipe']});
   proceso.stdout.on('data',c=>{logs=(logs+c).slice(-12000);});
@@ -175,8 +181,8 @@ test('Xabor Básico: HTTP real + PostgreSQL, proveedores simulados sin red exter
       const token=tokenCorreo(email);
       const sinCodigo=await request('/api/publico/registro-basico/confirmar',{method:'POST',body:{token}});
       assert.equal(sinCodigo.status,400);assert.equal(sinCodigo.data.code,'CODIGO_REQUERIDO');
-      assert.equal((await pool.query('SELECT 1 FROM usuarios WHERE email=$1',[email])).rowCount,0,'Sin el código del SMS no hay cuenta');
-      const codigo=await codigoSms(token,email);
+      assert.equal((await pool.query('SELECT 1 FROM usuarios WHERE email=$1',[email])).rowCount,0,'Sin el código del WhatsApp no hay cuenta');
+      const codigo=await codigoWa(token,email);
       const rs=await Promise.all([1,2].map(()=>request('/api/publico/registro-basico/confirmar',{method:'POST',body:{token,codigo}})));
       assert.deepEqual(rs.map(x=>x.status).sort(),[201,410]);
       const login=await request('/api/auth/negocio/login',{method:'POST',body:{email,password}});
@@ -793,7 +799,7 @@ test('Xabor Básico: HTTP real + PostgreSQL, proveedores simulados sin red exter
       assert.equal((await pool.query('SELECT plan_solicitado FROM solicitudes_registro_basico WHERE negocio_id=$1',[a.negocioId])).rows[0].plan_solicitado,'basico');
       const body={...datos(email),plan:'pro',montoMensual:1,diasPrueba:90,rol:'superadmin',modulos:['voz']};
       assert.equal((await request('/api/publico/registro-basico/solicitar',{method:'POST',headers:headersPro,body})).status,202);
-      const token=tokenCorreo(email),codigo=await codigoSms(token,email,headersPro);
+      const token=tokenCorreo(email),codigo=await codigoWa(token,email,headersPro);
       assert.equal((await request('/api/publico/registro-basico/confirmar',{method:'POST',headers:headersPro,body:{token,codigo,plan:'basico'}})).status,201);
       const login=await request('/api/auth/negocio/login',{method:'POST',headers:headersPro,body:{email,password}});assert.equal(login.status,200);
       const {rows:[u]}=await pool.query('SELECT id,negocio_id FROM usuarios WHERE email=$1',[email]);
@@ -808,35 +814,40 @@ test('Xabor Básico: HTTP real + PostgreSQL, proveedores simulados sin red exter
       const avisos=()=>correos.filter(m=>m.to.includes('dueno-qa@ejemplo.invalid')&&m.html.includes(email));
       for(let i=0;i<50&&!avisos().length;i++)await new Promise(r=>setTimeout(r,50));
       assert.equal(avisos().length,1);assert(avisos()[0].subject.includes('Pro'));assert(avisos()[0].html.includes('Pendiente de contratación y pago'));
-      assert(avisos()[0].html.includes('Celular verificado (SMS)'));assert(avisos()[0].html.includes(celularDe(email)));
+      assert(avisos()[0].html.includes('Celular verificado (WhatsApp)'));assert(avisos()[0].html.includes(celularDe(email)));
     });
-    await t.test('celular obligatorio y verificado por SMS: el número es el del registro y un código equivocado no crea nada',async()=>{
+    await t.test('celular obligatorio y verificado por WhatsApp: el número es el del registro y un código equivocado no crea nada',async()=>{
       const email='cel-'+marca+'@ejemplo.invalid',headers={'X-Forwarded-For':'198.18.22.1'};
       const sinCel=await request('/api/publico/registro-basico/solicitar',{method:'POST',headers,body:{...datos(email),telefono:''}});
       assert.equal(sinCel.status,400);assert.equal(sinCel.data.code,'CONTACTO_INVALIDO');
       assert.equal(correos.filter(m=>m.to.includes(email)).length,0,'Sin celular no sale el correo');
       assert.equal((await request('/api/publico/registro-basico/solicitar',{method:'POST',headers,body:{...datos(email),telefono:'+52 1 '+celularDe(email)}})).status,202);
       const token=tokenCorreo(email);
-      // Mandar otro número en /codigo no cambia a dónde va el SMS.
-      const antes=smsEnviados.length;
+      // Mandar otro número en /codigo no cambia a dónde va el WhatsApp.
+      const antes=waEnviados.length;
       const r=await request('/api/publico/registro-basico/codigo',{method:'POST',headers,body:{token,telefono:'5599999999'}});
       assert.equal(r.status,202);assert.deepEqual(Object.keys(r.data).sort(),['ok','terminacion','vigenciaMinutos']);
       assert.equal(r.data.terminacion,celularDe(email).slice(-4));
-      const sms=smsEnviados[antes];assert.equal(smsEnviados.length,antes+1);assert.equal(sms.To,'+52'+celularDe(email));
-      assert.equal(sms.From,'+525500000000');assert.match(sms.autorizacion,/^Basic /);
-      const codigo=sms.Body.match(/\b(\d{6})\b/)[1],malo=String((Number(codigo)+1)%1e6).padStart(6,'0');
+      const wa=waEnviados[antes];assert.equal(waEnviados.length,antes+1);assert.equal(wa.to,'52'+celularDe(email));
+      // Sale del número de Xabor configurado, con su plantilla y su token.
+      assert.match(wa.ruta,/^\/graph\.facebook\.com\/v\d+\.0\/1000000000001\/messages$/);
+      assert.equal(wa.autorizacion,'Bearer QA_META_TOKEN_NO_REAL');
+      assert.equal(wa.type,'template');assert.equal(wa.template.name,'xabor_codigo_alta_qa');assert.equal(wa.template.language.code,'es_MX');
+      const codigo=codigoDe(wa),malo=String((Number(codigo)+1)%1e6).padStart(6,'0');
       const rMalo=await request('/api/publico/registro-basico/confirmar',{method:'POST',headers,body:{token,codigo:malo}});
       assert.equal(rMalo.status,400);assert.equal(rMalo.data.code,'CODIGO_INVALIDO');
       assert.equal((await pool.query('SELECT 1 FROM usuarios WHERE email=$1',[email])).rowCount,0);
-      // Si Twilio rechaza, el usuario lo sabe y el código anterior deja de servir.
-      smsFalla=true;
+      // Si Meta rechaza, el usuario lo sabe, el motivo queda en el log y el código anterior deja de servir.
+      waFalla=true;
       try{
         const caido=await request('/api/publico/registro-basico/codigo',{method:'POST',headers,body:{token}});
-        assert.equal(caido.status,502);assert.equal(caido.data.code,'CODIGO_NO_ENVIADO');assert(!JSON.stringify(caido.data).includes('21660'));
-      }finally{smsFalla=false;}
+        assert.equal(caido.status,502);assert.equal(caido.data.code,'CODIGO_NO_ENVIADO');assert(!JSON.stringify(caido.data).includes('132001'));
+      }finally{waFalla=false;}
+      for(let i=0;i<40&&!logs.includes('(132001)');i++)await new Promise(r=>setTimeout(r,50));
+      assert(logs.includes('Meta respondió 400 (132001)'),'El motivo del rechazo queda en el log');
       const rViejo=await request('/api/publico/registro-basico/confirmar',{method:'POST',headers,body:{token,codigo}});
       assert.equal(rViejo.status,400);assert.equal(rViejo.data.code,'CODIGO_VENCIDO');
-      const nuevo=await codigoSms(token,email,headers);
+      const nuevo=await codigoWa(token,email,headers);
       assert.equal((await request('/api/publico/registro-basico/confirmar',{method:'POST',headers,body:{token,codigo:nuevo}})).status,201);
       const {rows:[s]}=await pool.query('SELECT telefono,telefono_verificado_at,codigo_telefono_hash FROM solicitudes_registro_basico WHERE email=$1',[email]);
       assert.equal(s.telefono,celularDe(email));assert(s.telefono_verificado_at);assert.equal(s.codigo_telefono_hash,null);

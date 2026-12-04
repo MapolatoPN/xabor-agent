@@ -23,7 +23,7 @@ on:
       - 'scripts/predeploy-163-selfonboarding.mjs'
       - 'migrations/184_alta_telefono_verificado*.sql'
       - 'scripts/predeploy-184-alta-telefono-verificado.mjs'
-      - 'src/services/otpProveedores.js'
+      - 'src/services/codigoAltaWhatsapp.js'
       - 'test/fase-alta-telefono-verificado*.mjs'
       - 'test/fase-selfonboarding-*.mjs'
       - 'src/services/pilotoCobroBasico.js'
@@ -121,7 +121,7 @@ jobs:
           node --check public/onboarding-autoservicio.js
           node --check scripts/predeploy-163-selfonboarding.mjs
           node --check scripts/predeploy-184-alta-telefono-verificado.mjs
-          node --check src/services/otpProveedores.js
+          node --check src/services/codigoAltaWhatsapp.js
           node --check src/services/registroBasicoRutas.js
           node --check src/services/registroBasicoValidacion.js
           node --check src/services/email.js
@@ -237,7 +237,7 @@ jobs:
         run: node --test test/fase-avisos-altas-db.mjs
         env:
           NODE_OPTIONS: --import=./test/red-solo-local.mjs
-      - name: Celular del alta verificado por SMS antes de crear el negocio
+      - name: Celular del alta verificado por WhatsApp antes de crear el negocio
         run: node --test test/fase-alta-telefono-verificado-db.mjs
         env:
           NODE_OPTIONS: --import=./test/red-solo-local.mjs

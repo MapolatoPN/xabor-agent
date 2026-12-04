@@ -55,8 +55,8 @@ export function registrarRutasRegistroBasico(app) {
         return res.status(202).json(salida);
       } catch (e) { return manejarError(res, e); }
     });
-  // Paso 2: con el enlace del correo se pide el código, que llega por SMS al
-  // celular escrito en el registro (el cuerpo no puede elegir otro número).
+  // Paso 2: con el enlace del correo se pide el código, que llega por WhatsApp
+  // al celular escrito en el registro (el cuerpo no puede elegir otro número).
   app.post('/api/publico/registro-basico/codigo',
     (_req,res,next)=>{res.set('Cache-Control','no-store');res.set('Referrer-Policy','no-referrer');next();},
     rateLimitMiddleware(req => `codigo-basico:${req.ip}`, 6, 15 * 60_000),

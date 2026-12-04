@@ -9,7 +9,7 @@ import { enviarCorreoVerificacionBasico, correoVerificacionBasicoDisponible, env
 import { ErrorRegistroBasico, validarRegistroBasico,correoRegistroBasicoPermitido,celularRegistro } from './registroBasicoValidacion.js';
 import { MODULOS_PLAN_BASICO } from './planBasico.js';
 import { ofertaAutoservicio, altaPlanHabilitada } from './planesAutoservicio.js';
-import { canalDisponible, enviarCodigo } from './otpProveedores.js';
+import { whatsappAltaDisponible, enviarCodigoAltaWhatsapp } from './codigoAltaWhatsapp.js';
 import { permitirCodigoTelefono } from './limitesRegistroBasico.js';
 export { ErrorRegistroBasico, validarRegistroBasico } from './registroBasicoValidacion.js';
 
@@ -19,21 +19,22 @@ const PRIVACIDAD_SHA256=createHash('sha256').update(readFileSync(new URL('../../
 
 export const hashTokenRegistro = token => createHash('sha256').update(token).digest('hex');
 
-// ─── Celular verificado con un código por SMS ──────────────────────────────
+// ─── Celular verificado con un código por WhatsApp ─────────────────────────
 // El negocio no se crea hasta que el celular de la solicitud confirma un
 // código. El número es el que se escribió en el registro: el navegador no
 // puede cambiarlo al pedir el código. En la base va solo el HMAC del código.
-const CODIGO_VIGENCIA_MIN = 5;      // lo que dice el SMS («Vence en 5 minutos»)
+const CODIGO_VIGENCIA_MIN = 5;      // lo que dice la plantilla («Vence en 5 minutos»)
 const CODIGO_LARGO = 6;
 const CODIGO_MAX_INTENTOS = 5;      // fallidos por código; después se quema
 const CODIGO_MAX_ENVIOS = 3;        // por solicitud; otro requiere registrarse otra vez
 
-// Solo SMS (la cuenta de Twilio de Xabor) o, fuera de producción, el canal de
-// desarrollo. WhatsApp no sirve aquí: sale con el número del negocio y en el
-// alta todavía no hay negocio. Sin canal, el alta queda cerrada.
+// El código sale por el WhatsApp de Xabor (codigoAltaWhatsapp.js). Fuera de
+// producción y sin ese número, por el registro del servidor (desarrollo). En
+// producción sin número de Xabor el alta queda cerrada. No depende de
+// OTP_PROVEEDOR: ese es el canal del código de la tienda.
 export function canalCodigoTelefono() {
-  const canal = canalDisponible();
-  return canal === 'sms' || canal === 'dev' ? canal : null;
+  if (whatsappAltaDisponible()) return 'whatsapp';
+  return process.env.NODE_ENV === 'production' ? null : 'dev';
 }
 export const codigoTelefonoDisponible = () => canalCodigoTelefono() !== null;
 
@@ -46,18 +47,22 @@ const enlaceInvalido = () => new ErrorRegistroBasico('ENLACE_INVALIDO', 'El enla
 const sinTelefono = () => new ErrorRegistroBasico('TELEFONO_REQUERIDO',
   'Esta solicitud no tiene un celular válido. Vuelve a registrarte con tu celular a 10 dígitos.', 409);
 
-async function enviarSmsRegistro({ telefono, codigo }) {
+async function enviarCodigoRegistro({ telefono, codigo }) {
   const canal = canalCodigoTelefono();
-  if (!canal) throw new ErrorRegistroBasico('CODIGO_NO_DISPONIBLE', 'La verificación del celular no está disponible por el momento. Intenta más tarde.', 503);
-  return enviarCodigo({ canal, telefono, codigo, nombreNegocio: 'Xabor' });
+  if (canal === 'whatsapp') return enviarCodigoAltaWhatsapp({ telefono, codigo });
+  if (canal === 'dev') {
+    console.log(`[registro-basico dev] código ${codigo} para el celular …${telefono.slice(-4)}`);
+    return { canal: 'dev' };
+  }
+  throw new ErrorRegistroBasico('CODIGO_NO_DISPONIBLE', 'La verificación del celular no está disponible por el momento. Intenta más tarde.', 503);
 }
 
 // Paso 2 del alta: quien tiene el enlace del correo pide el código, que llega
-// por SMS al celular de la solicitud. `enviarSms` solo lo inyectan pruebas y
+// por WhatsApp al celular de la solicitud. `enviar` solo lo inyectan pruebas y
 // scripts internos; por HTTP siempre sale por el canal configurado.
-export async function solicitarCodigoTelefono(token, { enviarSms, ip = '', exigirHabilitado = false } = {}) {
+export async function solicitarCodigoTelefono(token, { enviar, ip = '', exigirHabilitado = false } = {}) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw enlaceInvalido();
-  if (!enviarSms && !codigoTelefonoDisponible()) {
+  if (!enviar && !codigoTelefonoDisponible()) {
     throw new ErrorRegistroBasico('CODIGO_NO_DISPONIBLE', 'La verificación del celular no está disponible por el momento. Intenta más tarde.', 503);
   }
   const client = await pool.connect();
@@ -95,14 +100,14 @@ export async function solicitarCodigoTelefono(token, { enviarSms, ip = '', exigi
     throw e;
   } finally { client.release(); }
   try {
-    await (enviarSms || enviarSmsRegistro)({ telefono, codigo });
+    await (enviar || enviarCodigoRegistro)({ telefono, codigo });
   } catch (e) {
     // Un código que no salió no puede quedar vigente; se retira solo el nuestro.
     await pool.query(
       `UPDATE solicitudes_registro_basico SET codigo_telefono_hash = NULL, codigo_telefono_expira = NULL
         WHERE id = $1 AND codigo_telefono_hash = $2`, [solicitudId, hash]).catch(() => {});
     if (e instanceof ErrorRegistroBasico) throw e;
-    console.error('[registro-basico] No se pudo enviar el código por SMS:', e?.message || 'desconocido');
+    console.error('[registro-basico] No se pudo enviar el código por WhatsApp:', e?.message || 'desconocido');
     throw new ErrorRegistroBasico('CODIGO_NO_ENVIADO', 'No pudimos enviarte el código. Intenta de nuevo en un momento.', 502);
   }
   // Ni el código ni el número completo vuelven al navegador.
@@ -183,10 +188,10 @@ export async function confirmarRegistroBasico(token, { codigo, notificarAlta = e
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
     throw enlaceInvalido();
   }
-  // El código del SMS es obligatorio: no hay forma de crear el negocio sin él.
+  // El código del WhatsApp es obligatorio: no hay forma de crear el negocio sin él.
   const cod = (typeof codigo === 'string' || typeof codigo === 'number') ? String(codigo).replace(/\D/g, '') : '';
   if (cod.length !== CODIGO_LARGO) {
-    throw new ErrorRegistroBasico('CODIGO_REQUERIDO', 'Escribe el código de 6 dígitos que te enviamos por SMS.', 400);
+    throw new ErrorRegistroBasico('CODIGO_REQUERIDO', 'Escribe el código de 6 dígitos que te enviamos por WhatsApp.', 400);
   }
   const client = await pool.connect();
   let cerrada = false;
@@ -213,7 +218,7 @@ export async function confirmarRegistroBasico(token, { codigo, notificarAlta = e
          WHERE id = $1`, [solicitud.id, intentos, CODIGO_MAX_INTENTOS]);
       await client.query('COMMIT'); cerrada = true;
       throw new ErrorRegistroBasico('CODIGO_INVALIDO', intentos >= CODIGO_MAX_INTENTOS
-        ? 'Código incorrecto. Pide uno nuevo.' : 'Código incorrecto. Revisa el SMS e inténtalo de nuevo.', 400);
+        ? 'Código incorrecto. Pide uno nuevo.' : 'Código incorrecto. Revisa el WhatsApp e inténtalo de nuevo.', 400);
     }
     const { rows: usuarios } = await client.query('SELECT 1 FROM usuarios WHERE lower(email) = $1', [solicitud.email]);
     if (usuarios.length) {

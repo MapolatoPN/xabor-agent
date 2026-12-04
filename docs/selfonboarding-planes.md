@@ -24,30 +24,53 @@ ni se convierten contratos Básico en Pro automáticamente.
 
 ## Celular verificado (migración 184)
 
-El celular es obligatorio y se confirma con un código por SMS antes de crear
-el negocio. El orden es: el registro guarda el celular a 10 dígitos y manda el
-enlace al correo; el enlace abre `/activar-basico`, donde «Enviarme el código»
-manda un SMS al celular **guardado en la solicitud** (el navegador no puede
-elegir otro número); con el código correcto se crea el negocio.
+El celular es obligatorio y se confirma con un código por WhatsApp antes de
+crear el negocio. El orden es: el registro guarda el celular a 10 dígitos y
+manda el enlace al correo; el enlace abre `/activar-basico`, donde «Enviarme
+el código» manda un WhatsApp al celular **guardado en la solicitud** (el
+navegador no puede elegir otro número); con el código correcto se crea el
+negocio.
 
 - El código tiene 6 dígitos y vence en 5 minutos. En la base va solo su HMAC.
 - Cinco intentos fallidos lo queman. Pedir otro revoca el anterior.
-- Topes: 3 SMS por solicitud, 3 por celular y 6 por IP cada 15 minutos
+- Topes: 3 códigos por solicitud, 3 por celular y 6 por IP cada 15 minutos
   (compartidos entre réplicas en `limites_registro_basico`). Registrarse otra
-  vez con otro correo no reinicia el tope del celular.
-- Abrir el enlace no manda SMS: hay que pulsar el botón (los filtros de correo
-  que abren enlaces no gastan mensajes).
-- El aviso de alta al dueño dice «Celular verificado (SMS)».
+  vez con otro correo no reinicia el tope del celular. Meta cobra cada código.
+- Abrir el enlace no manda nada: hay que pulsar el botón (los filtros de
+  correo que abren enlaces no gastan mensajes).
+- El aviso de alta al dueño dice «Celular verificado (WhatsApp)».
 
-El SMS sale por la cuenta de Twilio de Xabor con el mismo proveedor que el
-código de la tienda (`OTP_PROVEEDOR=sms`, `TWILIO_ACCOUNT_SID`,
-`TWILIO_AUTH_TOKEN` y el remitente `OTP_SMS_MESSAGING_SERVICE`,
-`OTP_SMS_DESDE` o `TWILIO_PHONE_NUMBER`). WhatsApp no sirve aquí porque sale
-con el número del negocio y en el alta todavía no hay negocio. **Sin canal de
-SMS el alta queda cerrada**: `/estado` responde `habilitado:false` y
-`/solicitar` responde 503. Que el canal esté configurado no prueba que Twilio
-entregue: si rechaza, el alta responde «No pudimos enviarte el código» y el
-motivo queda en el log sin números de teléfono.
+### El número de WhatsApp de Xabor
+
+El código sale con un número **de Xabor**, no con el de un negocio: en el alta
+todavía no hay negocio (`src/services/codigoAltaWhatsapp.js`). No depende de
+`OTP_PROVEEDOR` ni de Twilio, que son del código de la tienda. Variables de
+Railway:
+
+| Variable | Qué es |
+| --- | --- |
+| `XABOR_ALTA_WA_PHONE_ID` | El *phone_number_id* del número de Xabor (WhatsApp Manager › Números de teléfono, o «Configuración de la API»). |
+| `XABOR_ALTA_WA_TOKEN` | Token de un usuario del sistema del portafolio de Xabor con `whatsapp_business_messaging` sobre esa cuenta. Uno permanente evita el vencimiento de 60 días de los tokens del registro insertado. |
+| `XABOR_ALTA_WA_PLANTILLA` | Nombre de la plantilla aprobada. |
+| `XABOR_ALTA_WA_IDIOMA` | Idioma de la plantilla; `es_MX` si falta. |
+
+La plantilla se crea en WhatsApp Manager con categoría **Autenticación**,
+entrega «Copiar código», idioma *Spanish (MEX)*; se recomienda marcar el aviso
+de seguridad y el vencimiento de 5 minutos. El servidor la llena con el código
+en el cuerpo y en el botón.
+
+Ese número **no se da de alta como canal de ningún negocio**. El webhook
+descarta los mensajes que llegan a un `phone_number_id` sin negocio, así que si
+alguien le contesta no despierta a ningún bot.
+
+**Sin las tres primeras variables, en producción el alta queda cerrada**:
+`/estado` responde `habilitado:false` y `/solicitar` responde 503. Fuera de
+producción el código se escribe en el log del servidor. Que el canal esté
+configurado no prueba que Meta entregue: si Meta rechaza (plantilla no
+aprobada, token vencido), el alta responde «No pudimos enviarte el código» y el
+motivo (estado HTTP y código de Meta) queda en el log sin números de teléfono.
+Si el celular no tiene WhatsApp, Meta acepta el envío y no lo entrega: la
+página le pide a la persona revisar que ese número tenga WhatsApp.
 
 ## Contratación y acceso
 

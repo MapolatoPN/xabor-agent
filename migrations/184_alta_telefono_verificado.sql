@@ -1,5 +1,5 @@
 -- 184 (4-dic-2026): el alta autónoma confirma el celular con un código por
--- SMS antes de crear el negocio. Aditiva: cinco columnas en las solicitudes,
+-- WhatsApp antes de crear el negocio. Aditiva: cinco columnas en las solicitudes,
 -- vacías o en cero para todas las filas. No cambia negocios, usuarios,
 -- contratos ni cobros; las altas ya consumidas quedan como estaban.
 --

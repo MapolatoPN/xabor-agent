@@ -1,4 +1,4 @@
-// Alta autónoma con celular verificado (184), contra PostgreSQL local. El SMS
+// Alta autónoma con celular verificado (184), contra PostgreSQL local. El WhatsApp
 // lo atiende un enviador inyectado: aquí se prueba qué guarda y qué exige el
 // servidor, no el transporte (eso está en fase-alta-telefono-verificado).
 //
@@ -8,8 +8,8 @@
 //   OK    con el código correcto nace el negocio y queda la constancia
 //   VEN   un código vencido no sirve
 //   AJENO el código de una solicitud no abre otra
-//   TOPE  tres SMS por solicitud y por celular; un correo nuevo no lo reinicia
-//   FALLA si el SMS no sale, el código no queda vigente
+//   TOPE  tres códigos por solicitud y por celular; un correo nuevo no lo reinicia
+//   FALLA si el WhatsApp no sale, el código no queda vigente
 //   VIEJA una solicitud sin celular no puede terminar
 //   DOS   dos confirmaciones a la vez: una alta
 import './entorno-superadmin-local.mjs';
@@ -33,7 +33,7 @@ const fila = async id => (await pool.query('SELECT * FROM solicitudes_registro_b
 const sinAviso = { notificarAlta: async () => ({ enviado: true }) };
 async function pedir(s, ip = 'qa-' + randomUUID()) {
   const enviados = [];
-  const r = await solicitarCodigoTelefono(s.token, { ip, enviarSms: async m => { enviados.push(m); } });
+  const r = await solicitarCodigoTelefono(s.token, { ip, enviar: async m => { enviados.push(m); } });
   return { r, codigo: enviados.at(-1)?.codigo, enviados };
 }
 const otro = c => String((Number(c) + 1) % 1e6).padStart(6, '0');
@@ -115,7 +115,7 @@ test('AJENO el código de una solicitud no abre otra con el mismo celular', asyn
   assert.equal((await confirmarRegistroBasico(a.token, { ...sinAviso, codigo: ca })).ok, true, 'en su solicitud sí abre');
 });
 
-test('TOPE tres SMS por solicitud y tres por celular entre solicitudes', async () => {
+test('TOPE tres códigos por solicitud y tres por celular entre solicitudes', async () => {
   const telefono = celular();
   const a = await solicitud({ telefono });
   for (let i = 0; i < 3; i++) await pedir(a);
@@ -130,11 +130,11 @@ test('TOPE tres SMS por solicitud y tres por celular entre solicitudes', async (
   await assert.rejects(pedir(await solicitud(), ip), e => e.code === 'CODIGO_DEMASIADOS');
 });
 
-test('FALLA si el SMS no sale, no queda un código vigente y se dice sin detalles', async () => {
+test('FALLA si el WhatsApp no sale, no queda un código vigente y se dice sin detalles', async () => {
   const s = await solicitud();
   let codigo;
-  await assert.rejects(solicitarCodigoTelefono(s.token, { ip: 'qa-' + randomUUID(), enviarSms: async m => { codigo = m.codigo; throw Error('Twilio respondió 400 (21660)'); } }),
-    e => e.code === 'CODIGO_NO_ENVIADO' && e.status === 502 && !/21660/.test(e.message));
+  await assert.rejects(solicitarCodigoTelefono(s.token, { ip: 'qa-' + randomUUID(), enviar: async m => { codigo = m.codigo; throw Error('Meta respondió 400 (132001)'); } }),
+    e => e.code === 'CODIGO_NO_ENVIADO' && e.status === 502 && !/132001/.test(e.message));
   assert.equal((await fila(s.id)).codigo_telefono_hash, null);
   await assert.rejects(confirmarRegistroBasico(s.token, { ...sinAviso, codigo }), e => e.code === 'CODIGO_VENCIDO');
 });
@@ -146,14 +146,16 @@ test('VIEJA una solicitud sin celular, o con uno inválido, no puede pedir códi
     await assert.rejects(pedir(s), e => e.code === 'TELEFONO_REQUERIDO' && e.status === 409);
     await assert.rejects(confirmarRegistroBasico(s.token, { ...sinAviso, codigo: '123456' }), e => e.code === 'TELEFONO_REQUERIDO');
   }
-  await assert.rejects(solicitarCodigoTelefono('0'.repeat(64), { enviarSms: async () => {} }), e => e.code === 'ENLACE_INVALIDO');
-  await assert.rejects(solicitarCodigoTelefono('no-es-token', { enviarSms: async () => {} }), e => e.code === 'ENLACE_INVALIDO');
+  await assert.rejects(solicitarCodigoTelefono('0'.repeat(64), { enviar: async () => {} }), e => e.code === 'ENLACE_INVALIDO');
+  await assert.rejects(solicitarCodigoTelefono('no-es-token', { enviar: async () => {} }), e => e.code === 'ENLACE_INVALIDO');
 });
 
-test('CERRADA en producción sin canal de SMS no se registra nadie ni se pide código', async () => {
-  const antes = { NODE_ENV: process.env.NODE_ENV, OTP_PROVEEDOR: process.env.OTP_PROVEEDOR };
+test('CERRADA en producción sin el WhatsApp de Xabor no se registra nadie ni se pide código', async () => {
+  const VARS = ['NODE_ENV', 'OTP_PROVEEDOR', 'XABOR_ALTA_WA_PHONE_ID', 'XABOR_ALTA_WA_TOKEN', 'XABOR_ALTA_WA_PLANTILLA'];
+  const antes = Object.fromEntries(VARS.map(k => [k, process.env[k]]));
   const s = await solicitud();
-  Object.assign(process.env, { NODE_ENV: 'production' }); delete process.env.OTP_PROVEEDOR;
+  // Con el OTP_PROVEEDOR de la tienda puesto sigue cerrada: no es su canal.
+  Object.assign(process.env, { NODE_ENV: 'production', OTP_PROVEEDOR: 'sms' }); for (const k of VARS.slice(2)) delete process.env[k];
   try {
     const email = 'cerrada-' + randomUUID() + '@ejemplo.invalid';
     await assert.rejects(solicitarRegistroBasico({ nombreNegocio: 'Fonda QA', nombrePropietario: 'Persona QA', email,

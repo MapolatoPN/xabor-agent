@@ -445,7 +445,7 @@ const SCRIPTS = [
   // al final porque se publica después de la 181; no depende de ella.
   '183-rewards-visitas',
   // 184 (4-dic-2026): el alta autónoma confirma el celular con un código por
-  // SMS. Aditiva: cinco columnas en solicitudes_registro_basico, vacías o en
+  // WhatsApp. Aditiva: cinco columnas en solicitudes_registro_basico, vacías o en
   // cero. Va antes del binario: pedir y comprobar el código las leen y las
   // escriben. Va al final porque se publica después de la 183; no depende de
   // ella (solo de la 150 y la 163 del alta).
