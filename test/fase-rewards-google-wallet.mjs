@@ -341,9 +341,10 @@ try {
     assert.ok(i180 > runner.indexOf("'179-rewards-tarjetas'"), 'la 180 va después de la 179 (depende de ella)');
     assert.strictEqual(runner.split("'180-rewards-wallet'").length - 1, 1, 'la 180 aparece dos veces');
     // Detrás de la 180 solo va lo que se publicó después: la 182 (semana por
-    // enlace del checador, 4-dic) y la 181 (Apple Wallet, que depende de la 180).
+    // enlace del checador, 4-dic), la 181 (Apple Wallet, que depende de la 180)
+    // y la 183 (lealtad por visita).
     const detras = [...runner.slice(i180 + 5, runner.indexOf('];', i180)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map(m => m[1]);
-    assert.deepStrictEqual(detras, ['182-xecador-semana-enlace', '181-rewards-wallet-apple'], 'algo inesperado quedó después de la 180');
+    assert.deepStrictEqual(detras, ['182-xecador-semana-enlace', '181-rewards-wallet-apple', '183-rewards-visitas'], 'algo inesperado quedó después de la 180');
     const sql = leer('migrations', '180_rewards_wallet.sql').replace(/--[^\n]*/g, '').replace(/ON DELETE CASCADE/g, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE|ALTER)\b/i.test(sql), 'la 180 no es aditiva');
     assert.ok(/UNIQUE \(tarjeta_id, proveedor\)/.test(sql), 'falta un pase por tarjeta y proveedor');
@@ -533,6 +534,29 @@ try {
     const m2 = G.llamadas.length;
     await sincronizar();
     assert.strictEqual(desde(m2).length, 0, 'la segunda vuelta volvió a mandar');
+  });
+
+  // Modo visitas (migración 183): la vuelta lee las visitas de la base.
+  await t('SYNC', 'modo visitas: el saldo pasa a «N de M» y cada visita llega; volver a puntos también', async () => {
+    const visitas = (n) => pool.query('UPDATE rewards_accounts SET visitas_balance = $3 WHERE tenant_id = $1 AND telefono = $2', [NEG_T, T1, n]);
+    await visitas(3);
+    await pool.query("UPDATE rewards_config SET modo = 'visitas' WHERE tenant_id = $1", [NEG_T]);
+    try {
+      let s = await sincronizar();
+      assert.strictEqual(s.enviados, 1, JSON.stringify(s));
+      assert.deepStrictEqual(G.objetos.get(idObj(K1.id)).loyaltyPoints, { label: 'Visitas', balance: { string: '3 de 10' } });
+      await visitas(4);
+      s = await sincronizar();
+      assert.strictEqual(s.enviados, 1, `una visita nueva no llegó a Google: ${JSON.stringify(s)}`);
+      assert.strictEqual(G.objetos.get(idObj(K1.id)).loyaltyPoints.balance.string, '4 de 10');
+      assert.strictEqual((await paseDe(K1.id)).puntos_enviados, 300, 'puntos_enviados sigue siendo el saldo de puntos');
+    } finally {
+      await pool.query("UPDATE rewards_config SET modo = 'puntos' WHERE tenant_id = $1", [NEG_T]);
+      await visitas(0);
+    }
+    const s = await sincronizar();
+    assert.strictEqual(s.enviados, 1, 'volver a puntos no puso al día el pase');
+    assert.deepStrictEqual(G.objetos.get(idObj(K1.id)).loyaltyPoints, { label: 'Puntos', balance: { int: 300 } });
   });
 
   await t('SYNC', 'color y logo del negocio ponen al día la clase, no los objetos', async () => {

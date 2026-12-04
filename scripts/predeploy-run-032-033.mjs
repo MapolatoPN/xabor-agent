@@ -438,6 +438,12 @@ const SCRIPTS = [
   // encendida. Depende de la 180; va después de la 182 porque se publica
   // después (no depende de ella).
   '181-rewards-wallet-apple',
+  // 183 (4-dic-2026): lealtad por visita (tarjeta de sellos). Aditiva:
+  // columnas con su valor de fábrica, el modo nace en 'puntos' para todos, y
+  // la CHECK de tipos de movimiento admite cuatro tipos nuevos de visitas.
+  // Va antes del binario: acumular, canjear y mostrar leen esas columnas. Va
+  // al final porque se publica después de la 181; no depende de ella.
+  '183-rewards-visitas',
 ];
 
 for (const nombre of CHECKS) {

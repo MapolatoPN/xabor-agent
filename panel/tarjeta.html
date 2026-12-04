@@ -48,6 +48,10 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
 .gwallet-msg{text-align:center;font-size:13px;color:var(--aviso);margin:6px 0 0}
 .gwallet-msg:empty{display:none}
 .regla{margin-top:16px;padding:12px 14px;background:var(--superficie-2);border-radius:12px;font-size:14px;color:var(--texto-2)}
+.sellos{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 6px}
+.sello{width:30px;height:30px;border-radius:50%;border:2px solid var(--marca);flex:none}
+.sello.lleno{background:var(--marca)}
+.premio-listo{margin-top:6px;font-weight:700;color:var(--marca)}
 .aviso{margin-top:16px;padding:12px 14px;background:var(--aviso-bg);color:var(--aviso);border-radius:12px;font-size:14px}
 .pie{text-align:center;font-size:13px;color:var(--texto-3);margin-top:16px}
 .vacio{text-align:center;padding:48px 20px}
@@ -86,6 +90,11 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
       + '<rect width="' + lado + '" height="' + lado + '" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
   }
   function agrupar(c) { return c.slice(0, 4) + ' ' + c.slice(4, 8) + ' ' + c.slice(8); }
+  var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  function fechaLarga(f) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(f || ''));
+    return m ? Number(m[3]) + ' de ' + MESES[Number(m[2]) - 1] + ' de ' + m[1] : '';
+  }
 
   // Google Wallet (Fase 2): el servidor prepara el pase y devuelve el enlace
   // de Google. Solo se abre si de verdad es de pay.google.com.
@@ -162,12 +171,34 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
     var google = conGoogle
       ? '<button type="button" class="gwallet" id="gwallet">Agregar a Google Wallet</button><p class="gwallet-msg" id="gwallet-msg" role="status"></p>'
       : '';
+    // Modo visitas (migración 183): una tarjeta de sellos en lugar del saldo.
+    var v = t.modo === 'visitas' ? (t.visitas || {}) : null;
+    var resumen, instr;
+    if (v) {
+      var meta = Number(v.meta) || 10, sellos = Math.min(Number(v.sellos) || 0, meta), circulos = '';
+      for (var i = 0; i < meta; i++) circulos += '<span class="sello' + (i < sellos ? ' lleno' : '') + '"></span>';
+      var estado = Number(v.premios) > 0
+        ? '<div class="premio-listo">¡Premio listo! Pide tus ' + esc(dinero(v.premio)) + ' de descuento en caja.</div>'
+        : '<div class="nivel">Te ' + (Number(v.faltan) === 1 ? 'falta 1 visita' : 'faltan ' + esc(v.faltan) + ' visitas') + ' para tu premio de ' + esc(dinero(v.premio)) + '.</div>';
+      resumen = '<div class="saldo"><b>' + esc(sellos) + ' de ' + esc(meta) + '</b><span>visitas</span></div>'
+        + '<div class="sellos" aria-hidden="true">' + circulos + '</div>' + estado;
+      instr = 'Muestra este código en caja para sumar tu visita o cobrar tu premio.';
+      var ant = v.puntosAnteriores;
+      regla = '<div class="regla">Cada compra de ' + esc(dinero(v.compraMinima)) + ' o más suma una visita (una por día). Con '
+        + esc(meta) + ' visitas ganas ' + esc(dinero(v.premio)) + ' de descuento.'
+        + (ant ? '<br>Además tienes ' + esc((Number(ant.puntos) || 0).toLocaleString('es-MX')) + ' puntos de antes'
+          + (ant.hasta ? ', que puedes usar hasta el ' + esc(fechaLarga(ant.hasta)) : '') + '.' : '')
+        + '</div>';
+    } else {
+      resumen = '<div class="saldo"><b>' + esc((Number(t.puntos) || 0).toLocaleString('es-MX')) + '</b><span>puntos</span></div>'
+        + '<div class="nivel">' + nivelTxt + '</div>';
+      instr = 'Muestra este código en caja para sumar o canjear tus puntos.';
+    }
     app.innerHTML = '<div class="tarjeta">' + franja + '<div class="cuerpo">' + hola
-      + '<div class="saldo"><b>' + esc((Number(t.puntos) || 0).toLocaleString('es-MX')) + '</b><span>puntos</span></div>'
-      + '<div class="nivel">' + nivelTxt + '</div>'
+      + resumen
       + '<div class="qr-caja">' + qrSvg(t.qr) + '</div>'
       + '<div class="codigo">' + esc(agrupar(t.codigo || '')) + '</div>'
-      + '<p class="instr">Muestra este código en caja para sumar o canjear tus puntos.</p>'
+      + '<p class="instr">' + instr + '</p>'
       + apple + google
       + regla + '</div></div>'
       + '<div class="pie">' + (conGoogle || conApple

@@ -30,10 +30,10 @@
 //     y el trabajo reintenta (después de 5 fallos seguidos, una vez por hora).
 import { createSign, createHash } from 'crypto';
 import { pool } from './database.js';
-import { sqlCuentaVigente, calcularNivel } from './rewardsService.js';
+import { sqlCuentaVigente, calcularNivel, fechaLegible } from './rewardsService.js';
 import { esEntornoProductivo } from './entornoProductivo.js';
 import {
-  CLAVE_TARJETA_QR, leerBandera, datosNegocioTarjeta, datosTarjetaVigente,
+  CLAVE_TARJETA_QR, leerBandera, datosNegocioTarjeta, datosTarjetaVigente, visitasDeTarjeta,
 } from './rewardsTarjeta.js';
 
 export const CLAVE_WALLET_GOOGLE = 'rewards_wallet_google_v1';
@@ -180,7 +180,49 @@ export function claseDeseada(cred, neg) {
   };
 }
 
-export function objetoDeseado(cred, { negocioId, tarjetaId, codigo, nombre, puntos, nivel }) {
+const pesosGoogle = (v) => `$${Number.isInteger(v) ? v.toLocaleString('es-MX') : Number(v || 0).toFixed(2)}`;
+
+/**
+ * Modo visitas (migración 183): el saldo es «4 de 10» (texto, Google lo
+ * admite) y los módulos dicen el premio, lo que falta y las reglas.
+ */
+function modulosDeVisitas(v) {
+  const premio = pesosGoogle(Number(v.premio) || 0);
+  const minima = Number(v.compraMinima) || 0;
+  const mods = [{
+    id: 'premio',
+    header: v.premios > 0 ? 'Tu premio' : 'Premio',
+    body: v.premios > 0
+      ? `¡Listo! ${premio} de descuento: pídelo en caja.`
+      : `${premio} de descuento al juntar ${v.meta} visitas. Te ${v.faltan === 1 ? 'falta 1 visita' : `faltan ${v.faltan} visitas`}.`,
+  }, {
+    id: 'reglas', header: 'Cómo funciona',
+    body: `${minima > 0 ? `Cada compra de ${pesosGoogle(minima)} o más` : 'Cada compra'} suma una visita (una por día). Muestra esta tarjeta en caja.`,
+  }];
+  if (v.puntosAnteriores) {
+    const a = v.puntosAnteriores;
+    mods.push({
+      id: 'puntos_anteriores', header: 'Tus puntos de antes',
+      body: `Tienes ${a.puntos} puntos${a.hasta ? `: puedes canjearlos en caja hasta el ${fechaLegible(a.hasta)}` : ' que puedes canjear en caja'}.`,
+    });
+  }
+  return mods;
+}
+
+export function objetoDeseado(cred, { negocioId, tarjetaId, codigo, nombre, puntos, nivel, programa, visitas }) {
+  const v = visitasDeTarjeta({ programa, puntos, visitas });
+  if (v) {
+    return {
+      id: idObjeto(cred.issuerId, tarjetaId),
+      classId: idClase(cred.issuerId, negocioId),
+      state: 'ACTIVE',
+      accountName: corto(nombre, 40) || 'Cliente',
+      accountId: agrupar(codigo),
+      loyaltyPoints: { label: 'Visitas', balance: { string: `${v.sellos} de ${v.meta}` } },
+      barcode: { type: 'QR_CODE', value: codigo, alternateText: agrupar(codigo) },
+      textModulesData: modulosDeVisitas(v),
+    };
+  }
   const textoNivel = nivel
     ? `${nivel.emoji || ''} ${nivel.nombre || ''}`.trim() + (nivel.siguiente ? ` · faltan ${nivel.falta} pts para ${nivel.siguiente}` : '')
     : '';
@@ -292,11 +334,11 @@ export async function enlaceGoogleWallet(texto) {
 const SQL_PASES = `
   SELECT p.id, p.objeto_id, p.huella, p.estado_enviado,
          t.id::text AS tarjeta_id, t.codigo, t.negocio_id::text AS negocio_id, t.revocada_at,
-         per.nombre, per.puntos_balance, per.puntos_acumulados_total
+         per.nombre, per.puntos_balance, per.puntos_acumulados_total, per.visitas_balance
     FROM rewards_wallet_pases p
     JOIN rewards_tarjetas t ON t.id = p.tarjeta_id
     LEFT JOIN LATERAL (
-      SELECT COALESCE(a.nombre, cl.nombre) AS nombre, a.puntos_balance, a.puntos_acumulados_total
+      SELECT COALESCE(a.nombre, cl.nombre) AS nombre, a.puntos_balance, a.puntos_acumulados_total, a.visitas_balance
         FROM rewards_accounts a
         LEFT JOIN clientes_negocio cl ON cl.negocio_id::text = a.tenant_id AND cl.telefono = right(a.telefono, 10)
        WHERE a.tenant_id = t.negocio_id::text AND right(a.telefono, 10) = t.telefono
@@ -377,13 +419,14 @@ export async function sincronizarPasesGoogle({ maximo = 200 } = {}) {
           negocioId: r.negocio_id, tarjetaId: r.tarjeta_id, codigo: r.codigo, nombre: nombreDePila(r.nombre),
           puntos: parseInt(r.puntos_balance, 10) || 0,
           nivel: { nombre: nivel.nombre, emoji: nivel.emoji, siguiente: nivel.siguiente, falta: nivel.falta },
+          programa: neg.programa, visitas: parseInt(r.visitas_balance, 10) || 0,
         });
         const huella = huellaDe(objeto);
         if (r.huella === huella && r.estado_enviado === 'ACTIVE') continue;
         llamadas++;
         const s = await enviarObjeto(cred, objeto);
         if (!ok(s)) { await anotarFallo(r.id, `objeto ${s}`); resumen.errores++; continue; }
-        await anotarEnvio(r.id, { estado: 'ACTIVE', puntos: objeto.loyaltyPoints.balance.int, huella });
+        await anotarEnvio(r.id, { estado: 'ACTIVE', puntos: parseInt(r.puntos_balance, 10) || 0, huella });
         resumen.enviados++;
       } catch (e) {
         resumen.errores++;

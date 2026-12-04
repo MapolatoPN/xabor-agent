@@ -25,7 +25,10 @@
 //     el teléfono.
 import { randomInt } from 'crypto';
 import { pool, obtenerEstadoModulo } from './database.js';
-import { obtenerConfig, calcularNivel, telefonoRewards, sqlCuentaVigente } from './rewardsService.js';
+import {
+  obtenerConfig, calcularNivel, telefonoRewards, sqlCuentaVigente,
+  esModoVisitas, estadoVisitas, puntosViejosCanjeables, fechaTexto,
+} from './rewardsService.js';
 import { generarMatrizQr } from './autofacturaQr.js';
 
 export const CLAVE_TARJETA_QR = 'rewards_tarjeta_qr_v1';
@@ -104,7 +107,7 @@ async function personaInscrita(ejecutor, negocioId, tel10) {
   const { rows: [p] } = await ejecutor.query(
     `SELECT a.id AS account_id, a.telefono, COALESCE(a.nombre, cn.nombre) AS nombre,
             a.puntos_balance, a.puntos_acumulados_total, a.created_at AS rewards_desde,
-            a.inscrito_at, a.inscripcion_origen
+            a.visitas_balance, a.inscrito_at, a.inscripcion_origen
        FROM rewards_accounts a
        LEFT JOIN clientes_negocio cn ON cn.negocio_id::text = a.tenant_id AND cn.telefono = right(a.telefono, 10)
       WHERE a.tenant_id = $1 AND right(a.telefono, 10) = $2
@@ -224,6 +227,7 @@ export async function clientesPorTarjeta(texto, negocioId) {
     telefono: p.telefono, nombre: p.nombre, ultima_visita: null,
     account_id: p.account_id, puntos_balance: p.puntos_balance,
     puntos_acumulados_total: p.puntos_acumulados_total,
+    visitas_balance: parseInt(p.visitas_balance, 10) || 0,
     rewards_activo: true, rewards_desde: p.rewards_desde,
     inscrito: true, inscrito_at: p.inscrito_at, inscripcion_origen: p.inscripcion_origen,
     por_tarjeta: true,
@@ -288,8 +292,26 @@ export async function datosTarjetaVigente(texto) {
     codigo,
     nombre: nombreDePila(p.nombre),
     puntos: parseInt(p.puntos_balance, 10) || 0,
+    visitas: parseInt(p.visitas_balance, 10) || 0,
     nivel: { nombre: nivel.nombre, emoji: nivel.emoji, siguiente: nivel.siguiente, falta: nivel.falta },
   };
+}
+
+/**
+ * Modo visitas (migración 183): la tarjeta de sellos de una tarjeta vigente,
+ * y los puntos de antes solo si todavía se canjean y alcanzan para un bloque
+ * (unos puntos que ya no se pueden usar no se presumen). null en modo puntos.
+ */
+export function visitasDeTarjeta(d) {
+  const config = d?.programa?.config;
+  if (!esModoVisitas(config)) return null;
+  const e = estadoVisitas(d.visitas, config);
+  const minimo = parseInt(config.canje_minimo, 10) || 100;
+  const puntos = parseInt(d.puntos, 10) || 0;
+  const anteriores = puntos >= minimo && puntosViejosCanjeables(config)
+    ? { puntos, hasta: fechaTexto(config.puntos_canje_hasta), canjeMinimo: minimo, valorPunto: parseFloat(config.puntos_por_peso) || 0 }
+    : null;
+  return { ...e, puntosAnteriores: anteriores };
 }
 
 /**
@@ -307,15 +329,19 @@ export async function tarjetaPublica(texto, { walletDe = null } = {}) {
     pausado: d.programa.pausado,
   };
   if (d.programa.pausado) return base;
-  const publica = {
-    ...base,
-    codigo: d.codigo,
-    puntos: d.puntos,
-    nivel: d.nivel,
-    canjeMinimo: parseInt(d.programa.config.canje_minimo, 10) || 100,
-    valorPunto: parseFloat(d.programa.config.puntos_por_peso) || 0,
-    qr: generarMatrizQr(d.codigo, { nivel: 'M' }),
-  };
+  const visitas = visitasDeTarjeta(d);
+  const publica = visitas
+    ? { ...base, modo: 'visitas', codigo: d.codigo, visitas, qr: generarMatrizQr(d.codigo, { nivel: 'M' }) }
+    : {
+      ...base,
+      modo: 'puntos',
+      codigo: d.codigo,
+      puntos: d.puntos,
+      nivel: d.nivel,
+      canjeMinimo: parseInt(d.programa.config.canje_minimo, 10) || 100,
+      valorPunto: parseFloat(d.programa.config.puntos_por_peso) || 0,
+      qr: generarMatrizQr(d.codigo, { nivel: 'M' }),
+    };
   if (walletDe) publica.wallet = await walletDe(d.negocioId);
   return publica;
 }

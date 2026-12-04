@@ -69,6 +69,89 @@ export function MAPA_CANAL_CONFIG(config) {
   };
 }
 
+// ─── Modo del programa: puntos o visitas (migración 183) ─────────────────────
+// Mario (4-dic): «yo esperaba que, más que rewards o puntos, fuera por
+// visita». En modo 'visitas' cada compra de al menos `visitas_compra_minima`
+// suma UNA visita (máximo una por día y por persona) y `visitas_meta` visitas
+// dan un premio de `visitas_premio` pesos, que se cobra en caja. Los puntos de
+// antes se conservan y se pueden canjear hasta `puntos_canje_hasta`; ya no se
+// ganan más. El modo es por negocio y nace en 'puntos'.
+export const MODOS_REWARDS = ['puntos', 'visitas'];
+export const ZONA_REWARDS = 'America/Matamoros';
+
+export function esModoVisitas(config) {
+  return config?.modo === 'visitas';
+}
+
+/** El día de hoy en la hora del negocio, como 'AAAA-MM-DD'. */
+export function hoyLocal(ahora = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONA_REWARDS, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(ahora);
+}
+
+/**
+ * Una columna DATE como 'AAAA-MM-DD', o null. node-postgres convierte un DATE
+ * en un Date a la medianoche LOCAL del servidor: leerlo con los getters
+ * locales da el mismo día sin importar la zona del contenedor (con
+ * toISOString, un servidor al este de UTC lo correría un día hacia atrás).
+ */
+export function fechaTexto(v) {
+  if (v == null || v === '') return null;
+  if (v instanceof Date) {
+    if (Number.isNaN(v.getTime())) return null;
+    return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
+  }
+  const s = String(v).trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
+  // Un día que no existe (31 de febrero) no se acepta.
+  const d = new Date(`${s}T12:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : null;
+}
+
+// La fila de configuración con el modo y la fecha ya en su forma: sin la 183
+// (una base vieja) el modo es 'puntos', como siempre.
+function normalizarFilaConfig(fila) {
+  if (!fila) return fila;
+  return {
+    ...fila,
+    modo: MODOS_REWARDS.includes(fila.modo) ? fila.modo : 'puntos',
+    puntos_canje_hasta: fechaTexto(fila.puntos_canje_hasta),
+  };
+}
+
+/**
+ * ¿Los puntos de antes todavía se pueden canjear? En modo puntos, siempre.
+ * En modo visitas, hasta `puntos_canje_hasta` inclusive (NULL = sin límite).
+ */
+export function puntosViejosCanjeables(config, ahora = new Date()) {
+  if (!esModoVisitas(config)) return true;
+  const hasta = fechaTexto(config?.puntos_canje_hasta);
+  return !hasta || hoyLocal(ahora) <= hasta;
+}
+
+const redondear2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+
+/**
+ * La tarjeta de sellos de una persona: cuántas visitas tiene, de cuántas, si
+ * ya tiene premio y cuántas le faltan. `sellos` es lo que se pinta (nunca más
+ * que la meta: con 12 visitas la tarjeta está llena y tiene un premio).
+ */
+export function estadoVisitas(visitasBalance, config) {
+  const meta = Math.max(1, parseInt(config?.visitas_meta, 10) || 10);
+  const visitas = Math.max(0, parseInt(visitasBalance, 10) || 0);
+  const premios = Math.floor(visitas / meta);
+  return {
+    visitas,
+    meta,
+    premios,
+    sellos: Math.min(visitas, meta),
+    faltan: premios > 0 ? 0 : meta - visitas,
+    premio: redondear2(config?.visitas_premio),
+    compraMinima: redondear2(config?.visitas_compra_minima),
+  };
+}
+
 // ─── Identidad: inscrito e identificado (saneamiento, fase 3) ────────────────
 // Decisión de Mario (21-nov): «Rewards NO se da a todos: solo acumula un
 // cliente inscrito e identificado». Y del prompt: «Comprar no inscribe» y
@@ -124,6 +207,7 @@ export function sqlPersonasRewards(param = '$1') {
                  min(a.inscrito_at) AS inscrito_at,
                  COALESCE(sum(a.puntos_balance), 0)::int AS saldo,
                  COALESCE(sum(a.puntos_acumulados_total), 0)::int AS acumulado,
+                 COALESCE(sum(a.visitas_balance), 0)::int AS visitas,
                  count(*)::int AS cuentas,
                  min(a.created_at) AS alta
             FROM rewards_accounts a
@@ -299,14 +383,55 @@ export async function obtenerConfig(tenantId = DEFAULT_TENANT) {
     'SELECT * FROM rewards_config WHERE tenant_id = $1',
     [tenantId]
   );
-  return rows[0] || null;
+  return normalizarFilaConfig(rows[0]) || null;
 }
+
+const CAMPOS_VISITAS = ['modo', 'visitas_meta', 'visitas_premio', 'visitas_compra_minima', 'puntos_canje_hasta'];
 
 const CAMPOS_CONFIG_PERMITIDOS = [
   'nombre_programa','activo','monto_por_punto','puntos_por_peso',
   'canje_minimo','canal_mostrador','canal_whatsapp','canal_telefono',
-  'canal_rappi','canal_tienda','vigencia_dias'
+  'canal_rappi','canal_tienda','vigencia_dias', ...CAMPOS_VISITAS,
 ];
+
+/**
+ * Los campos del modo visitas que vienen en `datos`, ya validados. Un valor
+ * fuera de rango se rechaza con su motivo (no se recorta a escondidas): un
+ * error de captura no puede regalar premios ni dejarlos inalcanzables.
+ */
+export function normalizarConfigVisitas(datos) {
+  const r = {};
+  const d = datos || {};
+  if ('modo' in d) {
+    if (!MODOS_REWARDS.includes(d.modo)) throw new RewardsError('El programa es por «puntos» o por «visitas»', 'MODO_INVALIDO');
+    r.modo = d.modo;
+  }
+  if ('visitas_meta' in d) {
+    const n = Number(d.visitas_meta);
+    if (!Number.isInteger(n) || n < 2 || n > 50) throw new RewardsError('Las visitas para el premio van de 2 a 50', 'VISITAS_META_INVALIDA');
+    r.visitas_meta = n;
+  }
+  if ('visitas_premio' in d) {
+    const n = redondear2(d.visitas_premio);
+    if (!(n > 0) || n > 100000) throw new RewardsError('El premio debe ser de más de $0', 'VISITAS_PREMIO_INVALIDO');
+    r.visitas_premio = n;
+  }
+  if ('visitas_compra_minima' in d) {
+    const n = Number(d.visitas_compra_minima);
+    if (!Number.isFinite(n) || n < 0 || n > 100000) throw new RewardsError('La compra mínima para contar una visita no es válida', 'VISITAS_MINIMA_INVALIDA');
+    r.visitas_compra_minima = redondear2(n);
+  }
+  if ('puntos_canje_hasta' in d) {
+    const v = d.puntos_canje_hasta;
+    if (v === null || v === '' || v === undefined) r.puntos_canje_hasta = null;
+    else {
+      const f = fechaTexto(v);
+      if (!f) throw new RewardsError('La fecha para canjear los puntos anteriores no es válida', 'FECHA_INVALIDA');
+      r.puntos_canje_hasta = f;
+    }
+  }
+  return r;
+}
 
 /**
  * Guarda la configuración de Rewards de un negocio. UPSERT, no UPDATE.
@@ -369,6 +494,8 @@ export async function actualizarConfig(tenantId = DEFAULT_TENANT, datos) {
 
   const limpio = { ...datos };
   if (campos.includes('vigencia_dias')) limpio.vigencia_dias = normalizarVigenciaDias(datos.vigencia_dias);
+  Object.assign(limpio, normalizarConfigVisitas(
+    Object.fromEntries(campos.filter((c) => CAMPOS_VISITAS.includes(c)).map((c) => [c, datos[c]]))));
 
   const valores = campos.map(c => limpio[c]);
   const columnas = ['tenant_id', ...campos].join(', ');
@@ -401,7 +528,7 @@ export async function actualizarConfig(tenantId = DEFAULT_TENANT, datos) {
       }
     }
     await client.query('COMMIT');
-    return config || null;
+    return normalizarFilaConfig(config) || null;
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;
@@ -532,17 +659,20 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
   // `rewards_canje` es la señal, y es fiable porque lo escribe exactamente
   // el mismo acto que rebaja el total (cobrarPedidoActivo y
   // aplicarRewardsAlPedido); nunca aparece sin que el total ya esté neto.
+  // El premio de visitas (migración 183) también es dinero que el cliente no
+  // pagó: se resta igual que un canje de puntos.
   let montoCanjeado = 0;
   try {
-    const { rows: [canjePrev] } = await pool.query(
+    const { rows: canjesPrev } = await pool.query(
       `SELECT metadata FROM rewards_movements
-       WHERE folio_venta = $1 AND tipo = 'canje' AND tenant_id = $2`,
+       WHERE folio_venta = $1 AND tipo IN ('canje', 'premio') AND tenant_id = $2`,
       [folio, tenantId]
     );
-    if (canjePrev?.metadata) {
+    for (const canjePrev of canjesPrev) {
+      if (!canjePrev?.metadata) continue;
       const meta = typeof canjePrev.metadata === 'string'
         ? JSON.parse(canjePrev.metadata) : canjePrev.metadata;
-      montoCanjeado = parseFloat(meta.monto_descuento || 0);
+      montoCanjeado += parseFloat(meta.monto_descuento || 0);
     }
   } catch (_) { /* sin canje previo — continuar */ }
 
@@ -552,6 +682,13 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
       - parseFloat(pedido.propina || 0)
       - (totalYaNeto ? 0 : montoCanjeado)
   );
+
+  // Modo visitas: la compra suma una visita en vez de puntos. Mismos candados
+  // de arriba (módulo, programa, canal, cliente identificado y elegible).
+  if (esModoVisitas(config)) {
+    return acumularVisita({ folio, pedido, tenantId, config, tel10, telefono, canal, totalElegible });
+  }
+
   const puntos = calcularPuntos(totalElegible, config);
   if (puntos <= 0) {
     console.log(`[Rewards] $${totalElegible.toFixed(2)} elegible = 0 puntos — ${folio}`);
@@ -672,6 +809,147 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
   }
 }
 
+// ─── Visita (modo visitas, migración 183) ────────────────────────────────────
+// Una compra de al menos `visitas_compra_minima` (lo que el cliente pagó con
+// dinero, igual que los puntos) suma UNA visita, y solo una por día por
+// persona: dos compras el mismo día son una visita. El día es el de la hora
+// del negocio. Idempotente por folio (índice único de la 183): el
+// reconciliador o un reintento no suman dos veces.
+async function acumularVisita({ folio, pedido, tenantId, config, tel10, telefono, canal, totalElegible }) {
+  const minima = redondear2(config.visitas_compra_minima);
+  if (totalElegible + 0.009 < minima) {
+    console.log(`[Rewards] $${totalElegible.toFixed(2)} no llega a la compra mínima de $${minima.toFixed(2)} — sin visita para ${folio}`);
+    return null;
+  }
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    // El candado de la cuenta serializa dos compras del mismo cliente: la
+    // segunda ve la visita de la primera y no suma otra ese día.
+    const cuenta = await resolverCuenta(client, tenantId, tel10, { bloquear: true });
+    if (!cuenta || !cuenta.inscrito_at) {
+      await client.query('ROLLBACK');
+      console.log(`[Rewards] ${cuenta ? 'Cuenta sin inscribir' : 'Cliente no inscrito'} — comprar no inscribe: sin visita para ${folio}`);
+      return null;
+    }
+    if (await visitaDeHoy(client, cuenta.id)) {
+      await client.query('ROLLBACK');
+      console.log(`[Rewards] ${folio}: el cliente ya sumó su visita de hoy — no se suma otra`);
+      return { visitas: 0, yaVisitoHoy: true, telefono };
+    }
+
+    const anterior = parseInt(cuenta.visitas_balance, 10) || 0;
+    const posterior = anterior + 1;
+    const mov = await client.query(
+      `INSERT INTO rewards_movements
+         (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
+          folio_venta, usuario, motivo, metadata)
+       VALUES ($1, $2, 'visita', 1, $3, $4, $5, 'sistema', 'Visita por compra', $6)
+       ON CONFLICT (tenant_id, folio_venta, tipo)
+         WHERE tipo IN ('visita', 'premio') DO NOTHING`,
+      [cuenta.id, tenantId, anterior, posterior, folio,
+        JSON.stringify({ total_venta: pedido.total, canal, cliente: cuenta.telefono, unidad: 'visitas' })]);
+    if (mov.rowCount === 0) {
+      await client.query('COMMIT');
+      console.log(`[Rewards] ${folio} ya tenía su visita — no se suma de nuevo`);
+      return { visitas: 0, visitasBalance: anterior, telefono, yaAcreditado: true };
+    }
+    await client.query(
+      `UPDATE rewards_accounts
+          SET visitas_balance = $1, visitas_total = visitas_total + 1, updated_at = NOW()
+        WHERE id = $2`,
+      [posterior, cuenta.id]);
+    await client.query('COMMIT');
+
+    const e = estadoVisitas(posterior, config);
+    console.log(`[Rewards] ✅ ${folio} — ${telefono} +1 visita → ${e.sellos}/${e.meta}${e.premios ? ' (premio listo)' : ''}`);
+
+    // Aviso por WhatsApp con las credenciales PROPIAS del negocio, igual que
+    // el de puntos (nunca el caché global del bot). Si no hay, se omite.
+    (async () => {
+      const { obtenerCredencialesWhatsappNegocio } = await import('./database.js');
+      const credenciales = await obtenerCredencialesWhatsappNegocio(tenantId);
+      if (!credenciales) {
+        console.log(`[Rewards] Aviso de visita omitido — sin integración de WhatsApp propia para este negocio (folio ${folio})`);
+        return;
+      }
+      const { enviarMensaje } = await import('../channels/whatsapp-meta.js');
+      return enviarMensaje(telefono, textoVisitaSumada(config, e), credenciales);
+    })().catch(err => console.error(`[Rewards] Error enviando el aviso de visita (folio ${folio}):`, err.message));
+
+    return { visitas: 1, visitasBalance: posterior, telefono, premioListo: e.premios > 0 };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (err.code === '23505') {
+      console.log(`[Rewards] Duplicado ignorado — ${folio} ya tenía su visita`);
+      return null;
+    }
+    console.error(`[Rewards] FALLO_VISITA folio=${folio} negocio=${tenantId} cliente=${telefono} code=${err.code || 'sin_code'} :: ${err.message}`);
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+// ¿Esta cuenta ya sumó una visita hoy (hora del negocio)? Una visita cuyo
+// reverso existe (venta cancelada) ya no cuenta: el día queda libre.
+async function visitaDeHoy(ejecutor, accountId) {
+  const { rows: [r] } = await ejecutor.query(
+    `SELECT EXISTS (
+       SELECT 1 FROM rewards_movements m
+        WHERE m.account_id = $1 AND m.tipo = 'visita'
+          AND (m.created_at AT TIME ZONE $2)::date = (NOW() AT TIME ZONE $2)::date
+          AND NOT EXISTS (SELECT 1 FROM rewards_movements r
+                           WHERE r.tenant_id = m.tenant_id AND r.tipo = 'visita_reverso'
+                             AND r.metadata->>'movimiento_original_id' = m.id::text)) AS ya`,
+    [accountId, ZONA_REWARDS]);
+  return !!r?.ya;
+}
+
+/**
+ * Lo que la caja puede ofrecerle a una cuenta INSCRITA en esta venta: los
+ * bloques de puntos (en modo visitas, solo hasta su fecha) y, en modo
+ * visitas, la tarjeta de sellos, si hay premio y si cabe en la venta, y si
+ * esta compra sumaría una visita. Es solo para pintar: lo que se cobra lo
+ * vuelven a decidir registrarCanje y acumularPuntos.
+ */
+export async function disponibleEnCaja(cuenta, totalVenta, config, tenantId = DEFAULT_TENANT) {
+  const total = Math.max(0, Number(totalVenta) || 0);
+  const saldo = parseInt(cuenta?.puntos_balance, 10) || 0;
+  const base = { puntos_balance: saldo, ...calcularBloquesDisponibles(saldo, total, config) };
+  if (!esModoVisitas(config)) return base;
+  const e = estadoVisitas(cuenta?.visitas_balance, config);
+  const yaHoy = cuenta?.id ? await visitaDeHoy(pool, cuenta.id) : false;
+  return {
+    ...base,
+    modo: 'visitas',
+    visitas: e.visitas,
+    meta: e.meta,
+    sellos: e.sellos,
+    faltan: e.faltan,
+    premios: e.premios,
+    premio: { monto: e.premio, disponible: e.premios > 0, cabe: e.premios > 0 && total + 0.009 >= e.premio },
+    compra_minima: e.compraMinima,
+    ya_visito_hoy: yaHoy,
+    suma_visita: !yaHoy && total + 0.009 >= e.compraMinima,
+    puntos_hasta: fechaTexto(config.puntos_canje_hasta),
+  };
+}
+
+const pesos = (n) => {
+  const v = redondear2(n);
+  return `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
+};
+
+/** El texto del aviso de WhatsApp al sumar una visita. */
+export function textoVisitaSumada(config, e) {
+  const programa = config?.nombre_programa || 'Rewards';
+  if (e.premios > 0) {
+    return `🎉 ¡Completaste tu tarjeta de ${programa}! Llevas *${e.sellos} de ${e.meta} visitas*.\n\nYa tienes tu premio de *${pesos(e.premio)}*: pídelo en caja en tu próxima visita.`;
+  }
+  return `🎉 ¡Sumaste una visita en ${programa}! Llevas *${e.sellos} de ${e.meta}*.\n\nTe ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu premio de ${pesos(e.premio)}.`;
+}
+
 // ─── Estadísticas generales (panel admin) ────────────────────────────────────
 /**
  * LAS cifras de Rewards de un negocio (punto 16): la pestaña Rewards y la
@@ -709,21 +987,30 @@ export async function cifrasRewards(tenantId) {
       (SELECT COALESCE(sum(puntos) FILTER (WHERE tipo = 'acumulacion'), 0)
          FROM rewards_movements WHERE tenant_id = $1)::int                        AS emitidos,
       (SELECT COALESCE(sum(abs(puntos)) FILTER (WHERE tipo = 'canje'), 0)
-         FROM rewards_movements WHERE tenant_id = $1)::int                        AS canjeados
+         FROM rewards_movements WHERE tenant_id = $1)::int                        AS canjeados,
+      (SELECT COALESCE(sum(visitas), 0) FROM p WHERE inscrito)::int               AS visitas_inscritos,
+      (SELECT COALESCE(sum(a.visitas_total), 0) FROM rewards_accounts a
+        WHERE a.tenant_id = $1 AND ${sqlCuentaVigente('a')})::int                 AS visitas_emitidas,
+      (SELECT COALESCE(sum(a.premios_canjeados_total), 0) FROM rewards_accounts a
+        WHERE a.tenant_id = $1 AND ${sqlCuentaVigente('a')})::int                 AS premios
   `, [tid]);
   return {
     inscritos: r.inscritos, saldoInscritos: r.saldo_inscritos,
     sinInscribir: r.sin_inscribir, saldoSinInscribir: r.saldo_sin_inscribir,
     fueraDelPrograma: r.fuera, saldoFuera: r.saldo_fuera,
     puntosEmitidos: r.emitidos, puntosCanjeados: r.canjeados,
+    // Modo visitas (183): sellos de los inscritos hoy, visitas sumadas y
+    // premios cobrados.
+    visitasInscritos: r.visitas_inscritos, visitasEmitidas: r.visitas_emitidas, premiosCanjeados: r.premios,
   };
 }
 
 // La forma que el panel ya leía, construida de las cifras únicas.
 // `clientes_inscritos` y `saldo_total` son ahora los de los INSCRITOS.
 export async function obtenerResumenRewards(tenantId = DEFAULT_TENANT) {
-  const c = await cifrasRewards(tenantId);
+  const [c, config] = await Promise.all([cifrasRewards(tenantId), obtenerConfig(tenantId)]);
   return {
+    modo:               config?.modo || 'puntos',
     clientes_inscritos: c.inscritos,
     puntos_emitidos:    c.puntosEmitidos,
     puntos_canjeados:   c.puntosCanjeados,
@@ -732,6 +1019,9 @@ export async function obtenerResumenRewards(tenantId = DEFAULT_TENANT) {
     saldo_sin_inscribir: c.saldoSinInscribir,
     fuera_del_programa: c.fueraDelPrograma,
     saldo_fuera:        c.saldoFuera,
+    visitas_actuales:   c.visitasInscritos,
+    visitas_emitidas:   c.visitasEmitidas,
+    premios_canjeados:  c.premiosCanjeados,
   };
 }
 
@@ -755,6 +1045,7 @@ export async function buscarClientesRewards(q, tenantId = DEFAULT_TENANT, { todo
       a.telefono, a.nombre,
       CASE WHEN c.negocio_id::text = $1 THEN c.ultima_visita ELSE NULL END AS ultima_visita,
       a.id AS account_id, a.puntos_balance, a.puntos_acumulados_total,
+      a.visitas_balance, a.visitas_total, a.premios_canjeados_total,
       a.activo AS rewards_activo, a.created_at AS rewards_desde,
       (a.inscrito_at IS NOT NULL) AS inscrito, a.inscrito_at, a.inscripcion_origen
     FROM rewards_accounts a
@@ -785,6 +1076,7 @@ export async function listarClientesRewards(tenantId = DEFAULT_TENANT) {
     )
     SELECT pr.telefono, COALESCE(pr.nombre, cn.nombre) AS nombre,
            pr.id AS account_id, p.saldo AS puntos_balance, p.acumulado AS puntos_acumulados_total,
+           p.visitas AS visitas_balance,
            TRUE AS rewards_activo, p.alta AS rewards_desde,
            p.inscrito, p.inscrito_at, p.cuentas
       FROM p
@@ -814,6 +1106,7 @@ export async function obtenerPerfilRewards(telefono, tenantId = DEFAULT_TENANT) 
       a.telefono, a.nombre, a.updated_at AS ultima_actividad_rewards,
       a.id AS account_id, a.puntos_balance, a.puntos_acumulados_total,
       a.puntos_canjeados_total, a.activo AS rewards_activo, a.created_at AS rewards_desde,
+      a.visitas_balance, a.visitas_total, a.premios_canjeados_total,
       (a.inscrito_at IS NOT NULL) AS inscrito, a.inscrito_at, a.inscripcion_origen
     FROM rewards_accounts a
     WHERE a.tenant_id = $1
@@ -866,6 +1159,8 @@ export async function obtenerMovimientosRecientes(tenantId = DEFAULT_TENANT, lim
 // sin exceder el total de la venta.
 export function calcularBloquesDisponibles(puntosBalance, totalVenta, config) {
   if (!config || !config.activo) return { bloques: 0, puntos: 0, valor: 0 };
+  // Modo visitas: los puntos de antes solo se canjean hasta su fecha.
+  if (!puntosViejosCanjeables(config)) return { bloques: 0, puntos: 0, valor: 0 };
   const min   = parseInt(config.canje_minimo) || 100;
   const valor = parseFloat(config.puntos_por_peso) || 0.5;
   const valorPorBloque = min * valor;
@@ -880,7 +1175,13 @@ export function calcularBloquesDisponibles(puntosBalance, totalVenta, config) {
 // Se llama SINCRÓNICAMENTE cuando el staff confirma un pedido con puntos aplicados.
 // Retorna { puntos, monto, balancePosterior } o null si ya fue procesado.
 // Lanza error si saldo insuficiente o puntos inválidos — el caller debe manejarlos.
-export async function registrarCanje(folio, telefono, puntosACanjear, usuario, tenantId = DEFAULT_TENANT) {
+//
+// `opciones.tipo` (migración 183): 'premio' cobra el premio de visitas en vez
+// de puntos. Sin él, manda la intención guardada en el pedido
+// (`datos.rewards_pendiente.tipo`): así el cobro de un pedido por cobrar,
+// que solo pasa telefono y puntos, cobra lo que la caja reservó. Un error al
+// leerla se propaga: nunca se cobran puntos por un premio a ciegas.
+export async function registrarCanje(folio, telefono, puntosACanjear, usuario, tenantId = DEFAULT_TENANT, opciones = {}) {
   // 0. Mismo gate de negocio_modulos que acumularPuntos -- el canje
   // también se dispara desde el flujo de pedidos (POS presencial), fuera
   // de las rutas gateadas por requireModulo('rewards').
@@ -891,6 +1192,15 @@ export async function registrarCanje(folio, telefono, puntosACanjear, usuario, t
 
   const config = await obtenerConfig(tenantId);
   if (!config || !config.activo) throw new Error('Rewards desactivado');
+
+  const tipo = opciones?.tipo != null ? opciones.tipo : await tipoCanjePendiente(folio, tenantId);
+  if (tipo === 'premio') return registrarPremio(folio, telefono, usuario, tenantId, config);
+  if (tipo !== 'puntos') throw new Error('Tipo de canje inválido');
+
+  // Modo visitas: los puntos de antes solo hasta su fecha.
+  if (!puntosViejosCanjeables(config)) {
+    throw new Error(`Los puntos anteriores se podían canjear hasta el ${fechaTexto(config.puntos_canje_hasta)}`);
+  }
 
   const min = parseInt(config.canje_minimo) || 100;
   if (puntosACanjear % min !== 0)   throw new Error(`Los puntos deben ser múltiplo de ${min}`);
@@ -942,33 +1252,9 @@ export async function registrarCanje(folio, telefono, puntosACanjear, usuario, t
     // antes de consumir puntos. La tienda volverá a estampar los mismos datos
     // de forma idempotente; si el folio ya no está activo (histórico), no se
     // inventa una fila ni se bloquea el canje.
-    const { rows: [pedidoActivo] } = await client.query(
-      `SELECT datos FROM pedidos_activos
-        WHERE folio = $1 AND negocio_id = $2 FOR UPDATE`,
-      [folio, tenantId]);
-    if (pedidoActivo) {
-      const datosPedido = pedidoActivo.datos || {};
-      const yaEstampado = datosPedido.rewards_canje != null;
-      const totalOriginal = Number(datosPedido.total);
-      const totalFinal = yaEstampado || !Number.isFinite(totalOriginal)
-        ? totalOriginal
-        : Math.max(0, Math.round((totalOriginal - montoCanje) * 100) / 100);
-      const descuentos = construirDesgloseDescuentos({
-        manual: datosPedido.descuentos?.manual || null,
-        promociones: datosPedido.descuentos?.promociones || [],
-        rewards: { monto: montoCanje, puntos: puntosACanjear },
-      });
-      const parche = {
-        ...(Number.isFinite(totalFinal) ? { total: totalFinal } : {}),
-        rewards_canje: { puntos: puntosACanjear, monto: montoCanje, usuario },
-        descuentos,
-      };
-      await client.query(
-        `UPDATE pedidos_activos
-            SET datos = datos || $3::jsonb, updated_at = NOW()
-          WHERE folio = $1 AND negocio_id = $2`,
-        [folio, tenantId, JSON.stringify(parche)]);
-    }
+    await estamparCanjeEnPedido(client, folio, tenantId, {
+      monto: montoCanje, puntos: puntosACanjear, snapshot: { puntos: puntosACanjear, monto: montoCanje, usuario },
+    });
 
     await client.query('COMMIT');
     console.log(`[Rewards] Canje: ${folio} — ${telefono} -${puntosACanjear} pts ($${montoCanje} desc)`);
@@ -986,20 +1272,158 @@ export async function registrarCanje(folio, telefono, puntosACanjear, usuario, t
   }
 }
 
+// El neto y el snapshot del canje en la fila operativa de la venta (si existe).
+// Lo comparten el canje de puntos y el premio de visitas. `pedidoActivo` se
+// puede pasar ya leído con FOR UPDATE; si no, se lee aquí.
+async function estamparCanjeEnPedido(client, folio, tenantId, { monto, puntos, snapshot, pedidoActivo }) {
+  let fila = pedidoActivo;
+  if (fila === undefined) {
+    ({ rows: [fila] } = await client.query(
+      `SELECT datos FROM pedidos_activos
+        WHERE folio = $1 AND negocio_id = $2 FOR UPDATE`,
+      [folio, tenantId]));
+  }
+  if (!fila) return;
+  const datosPedido = fila.datos || {};
+  const yaEstampado = datosPedido.rewards_canje != null;
+  const totalOriginal = Number(datosPedido.total);
+  const totalFinal = yaEstampado || !Number.isFinite(totalOriginal)
+    ? totalOriginal
+    : Math.max(0, Math.round((totalOriginal - monto) * 100) / 100);
+  const descuentos = construirDesgloseDescuentos({
+    manual: datosPedido.descuentos?.manual || null,
+    promociones: datosPedido.descuentos?.promociones || [],
+    rewards: { monto, puntos },
+  });
+  const parche = {
+    ...(Number.isFinite(totalFinal) ? { total: totalFinal } : {}),
+    rewards_canje: snapshot,
+    descuentos,
+  };
+  await client.query(
+    `UPDATE pedidos_activos
+        SET datos = datos || $3::jsonb, updated_at = NOW()
+      WHERE folio = $1 AND negocio_id = $2`,
+    [folio, tenantId, JSON.stringify(parche)]);
+}
+
+// Lo que la caja reservó para un pedido por cobrar: 'premio' o 'puntos'.
+async function tipoCanjePendiente(folio, tenantId) {
+  const { rows: [p] } = await pool.query(
+    `SELECT datos->'rewards_pendiente'->>'tipo' AS tipo FROM pedidos_activos
+      WHERE folio = $1 AND negocio_id = $2`,
+    [folio, tenantId]);
+  return p?.tipo === 'premio' ? 'premio' : 'puntos';
+}
+
+// ─── Cobrar el premio de visitas (migración 183) ─────────────────────────────
+// Descuenta `visitas_meta` visitas y aplica `visitas_premio` pesos a la venta.
+// Mismas garantías que el canje de puntos: cuenta inscrita con candado, un
+// premio por folio (índice único) y el neto estampado en la venta. El premio
+// cabe completo o no se cobra: con una venta menor que el premio, la caja ni
+// lo ofrece y aquí se rechaza. Un premio ganado se respeta aunque el negocio
+// regrese al modo puntos. Devuelve null si el folio ya tenía su premio.
+async function registrarPremio(folio, telefono, usuario, tenantId, config) {
+  const e0 = estadoVisitas(0, config);
+  const meta = e0.meta;
+  const monto = e0.premio;
+  if (!(monto > 0)) throw new Error('El premio de visitas no está configurado');
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const tel10 = telefonoRewards(telefono);
+    const cuenta = tel10 ? await resolverCuenta(client, tenantId, tel10, { bloquear: true }) : null;
+    if (!cuenta)             throw new Error('Cuenta Rewards no encontrada');
+    if (!cuenta.inscrito_at) throw new Error('El cliente no está inscrito en Rewards');
+
+    const { rows: [previo] } = await client.query(
+      `SELECT 1 FROM rewards_movements WHERE tenant_id = $1 AND folio_venta = $2 AND tipo = 'premio'`,
+      [String(tenantId), folio]);
+    if (previo) {
+      await client.query('ROLLBACK');
+      console.log(`[Rewards] Premio duplicado ignorado — ${folio}`);
+      return null;
+    }
+
+    const anterior = parseInt(cuenta.visitas_balance, 10) || 0;
+    if (anterior < meta) {
+      throw new Error(`Le ${meta - anterior === 1 ? 'falta 1 visita' : `faltan ${meta - anterior} visitas`} para el premio`);
+    }
+
+    const { rows: [pedidoActivo] } = await client.query(
+      `SELECT datos FROM pedidos_activos
+        WHERE folio = $1 AND negocio_id = $2 FOR UPDATE`,
+      [folio, tenantId]);
+    const totalVenta = Number(pedidoActivo?.datos?.total);
+    if (pedidoActivo && pedidoActivo.datos?.rewards_canje == null && Number.isFinite(totalVenta) && totalVenta + 0.009 < monto) {
+      throw new Error(`El premio es de ${pesos(monto)}: la compra debe ser de al menos esa cantidad`);
+    }
+
+    const posterior = anterior - meta;
+    const mov = await client.query(
+      `INSERT INTO rewards_movements
+         (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
+          folio_venta, usuario, motivo, metadata)
+       VALUES ($1, $2, 'premio', $3, $4, $5, $6, $7, 'Premio por visitas', $8)
+       ON CONFLICT (tenant_id, folio_venta, tipo)
+         WHERE tipo IN ('visita', 'premio') DO NOTHING`,
+      [cuenta.id, tenantId, -meta, anterior, posterior, folio, usuario || 'operador',
+        JSON.stringify({ monto_descuento: monto, visitas: meta, unidad: 'visitas' })]);
+    if (mov.rowCount === 0) {
+      await client.query('ROLLBACK');
+      console.log(`[Rewards] Premio duplicado ignorado — ${folio}`);
+      return null;
+    }
+    await client.query(
+      `UPDATE rewards_accounts
+          SET visitas_balance = $1, premios_canjeados_total = premios_canjeados_total + 1, updated_at = NOW()
+        WHERE id = $2`,
+      [posterior, cuenta.id]);
+    await estamparCanjeEnPedido(client, folio, tenantId, {
+      monto, puntos: 0, pedidoActivo: pedidoActivo || null,
+      snapshot: { tipo: 'premio', visitas: meta, puntos: 0, monto, usuario },
+    });
+    await client.query('COMMIT');
+    console.log(`[Rewards] Premio: ${folio} — ${telefono} -${meta} visitas (${pesos(monto)} desc)`);
+    return { tipo: 'premio', puntos: 0, visitas: meta, monto, balancePosterior: posterior };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    if (e.code === '23505') {
+      console.log(`[Rewards] Premio duplicado ignorado — ${folio}`);
+      return null;
+    }
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 // ─── Consultar el canje ya registrado de un folio ────────────────────────────
 // Para cobros reintentados (reingeniería UX): registrarCanje es idempotente
 // por folio (idx_rewards_movements_no_dup) y devuelve null en el duplicado;
 // esta lectura recupera puntos y monto del canje original sin volver a mover
-// saldo. Devuelve null si el folio no tiene canje.
+// saldo. Devuelve null si el folio no tiene canje. Un premio de visitas sale
+// con `tipo: 'premio'` y `puntos: 0` (lo que se descontó fueron visitas).
 export async function obtenerCanjeDeFolio(folio, tenantId = DEFAULT_TENANT) {
   const { rows } = await pool.query(
-    `SELECT puntos, metadata, usuario FROM rewards_movements
-     WHERE folio_venta = $1 AND tenant_id = $2 AND tipo = 'canje'
+    `SELECT tipo, puntos, metadata, usuario FROM rewards_movements
+     WHERE folio_venta = $1 AND tenant_id = $2 AND tipo IN ('canje', 'premio')
+     ORDER BY id
      LIMIT 1`,
     [folio, tenantId]
   );
   if (!rows.length) return null;
   const meta = rows[0].metadata || {};
+  if (rows[0].tipo === 'premio') {
+    return {
+      tipo: 'premio',
+      puntos: 0,
+      visitas: Math.abs(parseInt(rows[0].puntos, 10) || 0),
+      monto: parseFloat(meta.monto_descuento) || 0,
+      usuario: rows[0].usuario || null,
+    };
+  }
   return {
     puntos: Math.abs(parseInt(rows[0].puntos, 10) || 0),
     monto: parseFloat(meta.monto_descuento) || 0,
@@ -1017,7 +1441,7 @@ export async function revertirMovimientosFolio(folio, tenantId = DEFAULT_TENANT)
      FROM rewards_movements m
      JOIN rewards_accounts a ON a.id = m.account_id
      WHERE m.folio_venta = $1 AND m.tenant_id = $2
-       AND m.tipo IN ('acumulacion','canje')`,
+       AND m.tipo IN ('acumulacion','canje','visita','premio')`,
     [folio, tenantId]
   );
 
@@ -1031,12 +1455,15 @@ export async function revertirMovimientosFolio(folio, tenantId = DEFAULT_TENANT)
     await client.query('BEGIN');
 
     for (const mov of movimientos) {
+      // Visitas (migración 183): su reverso es 'visita_reverso' y mueve las
+      // visitas, no los puntos.
+      const esVisita = mov.tipo === 'visita' || mov.tipo === 'premio';
       // Evitar reverso duplicado por movimiento original
       const { rows: [existeReverso] } = await client.query(
         `SELECT id FROM rewards_movements
-         WHERE tenant_id = $1 AND tipo = 'reverso'
+         WHERE tenant_id = $1 AND tipo = $3
            AND metadata->>'movimiento_original_id' = $2`,
-        [tenantId, String(mov.id)]
+        [tenantId, String(mov.id), esVisita ? 'visita_reverso' : 'reverso']
       );
       if (existeReverso) {
         console.log(`[Rewards] Reverso ya existe para mov ${mov.id} — skip`);
@@ -1048,6 +1475,30 @@ export async function revertirMovimientosFolio(folio, tenantId = DEFAULT_TENANT)
         [mov.account_id]
       );
       if (!cuenta) continue;
+
+      if (esVisita) {
+        // Una visita se quita (sin bajar de cero: si ya se gastó en un premio,
+        // no se cobra de vuelta); un premio regresa sus visitas.
+        const visAnterior = parseInt(cuenta.visitas_balance, 10) || 0;
+        const visPosterior = Math.max(0, visAnterior - mov.puntos);
+        await client.query(
+          `INSERT INTO rewards_movements
+             (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
+              folio_venta, usuario, motivo, metadata)
+           VALUES ($1, $2, 'visita_reverso', $3, $4, $5, $6, 'sistema', $7, $8)`,
+          [cuenta.id, tenantId, visPosterior - visAnterior, visAnterior, visPosterior, folio,
+            `Reverso por cancelación de venta ${folio}`,
+            JSON.stringify({ movimiento_original_id: String(mov.id), tipo_original: mov.tipo, unidad: 'visitas' })]);
+        await client.query(
+          `UPDATE rewards_accounts
+              SET visitas_balance = $1,
+                  visitas_total = GREATEST(0, visitas_total - $3),
+                  premios_canjeados_total = GREATEST(0, premios_canjeados_total - $4),
+                  updated_at = NOW()
+            WHERE id = $2`,
+          [visPosterior, cuenta.id, mov.tipo === 'visita' ? 1 : 0, mov.tipo === 'premio' ? 1 : 0]);
+        continue;
+      }
 
       // puntos del movimiento original pueden ser negativos (canje) o positivos (acumulacion)
       const puntosReverso   = -mov.puntos; // invertir el signo
@@ -1160,6 +1611,48 @@ export async function ajustarPuntosManual(telefono, puntos, tipo, motivo, usuari
   }
 }
 
+// ─── Ajuste manual de visitas (solo admin, migración 183) ────────────────────
+// Igual que el de puntos, sobre las visitas: un sello que la caja olvidó, o
+// uno mal puesto. Queda como 'visita_ajuste' con su motivo y quién lo hizo.
+// No cuenta en `visitas_total`, que es lo que de verdad compró la persona.
+export async function ajustarVisitasManual(telefono, visitas, tipo, motivo, usuario, tenantId = DEFAULT_TENANT) {
+  if (!['ajuste_positivo', 'ajuste_negativo'].includes(tipo)) throw new Error('Tipo de ajuste inválido');
+  if (!motivo?.trim()) throw new Error('El motivo es obligatorio');
+  const n = parseInt(visitas, 10);
+  if (!n || n <= 0 || n > 100) throw new Error('Las visitas deben ser un entero de 1 a 100');
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: [cuenta] } = await client.query(
+      'SELECT * FROM rewards_accounts WHERE telefono = $1 AND tenant_id = $2 FOR UPDATE',
+      [telefono, tenantId]);
+    if (!cuenta) throw new Error('Cuenta Rewards no encontrada');
+    if (!cuenta.activo) throw new Error('Esa cuenta de Rewards está dada de baja');
+
+    const anterior = parseInt(cuenta.visitas_balance, 10) || 0;
+    const posterior = Math.max(0, anterior + (tipo === 'ajuste_positivo' ? n : -n));
+    await client.query(
+      `INSERT INTO rewards_movements
+         (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
+          folio_venta, usuario, motivo, metadata)
+       VALUES ($1, $2, 'visita_ajuste', $3, $4, $5, NULL, $6, $7, $8)`,
+      [cuenta.id, tenantId, posterior - anterior, anterior, posterior, usuario, motivo.trim(),
+        JSON.stringify({ unidad: 'visitas', tipo_ajuste: tipo })]);
+    await client.query(
+      'UPDATE rewards_accounts SET visitas_balance = $1, updated_at = NOW() WHERE id = $2',
+      [posterior, cuenta.id]);
+    await client.query('COMMIT');
+    console.log(`[Rewards] Ajuste manual de visitas: ${telefono} ${tipo} ${n} (${motivo}) por ${usuario}`);
+    return { balanceAnterior: anterior, balancePosterior: posterior, unidad: 'visitas' };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
 // ─── «¿Cuántos puntos tengo?» por WhatsApp ───────────────────────────────────
 // La respuesta directa del bot (whatsapp-meta.js solo la manda). Antes decía
 // «¡Tu próximo pedido los genera automáticamente!», y lo decía aunque el
@@ -1209,6 +1702,7 @@ export async function textoPuntosWhatsApp(negocioId, telefono) {
     : 'en caja con tu nombre y teléfono';
 
   const cuenta = await obtenerCuentaPorTelefono(telefono, negocioId);
+  if (esModoVisitas(config)) return textoVisitasWhatsApp(config, programa, cuenta, donde);
   if (cuenta?.inscrito_at) {
     const nivel = calcularNivel(cuenta.puntos_acumulados_total);
     const msgNivel = nivel.siguiente
@@ -1220,4 +1714,33 @@ export async function textoPuntosWhatsApp(negocioId, telefono) {
     return `Tienes *${cuenta.puntos_balance} puntos* guardados en ${programa}, pero todavía no estás inscrito. Inscríbete gratis ${donde} para usarlos y seguir ganando.`;
   }
   return `Todavía no estás inscrito en ${programa}. Inscríbete gratis ${donde}: así cada compra te da puntos.`;
+}
+
+// «¿Cuántos puntos tengo?» en modo visitas: la tarjeta de sellos y, si le
+// quedan puntos de antes que todavía se canjean, cuántos y hasta cuándo.
+function textoVisitasWhatsApp(config, programa, cuenta, donde) {
+  if (!cuenta?.inscrito_at) {
+    return `Todavía no estás inscrito en ${programa}. Inscríbete gratis ${donde}: así cada visita cuenta para tu premio.`;
+  }
+  const e = estadoVisitas(cuenta.visitas_balance, config);
+  const estado = e.premios > 0
+    ? `¡Ya tienes tu premio de *${pesos(e.premio)}*! Pídelo en caja.`
+    : `Te ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu premio de ${pesos(e.premio)}.`;
+  let texto = `🏆 Tu tarjeta de ${programa}:\n\n*${e.sellos} de ${e.meta} visitas*\n${estado}`;
+  // Los puntos de antes solo se mencionan si todavía alcanzan para un canje.
+  const puntos = parseInt(cuenta.puntos_balance, 10) || 0;
+  if (puntos >= (parseInt(config.canje_minimo, 10) || 100) && puntosViejosCanjeables(config)) {
+    const hasta = fechaTexto(config.puntos_canje_hasta);
+    texto += `\n\nAdemás tienes *${puntos} puntos* de antes${hasta ? `, que puedes usar hasta el ${fechaLegible(hasta)}` : ''}.`;
+  }
+  return texto;
+}
+
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+/** '2027-01-31' → '31 de enero de 2027'. */
+export function fechaLegible(fecha) {
+  const f = fechaTexto(fecha);
+  if (!f) return '';
+  const [a, m, d] = f.split('-').map(Number);
+  return `${d} de ${MESES[m - 1]} de ${a}`;
 }

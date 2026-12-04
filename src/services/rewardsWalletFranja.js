@@ -133,7 +133,59 @@ function textoSvg(W, H, lineas) {
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${t}</svg>`);
 }
 
-async function dibujar(silueta, { fondo, tinta, etiqueta, nombre }, s) {
+// ── Modo visitas (migración 183): la fila de sellos ─────────────────────
+// Debajo del logo, un círculo por visita de la meta: lleno = visita sumada.
+// Hasta 12 en una fila; hasta 24 en dos; más que eso no se distingue a ese
+// tamaño y va una barra. Debajo, «¡PREMIO LISTO!» si ya juntó la meta, o la
+// etiqueta de siempre.
+const LOGO_MAX_VISITAS = { ancho: 300, alto: 50 };
+const ANCHO_SELLOS = 330;
+
+export function medidasSellos(meta) {
+  const m = Math.max(1, parseInt(meta, 10) || 1);
+  if (m <= 12) {
+    const sep = 8;
+    return { tipo: 'circulos', filas: 1, porFila: m, sep, d: Math.min(24, (ANCHO_SELLOS - (m - 1) * sep) / m) };
+  }
+  if (m <= 24) {
+    const sep = 6;
+    const porFila = Math.ceil(m / 2);
+    return { tipo: 'circulos', filas: 2, porFila, sep, d: Math.min(20, (ANCHO_SELLOS - (porFila - 1) * sep) / porFila) };
+  }
+  return { tipo: 'barra', ancho: 280, alto: 12 };
+}
+
+const altoSellos = (md) => (md.tipo === 'barra' ? md.alto : md.filas * md.d + (md.filas - 1) * md.sep);
+
+function sellosSvg(W, H, { llenos, meta }, top, s, tinta) {
+  const md = medidasSellos(meta);
+  const m = Math.max(1, parseInt(meta, 10) || 1);
+  const n = Math.max(0, Math.min(m, parseInt(llenos, 10) || 0));
+  const figuras = [];
+  if (md.tipo === 'barra') {
+    const w = md.ancho * s, h = md.alto * s, x = (W - w) / 2;
+    figuras.push(`<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}" fill="none" stroke="${tinta}" stroke-opacity="0.6" stroke-width="${(1.5 * s).toFixed(1)}"/>`);
+    if (n) figuras.push(`<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${(w * n / m).toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}" fill="${tinta}"/>`);
+  } else {
+    const d = md.d * s, sep = md.sep * s, borde = Math.max(1, 1.8 * s);
+    for (let i = 0; i < m; i++) {
+      const fila = Math.floor(i / md.porFila);
+      const enFila = fila < md.filas - 1 ? md.porFila : m - md.porFila * (md.filas - 1);
+      const col = i % md.porFila;
+      const anchoFila = enFila * d + (enFila - 1) * sep;
+      const cx = (W - anchoFila) / 2 + col * (d + sep) + d / 2;
+      const cy = top + fila * (d + sep) + d / 2;
+      figuras.push(i < n
+        ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(d / 2).toFixed(1)}" fill="${tinta}"/>`
+        : `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${((d - borde) / 2).toFixed(1)}" fill="none" stroke="${tinta}" stroke-opacity="0.6" stroke-width="${borde.toFixed(1)}"/>`);
+    }
+  }
+  return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${figuras.join('')}</svg>`);
+}
+
+async function dibujar(silueta, diseno, s) {
+  if (diseno.sellos) return dibujarVisitas(silueta, diseno, s);
+  const { fondo, tinta, etiqueta, nombre } = diseno;
   const W = FRANJA.ancho * s;
   const H = FRANJA.alto * s;
   const tamEtiqueta = TAM_ETIQUETA * s;
@@ -170,10 +222,51 @@ async function dibujar(silueta, { fondo, tinta, etiqueta, nombre }, s) {
     .composite(capas).png().toBuffer();
 }
 
+async function dibujarVisitas(silueta, { fondo, tinta, etiqueta, nombre, sellos }, s) {
+  const W = FRANJA.ancho * s;
+  const H = FRANJA.alto * s;
+  const listo = (parseInt(sellos.llenos, 10) || 0) >= (parseInt(sellos.meta, 10) || 1);
+  const tamEtiqueta = 13 * s;
+  const altoEtiqueta = tamEtiqueta * 0.72;
+  const debajo = { texto: listo ? '¡PREMIO LISTO!' : etiqueta, tam: tamEtiqueta, separacion: tamEtiqueta * 0.3, opacidad: listo ? 1 : 0.92, color: tinta };
+  const sepArriba = 10 * s;
+  const sepAbajo = 9 * s;
+  const altoBloque = altoSellos(medidasSellos(sellos.meta)) * s;
+  const capas = [];
+  let altoCabeza;
+  let cabeza = null;
+  if (silueta) {
+    const c = rgb(tinta);
+    const px = Buffer.alloc(silueta.ancho * silueta.alto * 4);
+    for (let i = 0; i < silueta.alfa.length; i++) {
+      px[i * 4] = c.r; px[i * 4 + 1] = c.g; px[i * 4 + 2] = c.b; px[i * 4 + 3] = silueta.alfa[i];
+    }
+    cabeza = await sharp(px, { raw: { width: silueta.ancho, height: silueta.alto, channels: 4 } })
+      .resize(LOGO_MAX_VISITAS.ancho * s, LOGO_MAX_VISITAS.alto * s, { fit: 'inside' })
+      .png().toBuffer({ resolveWithObject: true });
+    altoCabeza = cabeza.info.height;
+  } else {
+    altoCabeza = Math.min(30, ANCHO_TEXTO / Math.max(1, nombre.length * 0.62)) * s * 0.72;
+  }
+  const arriba = Math.round((H - (altoCabeza + sepArriba + altoBloque + sepAbajo + altoEtiqueta)) / 2);
+  const topSellos = arriba + altoCabeza + sepArriba;
+  const lineas = [{ ...debajo, base: topSellos + altoBloque + sepAbajo + altoEtiqueta }];
+  if (cabeza) {
+    capas.push({ input: cabeza.data, left: Math.round((W - cabeza.info.width) / 2), top: arriba });
+  } else {
+    lineas.unshift({ texto: nombre, tam: altoCabeza / 0.72, base: arriba + altoCabeza, color: tinta });
+  }
+  capas.push({ input: sellosSvg(W, H, sellos, topSellos, s, tinta), left: 0, top: 0 });
+  capas.push({ input: textoSvg(W, H, lineas), left: 0, top: 0 });
+  return sharp({ create: { width: W, height: H, channels: 3, background: rgb(fondo) } })
+    .composite(capas).png().toBuffer();
+}
+
 /**
  * strip.png, strip@2x.png y strip@3x.png. `silueta` puede ser null (va el
  * nombre en letras). `diseno` = { fondo, tinta, etiqueta, nombre }, con los
- * colores como los lleva el pass.json («rgb(r, g, b)»).
+ * colores como los lleva el pass.json («rgb(r, g, b)»). En modo visitas trae
+ * además `sellos: { llenos, meta }` y la franja dibuja la fila de sellos.
  */
 export async function franjaPng(silueta, diseno) {
   const out = {};

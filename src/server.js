@@ -4625,7 +4625,10 @@ app.post('/api/pedido-presencial', requireAuthSeguro, requireModulo('pos'), asyn
   }
   const { items, nombre, forma_pago, total, descuento, motivo_descuento, billete, cambio,
           mixto_efectivo, mixto_terminal, rewards_telefono, rewards_nombre,
-          rewards_canje_puntos } = req.body;
+          rewards_canje_puntos, rewards_canje_tipo } = req.body;
+  // Lo que la caja canjea: puntos (siempre ha sido así) o el premio de la
+  // tarjeta de visitas (migración 183). Cualquier otro valor es «puntos».
+  const tipoCanjeRewards = rewards_canje_tipo === 'premio' ? 'premio' : 'puntos';
   if (!items || !items.length) return res.status(400).json({ error: 'Sin items' });
   // Items del MENU (producto_id): el servidor resuelve nombre, precio base y
   // modificadores desde la base del propio negocio -- el precio que mande el
@@ -4749,7 +4752,7 @@ app.post('/api/pedido-presencial', requireAuthSeguro, requireModulo('pos'), asyn
   // puntos. (En el flujo clásico el canje sigue consumiéndose al crear.)
   const puntosIntencion = parseInt(rewards_canje_puntos) || 0;
   if (esPorCobrar && puntosIntencion > 0 && rewards_telefono?.trim()) {
-    orden.rewards_pendiente = { telefono: rewards_telefono.trim(), nombre: rewards_nombre || null, puntos: puntosIntencion };
+    orden.rewards_pendiente = { telefono: rewards_telefono.trim(), nombre: rewards_nombre || null, puntos: puntosIntencion, tipo: tipoCanjeRewards };
   }
   let pedido;
   const clavePresencial=req.get('Idempotency-Key');
@@ -4807,14 +4810,15 @@ app.post('/api/pedido-presencial', requireAuthSeguro, requireModulo('pos'), asyn
   const puntosACanjear = esPorCobrar ? 0 : (parseInt(rewards_canje_puntos) || 0);
   if (puntosACanjear > 0 && rewards_telefono?.trim()) {
     try {
-      canjeInfo = await registrarCanje(pedido.id, rewards_telefono.trim(), puntosACanjear, 'operador', req.negocioId);
+      canjeInfo = await registrarCanje(pedido.id, rewards_telefono.trim(), puntosACanjear, 'operador', req.negocioId, { tipo: tipoCanjeRewards });
       if (!canjeInfo) canjeInfo = await obtenerCanjeDeFolio(pedido.id, req.negocioId);
       if (canjeInfo) {
         // registrarCanje ya estampó la fila operativa dentro de su
         // transacción. Actualizamos el espejo histórico y la respuesta de
         // este proceso para que los tres lectores vean el mismo neto.
         const totalConCanje = Math.max(0, Math.round((Number(pedido.total || 0) - Number(canjeInfo.monto || 0)) * 100) / 100);
-        const snapshotCanje = { puntos: canjeInfo.puntos, monto: canjeInfo.monto, usuario: canjeInfo.usuario || 'operador' };
+        const snapshotCanje = { puntos: canjeInfo.puntos, monto: canjeInfo.monto, usuario: canjeInfo.usuario || 'operador',
+          ...(canjeInfo.tipo === 'premio' ? { tipo: 'premio', visitas: canjeInfo.visitas } : {}) };
         await pool.query(
           `UPDATE pedidos SET total = $1 WHERE folio = $2 AND negocio_id = $3`,
           [totalConCanje, pedido.id, req.negocioId]);
@@ -10635,6 +10639,8 @@ import {
   obtenerCanjeDeFolio,
   revertirMovimientosFolio,
   ajustarPuntosManual,
+  ajustarVisitasManual,
+  disponibleEnCaja as disponibleRewardsEnCaja,
   inscribirCliente as inscribirClienteRewards,
   RewardsError,
 } from './services/rewardsService.js';
@@ -10787,18 +10793,22 @@ app.get('/api/rewards/cliente/:telefono/canje-disponible', requireAuthSeguro, re
     // no le ofrece canje (registrarCanje también lo rechaza).
     if (!cuenta || !config || !cuenta.inscrito_at) return res.json({ puntos_balance: 0, bloques: 0, puntos: 0, valor: 0 });
     const totalVenta = parseFloat(total) || 0;
-    const result = calcularBloquesDisponibles(cuenta.puntos_balance, totalVenta, config);
-    res.json({ puntos_balance: cuenta.puntos_balance, ...result });
+    // Modo visitas (migración 183): además de los puntos de antes (hasta su
+    // fecha), la tarjeta de sellos, si hay premio y si esta compra suma.
+    res.json(await disponibleRewardsEnCaja(cuenta, totalVenta, config, req.negocioId));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
 // Ajuste manual de puntos — solo admin
 app.post('/api/rewards/cliente/:telefono/ajustar', requireAdminSeguro, requireModulo('rewards'), async (req, res) => {
   const { telefono } = req.params;
-  const { puntos, tipo, motivo } = req.body;
+  const { puntos, tipo, motivo, unidad, visitas } = req.body;
   try {
     const usuario = req.user || 'admin';
-    const result = await ajustarPuntosManual(telefono, puntos, tipo, motivo, usuario, req.negocioId);
+    // unidad 'visitas' (migración 183) ajusta los sellos, no los puntos.
+    const result = unidad === 'visitas'
+      ? await ajustarVisitasManual(telefono, visitas, tipo, motivo, usuario, req.negocioId)
+      : await ajustarPuntosManual(telefono, puntos, tipo, motivo, usuario, req.negocioId);
     res.json({ ok: true, ...result });
   } catch (e) { res.status(400).json({ error: e.message }); }
 });

@@ -25,6 +25,7 @@
 import {
   obtenerConfig, obtenerCuentaPorTelefono, calcularBloquesDisponibles,
   registrarCanje, calcularPuntos, MAPA_CANAL_CONFIG,
+  esModoVisitas, estadoVisitas, disponibleEnCaja,
 } from './rewardsService.js';
 import { obtenerEstadoModulo } from './database.js';
 
@@ -108,9 +109,20 @@ export async function saldoParaTienda(negocioId, telefono, totalCarrito = 0) {
     nombrePrograma: config.nombre_programa || 'Rewards',
     // Para la frase "esta compra te da N puntos". Es una ESTIMACIÓN: la
     // acumulación real la calcula el backend al entregar, sobre el total ya
-    // cobrado y descontando lo que se haya canjeado.
-    puntosQueGanaria: calcularPuntos(Number(totalCarrito) || 0, config),
+    // cobrado y descontando lo que se haya canjeado. En modo visitas
+    // (migración 183) las compras ya no dan puntos.
+    puntosQueGanaria: esModoVisitas(config) ? 0 : calcularPuntos(Number(totalCarrito) || 0, config),
   };
+  // Modo visitas: la regla de la tarjeta de sellos y si ESTA compra llega a
+  // la mínima. Con cuenta inscrita, abajo se completa con sus sellos y si ya
+  // sumó la visita de hoy. El premio se cobra en caja, no en la tienda.
+  if (esModoVisitas(config)) {
+    const e = estadoVisitas(0, config);
+    Object.assign(base, {
+      modo: 'visitas', visitas: 0, visitasMeta: e.meta, premio: e.premio, compraMinima: e.compraMinima,
+      sumaVisita: (Number(totalCarrito) || 0) + 0.009 >= e.compraMinima,
+    });
+  }
 
   // `inscrito` (fase 3): solo un inscrito acumula y canjea. Una cuenta «sin
   // inscribir» se ve aquí igual que no tener cuenta: puntos en cero. OJO, la
@@ -124,7 +136,12 @@ export async function saldoParaTienda(negocioId, telefono, totalCarrito = 0) {
 
   const saldo = parseInt(cuenta.puntos_balance, 10) || 0;
   const cabe = calcularBloquesDisponibles(saldo, Number(totalCarrito) || 0, config);
-  return { ...base, inscrito: true, puntos: saldo, puntosAplicables: cabe.puntos, descuento: cabe.valor };
+  const r = { ...base, inscrito: true, puntos: saldo, puntosAplicables: cabe.puntos, descuento: cabe.valor };
+  if (esModoVisitas(config)) {
+    const d = await disponibleEnCaja(cuenta, Number(totalCarrito) || 0, config, negocioId);
+    Object.assign(r, { visitas: d.sellos, premiosListos: d.premios, sumaVisita: d.suma_visita, yaVisitoHoy: d.ya_visito_hoy });
+  }
+  return r;
 }
 
 /**
@@ -217,12 +234,12 @@ export async function reconciliarCanjesDePedidosCancelados(limite = 50) {
       `SELECT p.negocio_id, p.folio
          FROM pedidos_activos p
          JOIN rewards_movements c
-           ON c.tenant_id = p.negocio_id::text AND c.folio_venta = p.folio AND c.tipo = 'canje'
+           ON c.tenant_id = p.negocio_id::text AND c.folio_venta = p.folio AND c.tipo IN ('canje', 'premio')
         WHERE p.estado = 'cancelado'
           AND p.updated_at > NOW() - INTERVAL '30 days'
           AND NOT EXISTS (
             SELECT 1 FROM rewards_movements r
-             WHERE r.tenant_id = c.tenant_id AND r.tipo = 'reverso'
+             WHERE r.tenant_id = c.tenant_id AND r.tipo IN ('reverso', 'visita_reverso')
                AND r.metadata->>'movimiento_original_id' = c.id::text)
         LIMIT $1`, [limite]));
   } catch (e) {

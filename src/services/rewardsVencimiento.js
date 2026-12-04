@@ -36,7 +36,7 @@ const SQL_VENCIDAS = `
            c.vigencia_desde,
            a.inscrito_at,
            COALESCE((SELECT max(m.created_at) FROM rewards_movements m
-                      WHERE m.account_id = a.id AND m.tipo IN ('acumulacion', 'canje')), a.inscrito_at)
+                      WHERE m.account_id = a.id AND m.tipo IN ('acumulacion', 'canje', 'visita', 'premio')), a.inscrito_at)
          ) < $2::timestamptz - make_interval(days => c.vigencia_dias)
    ORDER BY a.id
    LIMIT $3`;

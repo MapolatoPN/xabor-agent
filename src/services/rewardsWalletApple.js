@@ -40,9 +40,9 @@ import forge from 'node-forge';
 import AdmZip from 'adm-zip';
 import sharp from 'sharp';
 import { pool } from './database.js';
-import { sqlCuentaVigente, calcularNivel } from './rewardsService.js';
+import { sqlCuentaVigente, calcularNivel, fechaLegible } from './rewardsService.js';
 import { esEntornoProductivo } from './entornoProductivo.js';
-import { leerBandera, datosNegocioTarjeta, datosTarjetaVigente } from './rewardsTarjeta.js';
+import { leerBandera, datosNegocioTarjeta, datosTarjetaVigente, visitasDeTarjeta } from './rewardsTarjeta.js';
 import { VERSION_DISENO, nombresDelPase, siluetaDe, franjaPng } from './rewardsWalletFranja.js';
 
 export const CLAVE_WALLET_APPLE = 'rewards_wallet_apple_v1';
@@ -304,7 +304,12 @@ export function disenoDelPase(datos) {
   const negocio = datos?.negocio || {};
   const { nombre, etiqueta } = nombresDelPase(corto(negocio.nombre, 60) || 'Xabor', corto(datos?.programa?.nombre, 30) || 'Rewards');
   const c = colores(negocio.color);
-  return { version: VERSION_DISENO, fondo: c.backgroundColor, tinta: c.foregroundColor, etiqueta, nombre };
+  const diseno = { version: VERSION_DISENO, fondo: c.backgroundColor, tinta: c.foregroundColor, etiqueta, nombre };
+  // Modo visitas: la franja lleva los sellos. En modo puntos el diseño queda
+  // idéntico al de siempre (la huella de esos pases no cambia).
+  const v = visitasDeTarjeta(datos);
+  if (v) diseno.sellos = { llenos: v.sellos, meta: v.meta };
+  return diseno;
 }
 
 /**
@@ -347,6 +352,8 @@ export function paseDeseado(cred, { serial, token, datos, anulado = false }) {
       },
     };
   }
+  const visitas = visitasDeTarjeta(datos);
+  if (visitas) return paseDeVisitas(base, datos, visitas);
   const nivel = datos.nivel || {};
   const config = datos.programa?.config || {};
   // Los mismos números que la página de la tarjeta (tarjetaPublica).
@@ -380,6 +387,55 @@ export function paseDeseado(cred, { serial, token, datos, anulado = false }) {
       auxiliaryFields: nivel.siguiente
         ? [{ key: 'siguiente', label: `PARA ${String(nivel.siguiente).toUpperCase()}`, value: `faltan ${nivel.falta}` }]
         : [],
+      backFields: reverso,
+    },
+  };
+}
+
+const unaOVarias = (n, una, varias) => `${n} ${n === 1 ? una : varias}`;
+
+/**
+ * Modo visitas (migración 183): arriba a la derecha «VISITAS 4 de 10» (lo que
+ * se ve con los pases apilados, y lo que avisa el iPhone al cambiar); la
+ * franja con el logo y los sellos; abajo nombre, premio y lo que falta.
+ */
+function paseDeVisitas(base, datos, v) {
+  const premio = dinero(Number(v.premio) || 0);
+  const minima = Number(v.compraMinima) || 0;
+  const listo = v.premios > 0;
+  const reverso = [{
+    key: 'reglas', label: 'Cómo funciona',
+    value: `${minima > 0 ? `Cada compra de ${dinero(minima)} o más` : 'Cada compra'} suma una visita (una por día). Al juntar ${v.meta} visitas te regalamos ${premio} de descuento. Muestra este pase en caja para sumar tu visita o cobrar tu premio.`,
+  }];
+  if (v.puntosAnteriores) {
+    const a = v.puntosAnteriores;
+    reverso.push({
+      key: 'puntos_anteriores', label: 'Tus puntos de antes',
+      value: `Tienes ${a.puntos} puntos${a.hasta ? `: puedes canjearlos en caja hasta el ${fechaLegible(a.hasta)}` : ' que puedes canjear en caja'}.`,
+    });
+  }
+  reverso.push(
+    { key: 'tarjeta', label: 'Tarjeta', value: agrupar(datos.codigo) },
+    { key: 'saldo', label: 'Visitas', value: 'Se ponen al día solas, unos minutos después de cada compra. En caja siempre cuenta lo real.' },
+  );
+  return {
+    ...base,
+    description: `Tarjeta de visitas de ${base.organizationName}`,
+    logoText: disenoDelPase(datos).nombre,
+    barcodes: [{ format: 'PKBarcodeFormatQR', message: datos.codigo, messageEncoding: 'iso-8859-1', altText: agrupar(datos.codigo) }],
+    storeCard: {
+      headerFields: [{
+        key: 'visitas', label: 'VISITAS', value: `${v.sellos} de ${v.meta}`,
+        changeMessage: 'Ahora llevas %@ visitas.',
+      }],
+      primaryFields: [],
+      secondaryFields: [
+        { key: 'nombre', label: 'NOMBRE', value: corto(datos.nombre, 40) || 'Cliente' },
+        { key: 'premio', label: 'PREMIO', value: `${premio} de descuento` },
+      ],
+      auxiliaryFields: [listo
+        ? { key: 'estado', label: 'TU PREMIO', value: '¡Listo! Pídelo en caja' }
+        : { key: 'estado', label: 'TE FALTAN', value: unaOVarias(v.faltan, 'visita', 'visitas') }],
       backFields: reverso,
     },
   };
@@ -709,12 +765,12 @@ async function avisarPase(cred, paseId) {
 const SQL_PASES = `
   SELECT p.id, p.objeto_id, p.token_apple, p.huella, p.estado_enviado, p.aviso_pendiente,
          t.id::text AS tarjeta_id, t.codigo, t.negocio_id::text AS negocio_id, t.revocada_at,
-         per.nombre, per.puntos_balance, per.puntos_acumulados_total,
+         per.nombre, per.puntos_balance, per.puntos_acumulados_total, per.visitas_balance,
          (SELECT count(*) FROM rewards_wallet_apple_registros rg WHERE rg.pase_id = p.id)::int AS registros
     FROM rewards_wallet_pases p
     JOIN rewards_tarjetas t ON t.id = p.tarjeta_id
     LEFT JOIN LATERAL (
-      SELECT COALESCE(a.nombre, cl.nombre) AS nombre, a.puntos_balance, a.puntos_acumulados_total
+      SELECT COALESCE(a.nombre, cl.nombre) AS nombre, a.puntos_balance, a.puntos_acumulados_total, a.visitas_balance
         FROM rewards_accounts a
         LEFT JOIN clientes_negocio cl ON cl.negocio_id::text = a.tenant_id AND cl.telefono = right(a.telefono, 10)
        WHERE a.tenant_id = t.negocio_id::text AND right(a.telefono, 10) = t.telefono
@@ -773,6 +829,7 @@ export async function sincronizarPasesApple({ maximo = 200 } = {}) {
           const datos = {
             ...neg, codigo: r.codigo, nombre: nombreDePila(r.nombre),
             puntos: parseInt(r.puntos_balance, 10) || 0,
+            visitas: parseInt(r.visitas_balance, 10) || 0,
             nivel: { nombre: nivel.nombre, emoji: nivel.emoji, siguiente: nivel.siguiente, falta: nivel.falta },
           };
           const huella = huellaPase(paseDeseado(cred, { serial: r.objeto_id, token: r.token_apple, datos }),

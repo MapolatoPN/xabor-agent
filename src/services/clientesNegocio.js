@@ -29,6 +29,7 @@ import { normalizarTelefonoMX } from '../utils/telefono.js';
 import { TiendaError } from './tiendaOnline.js';
 import {
   obtenerConfig, obtenerMovimientosCliente, calcularNivel, obtenerCuentaPorTelefono,
+  esModoVisitas, estadoVisitas, puntosViejosCanjeables, fechaTexto,
 } from './rewardsService.js';
 
 const CONTROLES = new RegExp('[\\u0000-\\u001f\\u007f]', 'g');
@@ -193,6 +194,8 @@ export async function rewardsDelCliente(negocioId, cliente) {
     movimientos.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
     movimientos = movimientos.slice(0, 50).map(m => ({
       id: m.id, tipo: m.tipo, puntos: parseInt(m.puntos, 10) || 0,
+      // Los movimientos de la tarjeta de sellos (183) cuentan visitas.
+      unidad: ['visita', 'premio', 'visita_ajuste', 'visita_reverso'].includes(m.tipo) ? 'visitas' : 'puntos',
       balancePosterior: parseInt(m.balance_posterior, 10) || 0,
       folio: m.folio_venta || null, motivo: m.motivo || null, fecha: m.created_at,
     }));
@@ -221,6 +224,14 @@ export async function rewardsDelCliente(negocioId, cliente) {
       nivel: calcularNivel(suma('puntos_acumulados_total')),
       cuentas: cuentas.length,
       movimientos,
+      // Modo visitas (migración 183): los sellos de la cuenta principal (ahí
+      // se suman), el premio y los puntos de antes mientras se puedan usar.
+      modo: esModoVisitas(config) ? 'visitas' : 'puntos',
+      ...(esModoVisitas(config) ? {
+        visitas: estadoVisitas(principal?.inscrito_at ? principal.visitas_balance : 0, config),
+        puntosAnterioresHasta: puntosViejosCanjeables(config) ? fechaTexto(config.puntos_canje_hasta) : null,
+        puntosAnterioresVigentes: puntosViejosCanjeables(config),
+      } : {}),
     };
   } catch (e) {
     console.error(`[Clientes] Rewards no disponible para el cliente: ${e.message}`);
