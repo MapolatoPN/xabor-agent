@@ -98,7 +98,9 @@ export async function solicitarCodigo({ negocioId, nombreNegocio, telefono, ip }
     // Si no salió, no puede quedar un código vivo que nadie recibió.
     await pool.query('UPDATE cliente_otp SET revocado_at = NOW() WHERE id = $1', [filaId]).catch(() => {});
     console.error(`[OTP] No se pudo enviar el código por ${canal}: ${e.message}`);
-    throw new TiendaError('No pudimos enviarte el código. Inténtalo de nuevo en un momento.', 'OTP_ENVIO_FALLIDO', 502);
+    throw new TiendaError(canal === 'whatsapp'
+      ? 'No pudimos enviarte el código por WhatsApp. Revisa que tu número tenga WhatsApp e inténtalo de nuevo en un momento.'
+      : 'No pudimos enviarte el código. Inténtalo de nuevo en un momento.', 'OTP_ENVIO_FALLIDO', 502);
   }
 
   const salida = { ok: true, canal, expiraEn: OTP_VIGENCIA_MS / 1000, telefono: tel };

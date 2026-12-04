@@ -15,8 +15,10 @@
 // NINGÚN proveedor inventa credenciales: 'sms' usa la cuenta de Twilio que
 // Xabor ya tiene configurada (TWILIO_*), 'whatsapp' usa las credenciales
 // cifradas del propio negocio y una plantilla de AUTENTICACIÓN aprobada por
-// Meta cuyo nombre viene en OTP_WA_PLANTILLA. Si esa plantilla no existe
-// todavía, el canal simplemente no está disponible.
+// Meta en la cuenta de ese negocio (OTP_WA_PLANTILLA, por omisión
+// xabor_codigo_acceso). Si un negocio no la tiene aprobada, Meta rechaza el
+// envío y su login dice «No pudimos enviarte el código»: nunca se cae a otro
+// canal.
 import { versionGraph } from './metaVersionGraph.js';
 const META_GRAPH_BASE_URL = process.env.META_GRAPH_BASE_URL || 'https://graph.facebook.com';
 
@@ -67,26 +69,34 @@ const sms = {
   },
 };
 
+// WhatsApp (4-dic-2026, Mario: el SMS no sale desde el 21-sep). Sale con el
+// número de WhatsApp del PROPIO negocio y una plantilla de AUTENTICACIÓN que
+// cada negocio tiene que tener aprobada en su cuenta de Meta (se da de alta
+// desde Superadmin › Negocio › WhatsApp; ver otpPlantillaWhatsapp.js). El
+// nombre tiene valor de fábrica, así que basta OTP_PROVEEDOR=whatsapp.
 const whatsapp = {
   nombre: 'whatsapp',
-  disponible: () => Boolean(process.env.OTP_WA_PLANTILLA),
+  disponible: () => true,
   async enviar({ negocioId, telefono, codigo }) {
     const { obtenerCredencialesWhatsappNegocio } = await import('./database.js');
+    const { nombrePlantillaOtp, idiomaPlantillaOtp } = await import('./otpPlantillaWhatsapp.js');
     const cred = await obtenerCredencialesWhatsappNegocio(negocioId);
     if (!cred?.phoneNumberId || !cred?.accessToken) throw new Error('El negocio no tiene WhatsApp conectado');
     // Plantilla de categoría AUTHENTICATION (Meta): el cuerpo lleva el código
-    // y el botón "copiar código" también. Un texto libre no serviría: fuera
-    // de la ventana de 24 h Meta no lo entrega.
-    const to = `${process.env.OTP_WA_PREFIJO || '521'}${telefono}`;
-    const resp = await fetch(`${META_GRAPH_BASE_URL}/${versionGraph()}/${cred.phoneNumberId}/messages`, {
+    // y el botón "copiar código" también (Meta pide el código dos veces). Un
+    // texto libre no serviría: fuera de la ventana de 24 h Meta no lo entrega.
+    // El número, como en las campañas (52 + 10 dígitos), que ya entregan en
+    // producción; OTP_WA_PREFIJO solo para un caso especial.
+    const to = process.env.OTP_WA_PREFIJO ? `${process.env.OTP_WA_PREFIJO}${telefono}` : `52${telefono}`;
+    const resp = await fetch(`${META_GRAPH_BASE_URL}/${versionGraph()}/${encodeURIComponent(cred.phoneNumberId)}/messages`, {
       method: 'POST',
       signal: AbortSignal.timeout(20000),
       headers: { Authorization: `Bearer ${cred.accessToken}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template',
         template: {
-          name: process.env.OTP_WA_PLANTILLA,
-          language: { code: process.env.OTP_WA_IDIOMA || 'es_MX' },
+          name: nombrePlantillaOtp(),
+          language: { code: idiomaPlantillaOtp() },
           components: [
             { type: 'body', parameters: [{ type: 'text', text: codigo }] },
             { type: 'button', sub_type: 'url', index: '0', parameters: [{ type: 'text', text: codigo }] },
@@ -95,8 +105,12 @@ const whatsapp = {
       }),
     });
     if (!resp.ok) {
-      // Nunca se registra el cuerpo (trae el destinatario); solo el status.
-      throw new Error(`Meta respondió ${resp.status} al enviar la plantilla OTP`);
+      // Nunca se registra el cuerpo (trae el destinatario): solo el status y
+      // el código numérico de Meta (132001 = la plantilla no existe en ese
+      // idioma; 131026 = no se pudo entregar; 190 = token vencido).
+      const datos = await resp.json().catch(() => ({}));
+      const codigoMeta = Number.isSafeInteger(datos?.error?.code) ? datos.error.code : null;
+      throw new Error(`Meta respondió ${resp.status}${codigoMeta ? ` (código ${codigoMeta})` : ''} al enviar la plantilla OTP`);
     }
     const j = await resp.json();
     if (!j?.messages?.[0]?.id) throw new Error('Meta no confirmó el envío del OTP');

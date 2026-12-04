@@ -250,9 +250,9 @@ que desvía a la libreta y regresa, y "Cambiar" en el resumen. Probado en 375,
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | ya existen en Railway | Proveedor `sms` (obligatorios) |
 | `OTP_SMS_MESSAGING_SERVICE` · `OTP_SMS_DESDE` | (ninguno) | Remitente del OTP, en ese orden de precedencia; si faltan, `TWILIO_PHONE_NUMBER` y por último `TWILIO_SMS_NUMBER` |
 | `OTP_SMS_PREFIJO` | `52` | Prefijo E.164 del SMS |
-| `OTP_WA_PLANTILLA` | (ninguna → canal no disponible) | Nombre de la plantilla de AUTENTICACIÓN aprobada en Meta |
-| `OTP_WA_IDIOMA` | `es_MX` | Idioma de la plantilla |
-| `OTP_WA_PREFIJO` | `521` | Prefijo del destinatario de WhatsApp |
+| `OTP_WA_PLANTILLA` | `xabor_codigo_acceso` | Nombre de la plantilla de AUTENTICACIÓN (la misma en la cuenta de Meta de cada negocio). Ver `docs/otp-whatsapp.md` |
+| `OTP_WA_IDIOMA` | `es_MX` | Idioma de la plantilla (alta y envío) |
+| `OTP_WA_PREFIJO` | (ninguno → `52`) | Prefijo del destinatario de WhatsApp; sin él va `52` + 10 dígitos, como las campañas |
 | `XABOR_OTP_LIMITE_TELEFONO` | 3 | Códigos por teléfono / 15 min |
 | `XABOR_OTP_LIMITE_IP` | 20 | Códigos por IP / 15 min |
 | `XABOR_OTP_DEV_EXPONER` | (no) | SOLO pruebas: devuelve el código en la respuesta (imposible en producción) |
@@ -293,12 +293,14 @@ tienen varias cuentas por formato.
 
 ## Bloqueos y pendientes
 
-- **OTP real**: decisión del piloto: **SMS por Twilio** (`OTP_PROVEEDOR=sms`,
-  las credenciales ya están en Railway; cada código es un SMS). WhatsApp
-  queda preparado para después: crear y aprobar en Meta una plantilla de
-  categoría *Authentication* con botón "copiar código" y fijar
-  `OTP_WA_PLANTILLA`. Sin proveedor fijado, el login no está disponible en
-  producción (a propósito).
+- **OTP real**: el piloto arrancó con **SMS por Twilio**
+  (`OTP_PROVEEDOR=sms`). Desde el **21-sep-2026 ningún SMS sale** (Twilio
+  responde 21660 a cada envío): al 4-dic, 120 personas pidieron su código en
+  Obispado y Acuña y nadie lo recibió. El 4-dic Mario aprobó mandarlo **por
+  el WhatsApp del propio negocio** (`OTP_PROVEEDOR=whatsapp`): cada negocio
+  da de alta su plantilla desde Superadmin y, cuando Meta la aprueba, se
+  cambia la variable. Pasos, textos y reversa en `docs/otp-whatsapp.md`. Sin
+  proveedor fijado, el login no está disponible en producción (a propósito).
 - **Interruptor desde el panel**: hoy se enciende con `PUT /api/admin/tienda
   { cuentasClientes: true }` (o SQL). La casilla en la pantalla de Tienda del
   panel toca `panel/index.html` (componente protegido) y queda para después.
@@ -372,6 +374,7 @@ encender. Quitar `OTP_PROVEEDOR` cierra además el envío de códigos.
 | Suite | Casos | Qué responde |
 |---|---|---|
 | `test/fase-cliente-tienda.mjs` | 46 | Nuevo, OTP (incorrecto, quemado, vencido, reutilizado, revocado, hash, rate limit), tres formatos = un cliente, perfil, direcciones (Casa, Trabajo, predeterminada única), checkout con dirección guardada, snapshot inmune a ediciones, Mis pedidos, propiedad de dirección, invitado intacto, consentimiento, aislamiento entre negocios (también en el esquema), Rewards correcto e intacto, canje requiere sesión, logout, tokens falsos, interruptor apagado, backfill de la 080 |
+| `test/fase-otp-whatsapp.mjs` | 17 | El código por WhatsApp (4-dic-2026): alta de la plantilla como la documenta Meta, sin duplicar, nombre e idioma exactos; envío con el número y el token de cada negocio, código en cuerpo y botón, sesión abierta; rechazo de Meta con su código en el log y sin el teléfono; rutas de Superadmin (sin caché, auditoría, nadie más); bloque del panel escapado y con confirmación |
 | `test/fase-cliente-tienda-ui.mjs` | 34 | Puppeteer en 375, 390, 768 y escritorio: login, dirección, Rewards, compra con "Enviar a: Casa", sesión tras recarga, logout, invitado, y con cuentas apagadas la tienda de siempre; sin scroll horizontal, cero errores de JS; capturas en `test/.capturas-cuenta/` |
 
 Dependencia de orden preexistente en la batería de tienda: `fase-rewards-tienda`

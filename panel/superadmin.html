@@ -1478,7 +1478,58 @@ async function cargarIntegracionWhatsapp() {
       ${conexionPendiente ? '<button class="btn secundario" onclick="cancelarConexionPendiente()">Cancelar conexión pendiente</button>' : ''}
       ${puedeCompletarActivacion ? `<button class="btn" ${moduloBloqueado ? 'disabled' : ''} onclick="completarActivacionWhatsappUI()">${estado === 'activo' ? 'Reintentar registro' : 'Completar activación'}</button>` : ''}
     </div>
+    <div id="dt-wa-plantilla-codigo"></div>
   `;
+  cargarPlantillaCodigo();
+}
+
+// ── Código de acceso de la tienda por WhatsApp (4-dic-2026) ─────────────────
+// El SMS no sale desde el 21-sep; el código sale por el WhatsApp del negocio
+// con una plantilla de autenticación que cada negocio necesita aprobada en Meta.
+async function cargarPlantillaCodigo() {
+  const cont = document.getElementById('dt-wa-plantilla-codigo');
+  if (!cont) return;
+  cont.innerHTML = '<div class="feedback" style="margin-top:12px;">Revisando la plantilla del código…</div>';
+  try {
+    const r = await api(`/api/superadmin/negocios/${negocioActualId}/integraciones/whatsapp/plantilla-codigo`);
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) throw new Error((j && j.error) || 'No se pudo revisar la plantilla del código');
+    pintarPlantillaCodigo(cont, j);
+  } catch (e) {
+    cont.innerHTML = `<div class="feedback err" style="margin-top:12px;">${escaparHTML(e.message)}</div>`;
+  }
+}
+
+function pintarPlantillaCodigo(cont, j) {
+  const canal = j.canalActual === 'whatsapp' ? 'WhatsApp' : j.canalActual === 'sms' ? 'SMS' : (j.canalActual || 'ninguno (apagado)');
+  const puedeCrear = !j.motivo && j.estado === 'NO_EXISTE';
+  const tono = j.listo ? 'ok' : (j.motivo || j.estado === 'REJECTED' || j.estado === 'DISABLED') ? 'err' : '';
+  cont.innerHTML = `
+    <div style="font-size:0.78rem;color:#888;font-weight:600;text-transform:uppercase;letter-spacing:.4px;margin:14px 0 6px;">Código de acceso de la tienda</div>
+    <div class="fila-lista"><span>Plantilla</span><span>${escaparHTML(j.nombre || '—')} · ${escaparHTML(j.idioma || '—')}</span></div>
+    <div class="fila-lista"><span>Estado en Meta</span><span>${j.listo ? '✅ ' : ''}${escaparHTML(j.estado || '—')}</span></div>
+    <div class="fila-lista"><span>Hoy el código sale por</span><span>${escaparHTML(canal)}</span></div>
+    <div class="feedback ${tono}">${escaparHTML(j.texto || '')}</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+      <button class="btn" id="btn-crear-plantilla-codigo" ${puedeCrear ? '' : 'disabled'} onclick="crearPlantillaCodigo()">Crear plantilla del código</button>
+      <button class="btn secundario" onclick="cargarPlantillaCodigo()">Revisar de nuevo</button>
+    </div>`;
+}
+
+async function crearPlantillaCodigo() {
+  const cont = document.getElementById('dt-wa-plantilla-codigo');
+  if (!cont) return;
+  if (!confirm('Esto crea la plantilla del código de acceso en la cuenta de WhatsApp (Meta) de este negocio. El texto lo fija Meta y la revisa antes de aprobarla. ¿Continuar?')) return;
+  const btn = document.getElementById('btn-crear-plantilla-codigo');
+  if (btn) btn.disabled = true;
+  const r = await api(`/api/superadmin/negocios/${negocioActualId}/integraciones/whatsapp/plantilla-codigo`, { method: 'POST' });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    cont.insertAdjacentHTML('beforeend', `<div class="feedback err">${escaparHTML(j.error || 'No se pudo crear la plantilla')}</div>`);
+    if (btn) btn.disabled = false;
+    return;
+  }
+  pintarPlantillaCodigo(cont, j);
 }
 
 async function completarActivacionWhatsappUI() {

@@ -158,6 +158,8 @@ import { revisarAtencionPendiente } from './services/seguimientoAtencion.js';
 import { resolverIntervencionHumana } from './services/asistenciaFormulario.js';
 import { registrarRutasTienda } from './services/tiendaRutas.js';
 import { registrarRutasTarjetaRewards } from './services/rewardsTarjetaRutas.js';
+import { registrarRutasPlantillaOtp } from './services/otpPlantillaWhatsapp.js';
+import { canalDisponible } from './services/otpProveedores.js';
 import { clientesPorTarjeta } from './services/rewardsTarjeta.js';
 import { registrarRutasTemporada } from './services/pedidosTemporadaRutas.js';
 import { registrarRutasDescuentoTrasCierre } from './services/descuentoTrasCierreRutas.js';
@@ -8324,6 +8326,10 @@ app.get('/api/superadmin/negocios/:negocioId/integraciones/whatsapp/estado', req
   if (!(await negocioExisteSuperadmin(req.params.negocioId))) return res.status(404).json({ error: 'Negocio no encontrado' });
   res.json({ estado: await obtenerEstadoIntegracion(req.params.negocioId, 'whatsapp', 'meta') });
 });
+
+// Plantilla del código de acceso de la tienda por WhatsApp (4-dic-2026):
+// estado y alta en la cuenta de WhatsApp del negocio. Ver otpPlantillaWhatsapp.js.
+registrarRutasPlantillaOtp(app, { requireSuperadmin, canalActual: canalDisponible });
 
 // "Completar activación" / "Reintentar registro" -- ejecuta los dos pasos
 // que Embedded Signup por sí solo no cubre (POST /register y POST
