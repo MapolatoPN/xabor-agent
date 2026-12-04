@@ -32,6 +32,10 @@ const SQL_VENCIDAS = `
     JOIN rewards_config c ON c.tenant_id = a.tenant_id
    WHERE a.tenant_id = $1 AND a.activo AND a.inscrito_at IS NOT NULL AND a.puntos_balance > 0
      AND c.activo AND c.vigencia_dias > 0 AND c.vigencia_desde IS NOT NULL
+     -- En modo visitas los puntos quedan guardados tal cual (Mario, 4-dic:
+     -- «separar puntos y visitas»): no vencen hasta que el negocio regrese a
+     -- puntos.
+     AND COALESCE(c.modo, 'puntos') = 'puntos'
      AND GREATEST(
            c.vigencia_desde,
            a.inscrito_at,

@@ -445,10 +445,10 @@ try {
     const i181 = runner.indexOf("'181-rewards-wallet-apple'");
     assert.ok(i181 > runner.indexOf("'180-rewards-wallet'"), 'la 181 va después de la 180 (depende de ella)');
     assert.strictEqual(runner.split("'181-rewards-wallet-apple'").length - 1, 1, 'la 181 aparece dos veces');
-    // Detrás de la 181 solo van la 183 (lealtad por visita) y la 184 (celular
-    // verificado en el alta), publicadas después.
+    // Detrás de la 181 solo van la 183 (lealtad por visita), la 185 (mensajes
+    // a la tarjeta) y la 184 (celular verificado en el alta), publicadas después.
     const detras = [...runner.slice(i181 + 5, runner.indexOf('];', i181)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map(m => m[1]);
-    assert.deepStrictEqual(detras, ['183-rewards-visitas', '184-alta-telefono-verificado'], 'algo inesperado quedó después de la 181');
+    assert.deepStrictEqual(detras, ['183-rewards-visitas', '185-rewards-mensajes', '184-alta-telefono-verificado'], 'algo inesperado quedó después de la 181');
     const sql = leer('migrations', '181_rewards_wallet_apple.sql').replace(/--[^\n]*/g, '').replace(/ON DELETE CASCADE/g, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/i.test(sql), 'la 181 no es aditiva');
     for (const a of sql.match(/ALTER TABLE[^;]*;/g) || []) assert.ok(/ADD COLUMN IF NOT EXISTS/.test(a), `ALTER que no agrega: ${a}`);
@@ -967,8 +967,12 @@ try {
       assert.deepStrictEqual([s.cambiados, s.avisados], [1, 1], JSON.stringify(s));
       assert.strictEqual(avisosDesde(marca).length, 2);
       let x = abrir((await paseWs(F1)).buf);
-      assert.deepStrictEqual(x.pase.storeCard.headerFields[0],
-        { key: 'visitas', label: 'VISITAS', value: '3 de 10', changeMessage: 'Ahora llevas %@ visitas.' });
+      // Desde el 4-dic el pase de visitas es un cupón y lo que avisa es «Tu
+      // tarjeta» en el reverso (una notificación por cambio).
+      assert.ok(x.pase.coupon && !x.pase.storeCard, 'en visitas el pase es un cupón');
+      assert.deepStrictEqual(x.pase.coupon.headerFields[0], { key: 'visitas', label: 'VISITAS', value: '3 de 10' });
+      assert.deepStrictEqual(x.pase.coupon.backFields.find((f) => f.key === 'novedad'),
+        { key: 'novedad', label: 'Tu tarjeta', value: 'Llevas 3 de 10 visitas: te faltan 7 para tu cupón de $100.', changeMessage: '%@' });
       const franja3 = x.archivos['strip@2x.png'];
       // Servir el pase anota su huella. Si la vuelta calculara otra (sin las
       // visitas de la base), avisaría al iPhone en cada vuelta, sin fin.
@@ -980,7 +984,9 @@ try {
       s = await sincronizar();
       assert.deepStrictEqual([s.cambiados, s.avisados], [1, 1], `una visita nueva no avisó al iPhone: ${JSON.stringify(s)}`);
       x = abrir((await paseWs(F1)).buf);
-      assert.strictEqual(x.pase.storeCard.headerFields[0].value, '4 de 10');
+      assert.strictEqual(x.pase.coupon.headerFields[0].value, '4 de 10');
+      assert.strictEqual(x.pase.coupon.backFields.find((f) => f.key === 'novedad').value,
+        'Llevas 4 de 10 visitas: te faltan 6 para tu cupón de $100.');
       assert.ok(!(await mismaImagen(x.archivos['strip@2x.png'], franja3)), 'los sellos de la franja no cambiaron');
     } finally {
       await pool.query("UPDATE rewards_config SET modo = 'puntos' WHERE tenant_id = $1", [NEG_T]);
@@ -988,7 +994,9 @@ try {
     }
     const s = await sincronizar();
     assert.strictEqual(s.cambiados, 1, 'volver a puntos no puso al día el pase');
-    assert.strictEqual(abrir((await paseWs(F1)).buf).pase.storeCard.headerFields[0].key, 'puntos');
+    const vuelta = abrir((await paseWs(F1)).buf).pase;
+    assert.ok(vuelta.storeCard && !vuelta.coupon, 'al volver a puntos el pase no regresó a tarjeta');
+    assert.strictEqual(vuelta.storeCard.headerFields[0].key, 'puntos');
   });
 
   await t('APNS','un token que Apple ya no reconoce (410, BadDeviceToken) se borra; los demás reciben su aviso', async () => {

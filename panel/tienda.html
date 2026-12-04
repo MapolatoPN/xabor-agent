@@ -1993,8 +1993,8 @@ function bloquePuntosCanje(w, nombre) {
 }
 
 // Modo visitas (migración 183): se dice si esta compra suma una visita. El
-// premio se cobra en caja. Los puntos de antes, mientras se puedan usar, se
-// ofrecen igual que siempre (mismo interruptor).
+// premio se cobra en caja. Puntos y visitas van separados (4-dic): aquí no
+// se ofrece ningún canje de puntos.
 function bloqueVisitas(w, nombre) {
   let aviso = '';
   if (w.requiereSesion) {
@@ -2013,8 +2013,7 @@ function bloqueVisitas(w, nombre) {
   } else if (w.inscrito === true && w.yaVisitoHoy) {
     aviso = `<div class="promo-ok" style="margin:0 16px">⭐ <span>Hoy ya sumaste tu visita en ${nombre} (se suma una por día)</span></div>`;
   }
-  const puntosAntes = w.puntos && w.puntosAplicables > 0 ? bloquePuntosCanje(w, nombre) : '';
-  return aviso + puntosAntes;
+  return aviso;
 }
 
 // Un solo interruptor: o se usa el máximo que el servidor ofrece, o nada.
@@ -2380,7 +2379,7 @@ const primerNombre = n => String(n || '').trim().split(/\s+/)[0] || '';
 const formatoTel = t => { const d = String(t || '').replace(/\D/g, ''); return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : d; };
 const fechaCorta = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const etiquetaMov = t => ({ acumulacion: 'Puntos ganados', canje: 'Canje', reverso: 'Devolución', ajuste_positivo: 'Ajuste a favor', ajuste_negativo: 'Ajuste', expiracion: 'Expiración',
-  visita: 'Visita', premio: 'Premio cobrado', visita_ajuste: 'Ajuste de visitas', visita_reverso: 'Devolución' }[t] || t);
+  visita: 'Visita', premio: 'Cupón usado', visita_ajuste: 'Ajuste de visitas', visita_reverso: 'Devolución' }[t] || t);
 // Modo visitas (migración 183): la fila de sellos de la tarjeta.
 function sellosHtml(v) {
   const meta = Math.max(1, Number(v?.meta) || 10), llenos = Math.min(Number(v?.sellos) || 0, meta);
@@ -2556,9 +2555,10 @@ function vistaMenu() {
     ${item('📍', 'Mis direcciones', nd ? `${nd} guardada${nd === 1 ? '' : 's'}` : 'Aún no tienes direcciones', "irVista('direcciones')")}
     ${rw?.activo ? item('⭐', esc(rw.nombrePrograma || 'Rewards'), rw.inscrito
       ? (rw.modo === 'visitas'
-        ? (rw.visitas?.premios > 0 ? '¡Premio listo! Pídelo en caja' : `${Number(rw.visitas?.sellos) || 0} de ${Number(rw.visitas?.meta) || 10} visitas`)
+        ? (rw.visitas?.premios > 0 ? '¡Cupón listo! Pídelo en caja' : `${Number(rw.visitas?.sellos) || 0} de ${Number(rw.visitas?.meta) || 10} visitas`)
         : `${rw.puntos} puntos · nivel ${esc(rw.nivel?.nombre || '')}`)
-      : (rw.puntosGuardados > 0 ? `Tienes ${rw.puntosGuardados} puntos guardados · inscríbete` : (rw.modo === 'visitas' ? 'Inscríbete gratis y suma visitas' : 'Inscríbete gratis y gana puntos')), "irVista('rewards')") : ''}
+      : (rw.modo === 'visitas' ? 'Inscríbete gratis y suma visitas'
+        : (rw.puntosGuardados > 0 ? `Tienes ${rw.puntosGuardados} puntos guardados · inscríbete` : 'Inscríbete gratis y gana puntos')), "irVista('rewards')") : ''}
     ${item('🧾', 'Mis pedidos', 'Historial y seguimiento', "irVista('pedidos')")}
   </div>`;
   $('cta-pie').innerHTML = `<button class="btn sec" onclick="cerrarSesionCliente()">Cerrar sesión</button>`;
@@ -2692,7 +2692,7 @@ async function guardarDireccion() {
 function vistaRewards() {
   const rw = CUENTA.rewards || {};
   $('cta-titulo').textContent = rw.nombrePrograma || 'Rewards';
-  $('cta-cuerpo').innerHTML = `<div class="cargando">Cargando tus puntos…</div>`; $('cta-pie').innerHTML = '';
+  $('cta-cuerpo').innerHTML = `<div class="cargando">${rw.modo === 'visitas' ? 'Cargando tu tarjeta…' : 'Cargando tus puntos…'}</div>`; $('cta-pie').innerHTML = '';
   api(API + '/cuenta/rewards').then(w => {
     if (vistaCuenta !== 'rewards') return;
     if (!w.activo) { $('cta-cuerpo').innerHTML = `<div class="vacio"><div class="ico">⭐</div><h3>Programa no disponible</h3></div>`; return; }
@@ -2737,28 +2737,24 @@ function vistaRewards() {
     if (w.tarjeta?.disponible) {
       $('cta-pie').innerHTML = `<button class="btn" id="cta-btn-tarjeta" onclick="abrirMiTarjeta()">Ver mi tarjeta con QR</button>`;
     }
-  }).catch(e => { $('cta-cuerpo').innerHTML = `<div class="vacio"><div class="ico">⚠️</div><h3>No pudimos cargar tus puntos</h3><p>${esc(e.message)}</p></div>`; });
+  }).catch(e => { $('cta-cuerpo').innerHTML = `<div class="vacio"><div class="ico">⚠️</div><h3>${rw.modo === 'visitas' ? 'No pudimos cargar tu tarjeta' : 'No pudimos cargar tus puntos'}</h3><p>${esc(e.message)}</p></div>`; });
 }
 
 // Modo visitas (migración 183): la tarjeta de sellos en lugar del saldo. El
-// premio se cobra en caja; aquí solo se ve. Los puntos de antes se muestran
-// mientras se puedan usar.
+// premio se cobra en caja; aquí solo se ve. Sin nada de puntos (4-dic).
 function pintarVisitasRewards(w, movs) {
   const v = w.visitas || {};
   const listo = Number(v.premios) > 0;
-  const anteriores = w.puntosAnterioresVigentes && Number(w.puntos) >= (Number(w.canjeMinimo) || 100)
-    ? `<div class="rw-sub">Además tienes <strong>${Number(w.puntos) || 0} puntos</strong> de antes${w.puntosAnterioresHasta ? `, que puedes usar hasta el ${esc(fechaLargaRw(w.puntosAnterioresHasta))}` : ''}.</div>` : '';
   $('cta-cuerpo').innerHTML = `<div style="padding:16px 0">
     <div class="saldo-caja">
       <div class="saldo-eti">Tu tarjeta</div>
       <div class="saldo-num">${Number(v.sellos) || 0} <span class="saldo-uni">de ${Number(v.meta) || 10} visitas</span></div>
       ${sellosHtml(v)}
-      <div class="nivel-txt">${listo ? `¡Premio listo! Pide tus <strong>${dineroCorto(v.premio)}</strong> de descuento en caja.` : `${faltanVisitas(v.faltan)} para tu premio de ${dineroCorto(v.premio)}.`}</div>
+      <div class="nivel-txt">${listo ? `¡Cupón listo! Pide tus <strong>${dineroCorto(v.premio)}</strong> de descuento en caja.` : `${faltanVisitas(v.faltan)} para tu cupón de ${dineroCorto(v.premio)}.`}</div>
     </div>
     <div class="rw-reglas">
       <div class="rw-linea">Cada compra de ${dineroCorto(v.compraMinima)} o más suma una visita (una por día).</div>
-      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas ${dineroCorto(v.premio)} de descuento. Muestra tu tarjeta en caja para cobrarlo.</div>
-      ${anteriores}
+      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas un cupón de ${dineroCorto(v.premio)} de descuento. Muestra tu tarjeta en caja para usarlo.</div>
     </div>
     <div class="seccion-tit">Movimientos</div>
     ${movs || '<div class="vacio" style="padding:24px"><p>Aún no hay movimientos.</p></div>'}
@@ -2767,11 +2763,6 @@ function pintarVisitasRewards(w, movs) {
   if (w.tarjeta?.disponible) {
     $('cta-pie').innerHTML = `<button class="btn" id="cta-btn-tarjeta" onclick="abrirMiTarjeta()">Ver mi tarjeta con QR</button>`;
   }
-}
-const MESES_RW = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-function fechaLargaRw(f) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(f || ''));
-  return m ? `${Number(m[3])} de ${MESES_RW[Number(m[2]) - 1]} de ${m[1]}` : '';
 }
 
 // La tarjeta se emite al primer clic (o se devuelve la que ya existe) y se
@@ -2811,17 +2802,17 @@ function pintarInvitacionRewards(w) {
   </div>`;
   $('cta-pie').innerHTML = `<button class="btn" id="cta-btn" onclick="inscribirseRewards()">Inscribirme en ${nombre}</button>`;
 }
-// Modo visitas: la invitación habla de visitas y premio, no de puntos.
+// Modo visitas: la invitación habla de visitas y cupón, no de puntos.
 function pintarInvitacionVisitas(w, nombre) {
   const v = w.visitas || {};
   $('cta-cuerpo').innerHTML = `<div style="padding:16px 0">
     <div class="saldo-caja">
       <div class="saldo-eti">Aún no estás inscrito</div>
-      <div class="nivel-txt">Inscríbete gratis en ${nombre}: desde hoy cada visita cuenta para tu premio.</div>
+      <div class="nivel-txt">Inscríbete gratis en ${nombre}: desde hoy cada visita cuenta para tu cupón.</div>
     </div>
     <div class="rw-reglas">
       <div class="rw-linea">Cada compra de ${dineroCorto(v.compraMinima)} o más suma una visita (una por día).</div>
-      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas ${dineroCorto(v.premio)} de descuento. Comprar sin estar inscrito no suma visitas.</div>
+      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas un cupón de ${dineroCorto(v.premio)} de descuento. Comprar sin estar inscrito no suma visitas.</div>
     </div>
     ${cajaError()}
   </div>`;

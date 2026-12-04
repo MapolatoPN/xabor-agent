@@ -17,6 +17,10 @@
 //   PANEL (/api/rewards/cliente/:telefono/tarjeta): solo administrador, con el
 //   módulo Rewards. El negocio sale de la sesión, nunca del navegador.
 //
+//   MENSAJES (/api/rewards/mensajes, migración 185): solo administrador, con
+//   el módulo Rewards. Apagados (rewards_mensajes_v1) el GET dice
+//   { encendido: false } y el POST responde 403. Ver rewardsMensajes.js.
+//
 // La caja NO tiene ruta propia: escanear un código entra por la búsqueda de
 // clientes que ya usa (server.js → clientesPorTarjeta), así el cajero no
 // gana ningún permiso nuevo.
@@ -27,6 +31,7 @@ import { tarjetaPublica, emitirTarjeta, estadoTarjetaDe, TarjetaError } from './
 import { enlaceGoogleWallet, googleWalletDisponible, WalletError } from './rewardsWalletGoogle.js';
 import { appleWalletDisponible } from './rewardsWalletApple.js';
 import { registrarRutasAppleWallet } from './rewardsWalletAppleRutas.js';
+import { estadoMensajes, enviarMensaje, MensajeError } from './rewardsMensajes.js';
 
 // Qué carteras ofrece el negocio en la página de la tarjeta (Fases 2 y 3).
 const walletDe = async (negocioId) => ({
@@ -111,5 +116,25 @@ export function registrarRutasTarjetaRewards(app, { requireAdminSeguro, requireM
       });
       res.json({ ok: true, ...r });
     } catch (e) { responderError(res, e, 'POST tarjeta (panel)'); }
+  });
+
+  app.get('/api/rewards/mensajes', requireAdminSeguro, requireModulo('rewards'), async (req, res) => {
+    try {
+      res.setHeader('Cache-Control', 'no-store');
+      res.json(await estadoMensajes(String(req.negocioId)));
+    } catch (e) { responderError(res, e, 'GET mensajes'); }
+  });
+
+  app.post('/api/rewards/mensajes', requireAdminSeguro, requireModulo('rewards'), async (req, res) => {
+    try {
+      const r = await enviarMensaje({
+        negocioId: String(req.negocioId), texto: req.body?.texto,
+        usuario: String(req.user || 'admin').slice(0, 100),
+      });
+      res.json({ ok: true, ...r });
+    } catch (e) {
+      if (e instanceof MensajeError) return res.status(e.status).json({ error: e.message, codigo: e.codigo });
+      responderError(res, e, 'POST mensajes');
+    }
   });
 }

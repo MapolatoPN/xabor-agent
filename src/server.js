@@ -10642,6 +10642,7 @@ import {
   ajustarVisitasManual,
   disponibleEnCaja as disponibleRewardsEnCaja,
   inscribirCliente as inscribirClienteRewards,
+  esModoVisitas as esModoVisitasRewards,
   RewardsError,
 } from './services/rewardsService.js';
 
@@ -10738,7 +10739,10 @@ app.get('/api/rewards/cliente/:telefono/movimientos', requireAdminSeguro, requir
     // una consulta filtrada por negocioId, pero obtenerMovimientosCliente
     // vuelve a filtrar por tenant_id en la propia consulta, para no
     // depender únicamente de que el account_id llegue ya validado.
-    const movimientos = await obtenerMovimientosCliente(perfil.account_id, req.negocioId);
+    // Modo visitas (4-dic, «separar puntos y visitas»): solo movimientos de
+    // visitas. En modo puntos, todo como siempre.
+    const soloVisitas = esModoVisitasRewards(await obtenerConfigRewards(req.negocioId));
+    const movimientos = await obtenerMovimientosCliente(perfil.account_id, req.negocioId, 50, { soloVisitas });
     res.json(movimientos);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -10746,7 +10750,8 @@ app.get('/api/rewards/cliente/:telefono/movimientos', requireAdminSeguro, requir
 // Movimientos recientes globales
 app.get('/api/rewards/movimientos', requireAdminSeguro, requireModulo('rewards'), async (req, res) => {
   try {
-    const movimientos = await obtenerMovimientosRecientes(req.negocioId);
+    const soloVisitas = esModoVisitasRewards(await obtenerConfigRewards(req.negocioId));
+    const movimientos = await obtenerMovimientosRecientes(req.negocioId, 30, { soloVisitas });
     res.json(movimientos);
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
@@ -10793,8 +10798,8 @@ app.get('/api/rewards/cliente/:telefono/canje-disponible', requireAuthSeguro, re
     // no le ofrece canje (registrarCanje también lo rechaza).
     if (!cuenta || !config || !cuenta.inscrito_at) return res.json({ puntos_balance: 0, bloques: 0, puntos: 0, valor: 0 });
     const totalVenta = parseFloat(total) || 0;
-    // Modo visitas (migración 183): además de los puntos de antes (hasta su
-    // fecha), la tarjeta de sellos, si hay premio y si esta compra suma.
+    // Modo visitas (migración 183): la tarjeta de sellos, si hay premio y si
+    // esta compra suma. Sin puntos: en visitas no se canjean.
     res.json(await disponibleRewardsEnCaja(cuenta, totalVenta, config, req.negocioId));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

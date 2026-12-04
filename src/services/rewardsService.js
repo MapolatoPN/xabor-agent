@@ -73,9 +73,14 @@ export function MAPA_CANAL_CONFIG(config) {
 // Mario (4-dic): «yo esperaba que, más que rewards o puntos, fuera por
 // visita». En modo 'visitas' cada compra de al menos `visitas_compra_minima`
 // suma UNA visita (máximo una por día y por persona) y `visitas_meta` visitas
-// dan un premio de `visitas_premio` pesos, que se cobra en caja. Los puntos de
-// antes se conservan y se pueden canjear hasta `puntos_canje_hasta`; ya no se
-// ganan más. El modo es por negocio y nace en 'puntos'.
+// dan un premio de `visitas_premio` pesos, que se cobra en caja. El modo es
+// por negocio y nace en 'puntos'.
+//
+// Puntos y visitas van SEPARADOS (Mario, 4-dic: «debemos separar puntos y
+// visitas»). En modo visitas no se ganan ni se canjean puntos, ni se ven en
+// ningún lado. Los saldos de puntos no se borran ni vencen: quedan guardados y
+// reaparecen tal cual si el negocio regresa a puntos. La columna
+// `puntos_canje_hasta` (183) quedó sin uso.
 export const MODOS_REWARDS = ['puntos', 'visitas'];
 export const ZONA_REWARDS = 'America/Matamoros';
 
@@ -83,51 +88,16 @@ export function esModoVisitas(config) {
   return config?.modo === 'visitas';
 }
 
-/** El día de hoy en la hora del negocio, como 'AAAA-MM-DD'. */
-export function hoyLocal(ahora = new Date()) {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: ZONA_REWARDS, year: 'numeric', month: '2-digit', day: '2-digit',
-  }).format(ahora);
-}
-
-/**
- * Una columna DATE como 'AAAA-MM-DD', o null. node-postgres convierte un DATE
- * en un Date a la medianoche LOCAL del servidor: leerlo con los getters
- * locales da el mismo día sin importar la zona del contenedor (con
- * toISOString, un servidor al este de UTC lo correría un día hacia atrás).
- */
-export function fechaTexto(v) {
-  if (v == null || v === '') return null;
-  if (v instanceof Date) {
-    if (Number.isNaN(v.getTime())) return null;
-    return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}`;
-  }
-  const s = String(v).trim().slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return null;
-  // Un día que no existe (31 de febrero) no se acepta.
-  const d = new Date(`${s}T12:00:00Z`);
-  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s ? s : null;
-}
-
-// La fila de configuración con el modo y la fecha ya en su forma: sin la 183
-// (una base vieja) el modo es 'puntos', como siempre.
+// La fila de configuración con el modo ya en su forma: sin la 183 (una base
+// vieja) el modo es 'puntos', como siempre.
 function normalizarFilaConfig(fila) {
   if (!fila) return fila;
-  return {
-    ...fila,
-    modo: MODOS_REWARDS.includes(fila.modo) ? fila.modo : 'puntos',
-    puntos_canje_hasta: fechaTexto(fila.puntos_canje_hasta),
-  };
+  return { ...fila, modo: MODOS_REWARDS.includes(fila.modo) ? fila.modo : 'puntos' };
 }
 
-/**
- * ¿Los puntos de antes todavía se pueden canjear? En modo puntos, siempre.
- * En modo visitas, hasta `puntos_canje_hasta` inclusive (NULL = sin límite).
- */
-export function puntosViejosCanjeables(config, ahora = new Date()) {
-  if (!esModoVisitas(config)) return true;
-  const hasta = fechaTexto(config?.puntos_canje_hasta);
-  return !hasta || hoyLocal(ahora) <= hasta;
+/** ¿Este negocio canjea puntos? Solo en modo puntos: en visitas, nunca. */
+export function puntosCanjeables(config) {
+  return !esModoVisitas(config);
 }
 
 const redondear2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
@@ -386,7 +356,7 @@ export async function obtenerConfig(tenantId = DEFAULT_TENANT) {
   return normalizarFilaConfig(rows[0]) || null;
 }
 
-const CAMPOS_VISITAS = ['modo', 'visitas_meta', 'visitas_premio', 'visitas_compra_minima', 'puntos_canje_hasta'];
+const CAMPOS_VISITAS = ['modo', 'visitas_meta', 'visitas_premio', 'visitas_compra_minima'];
 
 const CAMPOS_CONFIG_PERMITIDOS = [
   'nombre_programa','activo','monto_por_punto','puntos_por_peso',
@@ -420,15 +390,6 @@ export function normalizarConfigVisitas(datos) {
     const n = Number(d.visitas_compra_minima);
     if (!Number.isFinite(n) || n < 0 || n > 100000) throw new RewardsError('La compra mínima para contar una visita no es válida', 'VISITAS_MINIMA_INVALIDA');
     r.visitas_compra_minima = redondear2(n);
-  }
-  if ('puntos_canje_hasta' in d) {
-    const v = d.puntos_canje_hasta;
-    if (v === null || v === '' || v === undefined) r.puntos_canje_hasta = null;
-    else {
-      const f = fechaTexto(v);
-      if (!f) throw new RewardsError('La fecha para canjear los puntos anteriores no es válida', 'FECHA_INVALIDA');
-      r.puntos_canje_hasta = f;
-    }
   }
   return r;
 }
@@ -907,21 +868,22 @@ async function visitaDeHoy(ejecutor, accountId) {
 }
 
 /**
- * Lo que la caja puede ofrecerle a una cuenta INSCRITA en esta venta: los
- * bloques de puntos (en modo visitas, solo hasta su fecha) y, en modo
- * visitas, la tarjeta de sellos, si hay premio y si cabe en la venta, y si
- * esta compra sumaría una visita. Es solo para pintar: lo que se cobra lo
- * vuelven a decidir registrarCanje y acumularPuntos.
+ * Lo que la caja puede ofrecerle a una cuenta INSCRITA en esta venta. En
+ * modo puntos, los bloques de puntos. En modo visitas, SOLO la tarjeta de
+ * sellos (ni un punto): si hay premio y si cabe en la venta, y si esta compra
+ * sumaría una visita. Es solo para pintar: lo que se cobra lo vuelven a
+ * decidir registrarCanje y acumularPuntos.
  */
 export async function disponibleEnCaja(cuenta, totalVenta, config, tenantId = DEFAULT_TENANT) {
   const total = Math.max(0, Number(totalVenta) || 0);
-  const saldo = parseInt(cuenta?.puntos_balance, 10) || 0;
-  const base = { puntos_balance: saldo, ...calcularBloquesDisponibles(saldo, total, config) };
-  if (!esModoVisitas(config)) return base;
+  if (!esModoVisitas(config)) {
+    const saldo = parseInt(cuenta?.puntos_balance, 10) || 0;
+    return { puntos_balance: saldo, ...calcularBloquesDisponibles(saldo, total, config) };
+  }
   const e = estadoVisitas(cuenta?.visitas_balance, config);
   const yaHoy = cuenta?.id ? await visitaDeHoy(pool, cuenta.id) : false;
   return {
-    ...base,
+    puntos_balance: 0, bloques: 0, puntos: 0, valor: 0,
     modo: 'visitas',
     visitas: e.visitas,
     meta: e.meta,
@@ -932,7 +894,6 @@ export async function disponibleEnCaja(cuenta, totalVenta, config, tenantId = DE
     compra_minima: e.compraMinima,
     ya_visito_hoy: yaHoy,
     suma_visita: !yaHoy && total + 0.009 >= e.compraMinima,
-    puntos_hasta: fechaTexto(config.puntos_canje_hasta),
   };
 }
 
@@ -945,9 +906,9 @@ const pesos = (n) => {
 export function textoVisitaSumada(config, e) {
   const programa = config?.nombre_programa || 'Rewards';
   if (e.premios > 0) {
-    return `🎉 ¡Completaste tu tarjeta de ${programa}! Llevas *${e.sellos} de ${e.meta} visitas*.\n\nYa tienes tu premio de *${pesos(e.premio)}*: pídelo en caja en tu próxima visita.`;
+    return `🎉 ¡Completaste tu tarjeta de ${programa}! Llevas *${e.sellos} de ${e.meta} visitas*.\n\nTu cupón de *${pesos(e.premio)}* está listo: pídelo en caja en tu próxima visita.`;
   }
-  return `🎉 ¡Sumaste una visita en ${programa}! Llevas *${e.sellos} de ${e.meta}*.\n\nTe ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu premio de ${pesos(e.premio)}.`;
+  return `🎉 ¡Sumaste una visita en ${programa}! Llevas *${e.sellos} de ${e.meta}*.\n\nTe ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu cupón de ${pesos(e.premio)}.`;
 }
 
 // ─── Estadísticas generales (panel admin) ────────────────────────────────────
@@ -1009,7 +970,19 @@ export async function cifrasRewards(tenantId) {
 // `clientes_inscritos` y `saldo_total` son ahora los de los INSCRITOS.
 export async function obtenerResumenRewards(tenantId = DEFAULT_TENANT) {
   const [c, config] = await Promise.all([cifrasRewards(tenantId), obtenerConfig(tenantId)]);
+  // Modo visitas: cuántos inscritos tienen YA su premio para cobrar (la
+  // misma meta que la caja, de estadoVisitas).
+  let premiosListos = 0;
+  if (esModoVisitas(config)) {
+    const { meta } = estadoVisitas(0, config);
+    const { rows: [l] } = await pool.query(
+      `WITH p AS (${sqlPersonasRewards('$1')})
+       SELECT count(*) FILTER (WHERE inscrito AND visitas >= $2)::int AS listos FROM p`,
+      [String(tenantId || ''), meta]);
+    premiosListos = l?.listos || 0;
+  }
   return {
+    premios_listos:     premiosListos,
     modo:               config?.modo || 'puntos',
     clientes_inscritos: c.inscritos,
     puntos_emitidos:    c.puntosEmitidos,
@@ -1125,21 +1098,27 @@ export async function obtenerPerfilRewards(telefono, tenantId = DEFAULT_TENANT) 
 // función vuelve a exigirlo explícitamente en su propio WHERE -- nunca
 // confía únicamente en que el account_id que le llegó ya fue validado
 // aguas arriba.
-export async function obtenerMovimientosCliente(accountId, tenantId = DEFAULT_TENANT, limit = 50) {
+export async function obtenerMovimientosCliente(accountId, tenantId = DEFAULT_TENANT, limit = 50, { soloVisitas = false } = {}) {
   const { rows } = await pool.query(`
     SELECT m.id, m.tipo, m.puntos, m.balance_anterior, m.balance_posterior,
            m.folio_venta, m.usuario, m.motivo, m.created_at
     FROM rewards_movements m
     JOIN rewards_accounts a ON a.id = m.account_id
     WHERE m.account_id = $1 AND m.tenant_id = $2 AND a.tenant_id = $2
+      AND ($4::text[] IS NULL OR m.tipo = ANY($4::text[]))
     ORDER BY m.created_at DESC
     LIMIT $3
-  `, [accountId, tenantId, limit]);
+  `, [accountId, tenantId, limit, soloVisitas ? TIPOS_MOVIMIENTO_VISITA : null]);
   return rows;
 }
 
 // ─── Movimientos recientes (panel admin) ─────────────────────────────────────
-export async function obtenerMovimientosRecientes(tenantId = DEFAULT_TENANT, limit = 30) {
+// Los tipos del libro que cuentan VISITAS (183); los demás cuentan puntos.
+export const TIPOS_MOVIMIENTO_VISITA = ['visita', 'premio', 'visita_ajuste', 'visita_reverso'];
+
+// `soloVisitas` (modo visitas, 4-dic): el panel no muestra movimientos de
+// puntos. En modo puntos la lista queda como siempre.
+export async function obtenerMovimientosRecientes(tenantId = DEFAULT_TENANT, limit = 30, { soloVisitas = false } = {}) {
   const { rows } = await pool.query(`
     SELECT
       m.id, m.tipo, m.puntos, m.balance_posterior,
@@ -1148,9 +1127,10 @@ export async function obtenerMovimientosRecientes(tenantId = DEFAULT_TENANT, lim
     FROM rewards_movements m
     JOIN rewards_accounts a ON a.id = m.account_id
     WHERE m.tenant_id = $1
+      AND ($3::text[] IS NULL OR m.tipo = ANY($3::text[]))
     ORDER BY m.created_at DESC
     LIMIT $2
-  `, [tenantId, limit]);
+  `, [tenantId, limit, soloVisitas ? TIPOS_MOVIMIENTO_VISITA : null]);
   return rows;
 }
 
@@ -1159,8 +1139,8 @@ export async function obtenerMovimientosRecientes(tenantId = DEFAULT_TENANT, lim
 // sin exceder el total de la venta.
 export function calcularBloquesDisponibles(puntosBalance, totalVenta, config) {
   if (!config || !config.activo) return { bloques: 0, puntos: 0, valor: 0 };
-  // Modo visitas: los puntos de antes solo se canjean hasta su fecha.
-  if (!puntosViejosCanjeables(config)) return { bloques: 0, puntos: 0, valor: 0 };
+  // Modo visitas: no se canjean puntos (van separados).
+  if (!puntosCanjeables(config)) return { bloques: 0, puntos: 0, valor: 0 };
   const min   = parseInt(config.canje_minimo) || 100;
   const valor = parseFloat(config.puntos_por_peso) || 0.5;
   const valorPorBloque = min * valor;
@@ -1197,9 +1177,9 @@ export async function registrarCanje(folio, telefono, puntosACanjear, usuario, t
   if (tipo === 'premio') return registrarPremio(folio, telefono, usuario, tenantId, config);
   if (tipo !== 'puntos') throw new Error('Tipo de canje inválido');
 
-  // Modo visitas: los puntos de antes solo hasta su fecha.
-  if (!puntosViejosCanjeables(config)) {
-    throw new Error(`Los puntos anteriores se podían canjear hasta el ${fechaTexto(config.puntos_canje_hasta)}`);
+  // Modo visitas: no se canjean puntos (van separados; quedan guardados).
+  if (!puntosCanjeables(config)) {
+    throw new Error('Este programa es por visitas: no se canjean puntos');
   }
 
   const min = parseInt(config.canje_minimo) || 100;
@@ -1567,6 +1547,11 @@ export async function ajustarPuntosManual(telefono, puntos, tipo, motivo, usuari
   if (!motivo?.trim()) throw new Error('El motivo es obligatorio');
   puntos = parseInt(puntos);
   if (!puntos || puntos <= 0) throw new Error('Los puntos deben ser un entero positivo');
+  // Puntos y visitas van separados (4-dic): en modo visitas los saldos de
+  // puntos quedan congelados, tal cual, hasta que el negocio regrese a puntos.
+  if (esModoVisitas(await obtenerConfig(tenantId))) {
+    throw new Error('Este programa es por visitas: los puntos no se ajustan');
+  }
 
   const client = await pool.connect();
   try {
@@ -1716,31 +1701,14 @@ export async function textoPuntosWhatsApp(negocioId, telefono) {
   return `Todavía no estás inscrito en ${programa}. Inscríbete gratis ${donde}: así cada compra te da puntos.`;
 }
 
-// «¿Cuántos puntos tengo?» en modo visitas: la tarjeta de sellos y, si le
-// quedan puntos de antes que todavía se canjean, cuántos y hasta cuándo.
+// «¿Cuántos puntos tengo?» en modo visitas: solo la tarjeta de sellos.
 function textoVisitasWhatsApp(config, programa, cuenta, donde) {
   if (!cuenta?.inscrito_at) {
-    return `Todavía no estás inscrito en ${programa}. Inscríbete gratis ${donde}: así cada visita cuenta para tu premio.`;
+    return `Todavía no estás inscrito en ${programa}. Inscríbete gratis ${donde}: así cada visita cuenta para tu cupón.`;
   }
   const e = estadoVisitas(cuenta.visitas_balance, config);
   const estado = e.premios > 0
-    ? `¡Ya tienes tu premio de *${pesos(e.premio)}*! Pídelo en caja.`
-    : `Te ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu premio de ${pesos(e.premio)}.`;
-  let texto = `🏆 Tu tarjeta de ${programa}:\n\n*${e.sellos} de ${e.meta} visitas*\n${estado}`;
-  // Los puntos de antes solo se mencionan si todavía alcanzan para un canje.
-  const puntos = parseInt(cuenta.puntos_balance, 10) || 0;
-  if (puntos >= (parseInt(config.canje_minimo, 10) || 100) && puntosViejosCanjeables(config)) {
-    const hasta = fechaTexto(config.puntos_canje_hasta);
-    texto += `\n\nAdemás tienes *${puntos} puntos* de antes${hasta ? `, que puedes usar hasta el ${fechaLegible(hasta)}` : ''}.`;
-  }
-  return texto;
-}
-
-const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-/** '2027-01-31' → '31 de enero de 2027'. */
-export function fechaLegible(fecha) {
-  const f = fechaTexto(fecha);
-  if (!f) return '';
-  const [a, m, d] = f.split('-').map(Number);
-  return `${d} de ${MESES[m - 1]} de ${a}`;
+    ? `¡Tu cupón de *${pesos(e.premio)}* está listo! Pídelo en caja.`
+    : `Te ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu cupón de ${pesos(e.premio)}.`;
+  return `🏆 Tu tarjeta de ${programa}:\n\n*${e.sellos} de ${e.meta} visitas*\n${estado}`;
 }

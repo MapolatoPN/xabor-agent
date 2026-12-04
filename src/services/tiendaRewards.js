@@ -116,9 +116,12 @@ export async function saldoParaTienda(negocioId, telefono, totalCarrito = 0) {
   // Modo visitas: la regla de la tarjeta de sellos y si ESTA compra llega a
   // la mínima. Con cuenta inscrita, abajo se completa con sus sellos y si ya
   // sumó la visita de hoy. El premio se cobra en caja, no en la tienda.
+  // Puntos y visitas van separados (Mario, 4-dic): en modo visitas no viaja
+  // ninguna cifra de puntos, ni el saldo guardado.
   if (esModoVisitas(config)) {
     const e = estadoVisitas(0, config);
     Object.assign(base, {
+      canjeMinimo: 0, valorPunto: 0,
       modo: 'visitas', visitas: 0, visitasMeta: e.meta, premio: e.premio, compraMinima: e.compraMinima,
       sumaVisita: (Number(totalCarrito) || 0) + 0.009 >= e.compraMinima,
     });
@@ -134,14 +137,13 @@ export async function saldoParaTienda(negocioId, telefono, totalCarrito = 0) {
   const cuenta = await obtenerCuentaPorTelefono(tel, negocioId);
   if (!cuenta || !cuenta.activo || !cuenta.inscrito_at) return { ...base, inscrito: false };
 
-  const saldo = parseInt(cuenta.puntos_balance, 10) || 0;
-  const cabe = calcularBloquesDisponibles(saldo, Number(totalCarrito) || 0, config);
-  const r = { ...base, inscrito: true, puntos: saldo, puntosAplicables: cabe.puntos, descuento: cabe.valor };
   if (esModoVisitas(config)) {
     const d = await disponibleEnCaja(cuenta, Number(totalCarrito) || 0, config, negocioId);
-    Object.assign(r, { visitas: d.sellos, premiosListos: d.premios, sumaVisita: d.suma_visita, yaVisitoHoy: d.ya_visito_hoy });
+    return { ...base, inscrito: true, visitas: d.sellos, premiosListos: d.premios, sumaVisita: d.suma_visita, yaVisitoHoy: d.ya_visito_hoy };
   }
-  return r;
+  const saldo = parseInt(cuenta.puntos_balance, 10) || 0;
+  const cabe = calcularBloquesDisponibles(saldo, Number(totalCarrito) || 0, config);
+  return { ...base, inscrito: true, puntos: saldo, puntosAplicables: cabe.puntos, descuento: cabe.valor };
 }
 
 /**

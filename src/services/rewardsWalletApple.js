@@ -40,10 +40,10 @@ import forge from 'node-forge';
 import AdmZip from 'adm-zip';
 import sharp from 'sharp';
 import { pool } from './database.js';
-import { sqlCuentaVigente, calcularNivel, fechaLegible } from './rewardsService.js';
+import { sqlCuentaVigente, calcularNivel, esModoVisitas } from './rewardsService.js';
 import { esEntornoProductivo } from './entornoProductivo.js';
 import { leerBandera, datosNegocioTarjeta, datosTarjetaVigente, visitasDeTarjeta } from './rewardsTarjeta.js';
-import { VERSION_DISENO, nombresDelPase, siluetaDe, franjaPng } from './rewardsWalletFranja.js';
+import { VERSION_DISENO, VERDE_CUPON, nombresDelPase, siluetaDe, franjaPng } from './rewardsWalletFranja.js';
 
 export const CLAVE_WALLET_APPLE = 'rewards_wallet_apple_v1';
 export const RUTA_SERVICIO_APPLE = '/api/wallet-apple';
@@ -303,13 +303,26 @@ function colores(hex) {
 export function disenoDelPase(datos) {
   const negocio = datos?.negocio || {};
   const { nombre, etiqueta } = nombresDelPase(corto(negocio.nombre, 60) || 'Xabor', corto(datos?.programa?.nombre, 30) || 'Rewards');
-  const c = colores(negocio.color);
-  const diseno = { version: VERSION_DISENO, fondo: c.backgroundColor, tinta: c.foregroundColor, etiqueta, nombre };
-  // Modo visitas: la franja lleva los sellos. En modo puntos el diseño queda
-  // idéntico al de siempre (la huella de esos pases no cambia).
   const v = visitasDeTarjeta(datos);
-  if (v) diseno.sellos = { llenos: v.sellos, meta: v.meta };
+  const c = coloresDelPase(negocio, v);
+  const diseno = { version: VERSION_DISENO, fondo: c.backgroundColor, tinta: c.foregroundColor, etiqueta, nombre };
+  // Modo visitas: la franja es la del cupón (los sellos, o «¡CUPÓN LISTO!»).
+  // En modo puntos el diseño queda idéntico al de siempre (la huella de esos
+  // pases no cambia).
+  if (v) {
+    diseno.sellos = { llenos: v.sellos, meta: v.meta };
+    diseno.cupon = { premio: dinero(Number(v.premio) || 0) };
+  }
   return diseno;
+}
+
+// Los colores del pase: los del negocio; en visitas, con el cupón listo, el
+// verde del cupón (Mario, 4-dic: que se note que ya se puede cobrar).
+function coloresDelPase(negocio, v) {
+  if (v && v.premios > 0) {
+    return { backgroundColor: VERDE_CUPON, foregroundColor: 'rgb(255, 255, 255)', labelColor: 'rgb(220, 252, 231)' };
+  }
+  return colores(negocio?.color);
 }
 
 /**
@@ -347,7 +360,7 @@ export function paseDeseado(cred, { serial, token, datos, anulado = false }) {
         primaryFields: [{ key: 'estado', label: 'TARJETA', value: 'Ya no es válida' }],
         backFields: [{
           key: 'aviso', label: 'Esta tarjeta ya no es válida',
-          value: 'Pide una nueva en el negocio o en «Mi cuenta» de la tienda. Tus puntos no se pierden.',
+          value: `Pide una nueva en el negocio o en «Mi cuenta» de la tienda. ${esModoVisitas(datos?.programa?.config) ? 'Tus visitas no se pierden.' : 'Tus puntos no se pierden.'}`,
         }],
       },
     };
@@ -359,7 +372,7 @@ export function paseDeseado(cred, { serial, token, datos, anulado = false }) {
   // Los mismos números que la página de la tarjeta (tarjetaPublica).
   const canjeMinimo = parseInt(config.canje_minimo, 10) || 100;
   const valorPunto = parseFloat(config.puntos_por_peso) || 0;
-  const reverso = [];
+  const reverso = [...campoMensaje(datos)];
   if (canjeMinimo && valorPunto) {
     reverso.push({
       key: 'canje', label: 'Cómo usar tus puntos',
@@ -395,46 +408,77 @@ export function paseDeseado(cred, { serial, token, datos, anulado = false }) {
 const unaOVarias = (n, una, varias) => `${n} ${n === 1 ? una : varias}`;
 
 /**
- * Modo visitas (migración 183): arriba a la derecha «VISITAS 4 de 10» (lo que
- * se ve con los pases apilados, y lo que avisa el iPhone al cambiar); la
- * franja con el logo y los sellos; abajo nombre, premio y lo que falta.
+ * Mensajes a la tarjeta (185): con la bandera encendida, el reverso lleva el
+ * último aviso del negocio en un campo que avisa al cambiar («%@»). Antes del
+ * primer aviso dice qué llegará ahí; con el primero el texto cambia y el
+ * iPhone lo muestra. El campo nunca se quita mientras la bandera siga
+ * encendida: quitarlo y volverlo a poner avisaría de nuevo lo mismo. Sin la
+ * bandera no hay campo y los pases quedan idénticos.
+ */
+export function campoMensaje(datos) {
+  if (!datos?.mensajes) return [];
+  const texto = datos.mensajes.ultimo?.texto;
+  const negocio = corto(datos?.negocio?.nombre, 60) || 'el negocio';
+  return [{
+    key: 'mensaje', label: 'Avisos',
+    value: texto || `Aquí te avisaremos de las promociones de ${negocio}.`,
+    changeMessage: '%@',
+  }];
+}
+
+/**
+ * Lo último de la tarjeta, en una frase. Es el campo que avisa: cada vez que
+ * cambia, el iPhone muestra la frase en la pantalla bloqueada («%@»). Una
+ * visita nueva, el cupón listo y el cupón cobrado cambian la frase; una
+ * vuelta sin cambios, no.
+ */
+export function novedadDeVisitas(v) {
+  const premio = dinero(Number(v.premio) || 0);
+  if (v.premios > 0) return `¡Tu cupón de ${premio} está listo! Pídelo en caja en tu próxima compra.`;
+  if (v.sellos > 0) return `Llevas ${v.sellos} de ${v.meta} visitas: te ${v.faltan === 1 ? 'falta 1' : `faltan ${v.faltan}`} para tu cupón de ${premio}.`;
+  return `Junta ${v.meta} visitas y gana un cupón de ${premio} de descuento.`;
+}
+
+/**
+ * Modo visitas (183; cupón desde el 4-dic): un pase de estilo «coupon» (la
+ * orilla dentada). Arriba a la derecha «VISITAS 4 de 10», o «CUPÓN LISTO»
+ * (lo que se ve con los pases apilados); la franja con los sellos; abajo
+ * nombre, cupón y lo que falta. Con el cupón listo el pase se pinta de verde
+ * y la franja dice «¡CUPÓN LISTO!». El aviso a la pantalla bloqueada lo da
+ * el campo «novedad» del reverso (uno por cambio, no dos).
  */
 function paseDeVisitas(base, datos, v) {
   const premio = dinero(Number(v.premio) || 0);
   const minima = Number(v.compraMinima) || 0;
   const listo = v.premios > 0;
-  const reverso = [{
-    key: 'reglas', label: 'Cómo funciona',
-    value: `${minima > 0 ? `Cada compra de ${dinero(minima)} o más` : 'Cada compra'} suma una visita (una por día). Al juntar ${v.meta} visitas te regalamos ${premio} de descuento. Muestra este pase en caja para sumar tu visita o cobrar tu premio.`,
-  }];
-  if (v.puntosAnteriores) {
-    const a = v.puntosAnteriores;
-    reverso.push({
-      key: 'puntos_anteriores', label: 'Tus puntos de antes',
-      value: `Tienes ${a.puntos} puntos${a.hasta ? `: puedes canjearlos en caja hasta el ${fechaLegible(a.hasta)}` : ' que puedes canjear en caja'}.`,
-    });
-  }
-  reverso.push(
+  const reverso = [
+    ...campoMensaje(datos),
+    { key: 'novedad', label: 'Tu tarjeta', value: novedadDeVisitas(v), changeMessage: '%@' },
+    {
+      key: 'reglas', label: 'Cómo funciona',
+      value: `${minima > 0 ? `Cada compra de ${dinero(minima)} o más` : 'Cada compra'} suma una visita (una por día). Al juntar ${v.meta} visitas ganas un cupón de ${premio} de descuento. Muestra este pase en caja para sumar tu visita o usar tu cupón.`,
+    },
     { key: 'tarjeta', label: 'Tarjeta', value: agrupar(datos.codigo) },
     { key: 'saldo', label: 'Visitas', value: 'Se ponen al día solas, unos minutos después de cada compra. En caja siempre cuenta lo real.' },
-  );
+  ];
   return {
     ...base,
-    description: `Tarjeta de visitas de ${base.organizationName}`,
+    ...coloresDelPase(datos?.negocio, v),
+    description: `Cupón de visitas de ${base.organizationName}`,
     logoText: disenoDelPase(datos).nombre,
     barcodes: [{ format: 'PKBarcodeFormatQR', message: datos.codigo, messageEncoding: 'iso-8859-1', altText: agrupar(datos.codigo) }],
-    storeCard: {
-      headerFields: [{
-        key: 'visitas', label: 'VISITAS', value: `${v.sellos} de ${v.meta}`,
-        changeMessage: 'Ahora llevas %@ visitas.',
-      }],
+    coupon: {
+      headerFields: [listo
+        ? { key: 'visitas', label: 'CUPÓN', value: 'LISTO' }
+        : { key: 'visitas', label: 'VISITAS', value: `${v.sellos} de ${v.meta}` }],
+      // Vacío a propósito: la franja (los sellos o «¡CUPÓN LISTO!») queda limpia.
       primaryFields: [],
       secondaryFields: [
         { key: 'nombre', label: 'NOMBRE', value: corto(datos.nombre, 40) || 'Cliente' },
-        { key: 'premio', label: 'PREMIO', value: `${premio} de descuento` },
+        { key: 'premio', label: 'CUPÓN', value: `${premio} de descuento` },
       ],
       auxiliaryFields: [listo
-        ? { key: 'estado', label: 'TU PREMIO', value: '¡Listo! Pídelo en caja' }
+        ? { key: 'estado', label: 'TU CUPÓN', value: '¡Listo! Pídelo en caja' }
         : { key: 'estado', label: 'TE FALTAN', value: unaOVarias(v.faltan, 'visita', 'visitas') }],
       backFields: reverso,
     },
