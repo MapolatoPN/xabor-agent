@@ -590,8 +590,10 @@ function leerHoraDispositivo(valor) {
   return Number.isNaN(f.getTime()) || y < 2020 || y > 2100 ? null : f.toISOString();
 }
 
-// cara: cómo salió la cara ('no_requerida' si el negocio no la pide).
-const publicaChecada = (c) => ({ id: Number(c.id), tipo: c.tipo, hora_oficial: c.hora_oficial, foto: c.foto, cara: c.cara ?? 'no_requerida' });
+// cara: cómo salió la cara, solo si el negocio la pide. Sin la cara la
+// respuesta es la de siempre (fase-xecador-tablet-boton B2 lo exige).
+const publicaChecada = (c) => ({ id: Number(c.id), tipo: c.tipo, hora_oficial: c.hora_oficial, foto: c.foto,
+  ...(c.cara && c.cara !== 'no_requerida' ? { cara: c.cara } : {}) });
 
 // ── IP de cada checada (Parte B3; ajustada el 10-nov-2026) ─────────────────
 // Se guarda desde dónde llegó cada checada, SOLO COMO DATO: quien checa es la

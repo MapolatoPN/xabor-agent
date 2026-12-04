@@ -122,7 +122,7 @@ function abrirMenu(e, b, foco = 'primero') {
     item('Cambiar horario', 'jornada', abrirJornada);
     item(e.tiene_pin ? 'Restablecer PIN' : 'Dar PIN', 'pin', abrirPin);
     // PIN + cara (migración 134): consentimiento y registro, solo el administrador.
-    if (esAdmin() && typeof abrirCara === 'function') item(e.cara ? 'Cara (registrada)' : 'Registrar cara', 'cara', abrirCara);
+    if (esAdmin() && window.XaborCara?.disponible()) item(e.cara ? 'Cara (registrada)' : 'Registrar cara', 'cara', window.XaborCara.abrir);
     const sep = el('div', '', 'emp-menu-sep'); sep.setAttribute('role', 'separator'); menu.append(sep);
     item('Dar de baja', 'baja', abrirBaja, 'peligro');
   } else {
@@ -224,7 +224,7 @@ function pintarDatos() {
   if (e.sucursal_nombre) fila(dl, 'Sucursal', e.sucursal_nombre + (e.puede_checar_otras_sucursales ? ' (puede checar en otras)' : ''));
   fila(dl, 'NSS', e.nss || 'Sin capturar');
   fila(dl, 'PIN de checado', e.tiene_pin ? 'Asignado' : 'Sin PIN');
-  if (esAdmin()) fila(dl, 'Cara para checar', e.cara ? 'Registrada' : 'Sin registrar');
+  if (esAdmin() && window.XaborCara?.disponible()) fila(dl, 'Cara para checar', e.cara ? 'Registrada' : 'Sin registrar');
   if (e.estatus === 'baja') {
     const baja = [e.baja_tipo ? TIPO_BAJA[e.baja_tipo] || e.baja_tipo : null, e.baja_fecha ? 'desde ' + fechaCorta(e.baja_fecha) : null].filter(Boolean).join(', ');
     fila(dl, 'Baja', baja || 'Sí');

@@ -48,6 +48,7 @@ const G = await import('../src/services/caraGeometria.js');
 const MOTOR = await import('../src/services/caraMotor.js');
 const K = await import('../src/services/caraCifrado.js');
 const { crearTokenSesion } = await import('../src/services/session.js');
+const { cookie2faDe } = await import('./lib-superadmin-2fa.mjs');
 
 let pasadas = 0, fallidas = 0; const fallos = [];
 async function t(nombre, fn) {
@@ -108,6 +109,8 @@ const COOKIES = {
   adminN: sesion(ADMIN_N, N, 'admin'), staffN: sesion(STAFF_N, N, 'staff'),
   adminM: sesion(ADMIN_M, M, 'admin'), super: sesion(SUPER, PLATAFORMA, 'admin'),
 };
+// El Superadmin entra con su segunda verificación (migración 144), como en fase-xecador-checador.
+const SA2FA = await cookie2faDe({ usuarioId: SUPER, tokenSesion: COOKIES.super });
 const alta = (neg, datos) => P.crearEmpleado(neg, datos, { actorId: neg === N ? ADMIN_N : ADMIN_M });
 let numero = 0;
 const empleado = async (nombre, neg = N) => alta(neg, { numero: ++numero, nombre, sucursal_id: neg === N ? MATRIZ : SUC_M });
@@ -293,7 +296,7 @@ if (PARTES.has('A')) {
 let servidor = null;
 async function http(metodo, ruta, { cookie, tablet, cuerpo, base } = {}) {
   const headers = {};
-  if (cookie) headers.Cookie = `xabor_sesion=${encodeURIComponent(cookie)}`;
+  if (cookie) headers.Cookie = `xabor_sesion=${encodeURIComponent(cookie)}` + (cookie === COOKIES.super ? `; ${SA2FA}` : '');
   if (tablet) headers.Authorization = `Bearer ${tablet}`;
   if (cuerpo !== undefined) headers['Content-Type'] = 'application/json';
   const r = await fetch((base || servidor.base) + ruta, { method: metodo, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo) });
@@ -656,8 +659,8 @@ if (PARTES.has('C')) {
     await pagina.click('#pin-teclado [data-tecla="listo"]');
     await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-confirmar', ESPERA);
     await pagina.waitForFunction(() => /gira un poco la cabeza/.test(document.getElementById('c-guia-cara').textContent), ESPERA);
-    const video = await pagina.$eval('#camara', (v) => [v.classList.contains('oculto'), v.style.width, v.videoWidth > 0]);
-    assert.deepStrictEqual(video, [false, '240px', true], 'la cámara grande, con imagen');
+    const video = await pagina.$eval('#camara', (v) => [v.classList.contains('oculto'), v.classList.contains('cara'), getComputedStyle(v).width, v.videoWidth > 0]);
+    assert.deepStrictEqual(video, [false, true, '240px', true], 'la cámara grande, con imagen');
     await pagina.screenshot({ path: join(CAPTURAS, 'xecador-cara-tablet.png') });
     await pagina.click('#c-acciones button');
     await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-resultado', ESPERA);
@@ -665,12 +668,12 @@ if (PARTES.has('C')) {
     assert.ok(enviado.cara.every((f) => typeof f.datos === 'string' && f.datos.startsWith('/9j/')), 'JPEG');
     assert.ok(!('foto' in enviado), 'con la cara no manda otra foto');
     // La cámara simulada no tiene cara: se registra igual y se avisa.
-    assert.match(await textoDe(pagina, '#r-texto'), /registrada$/);
+    assert.match(await textoDe(pagina, '#r-texto'), /registrad[ao]$/);
     assert.match(await textoDe(pagina, '#r-detalle'), /No se pudo verificar tu cara: el administrador la revisará\./);
     const c = (await checadasDe(ANA)).at(-1);
     assert.deepStrictEqual([c.cara, c.cara_detalle, c.revision, c.foto], ['no_verificada', 'sin_cara', ['cara_no_verificada'], 'tomada']);
     const guardado = await pagina.evaluate(() => Object.keys(localStorage).sort());
-    assert.deepStrictEqual(guardado.filter((k) => !['xecador_tablet_token', 'xecador_llave', 'xecador_foto', 'xecador_cara'].includes(k)), []);
+    assert.deepStrictEqual(guardado.filter((k) => !['xecador_tablet_token', 'xecador_llave', 'xecador_foto', 'xecador_zona', 'xecador_cara'].includes(k)), []);
     assert.strictEqual(await pagina.evaluate(() => localStorage.getItem('xecador_cara')), '1');
     // Quien no tiene su cara registrada checa como siempre: sin cámara ni fotos.
     await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-pin', { timeout: 9000 });
@@ -687,11 +690,16 @@ if (PARTES.has('C')) {
     await ctx.close();
   });
 
-  await t('C2. Empleados › Cara: anota el consentimiento, abre la cámara y registra la cara (con las fotos que toma el navegador)', async () => {
+  await t('C2. Equipo › «⋯» › Registrar cara: anota el consentimiento, abre la cámara y registra la cara (con las fotos que toma el navegador)', async () => {
     const fer = await conPin(await empleado('Fer Navegador'));
     const { pagina, ctx } = await abrir('/personal', { cookie: COOKIES.adminN, ancho: 1100, alto: 900 });
-    await pagina.waitForSelector(`article.emp[data-id="${fer.id}"] [data-accion="cara"]`, ESPERA);
-    await pagina.click(`article.emp[data-id="${fer.id}"] [data-accion="cara"]`);
+    await pagina.click('#tab-empleados');
+    await pagina.waitForFunction(() => window.XaborCara?.disponible() === true, ESPERA);
+    await pagina.waitForSelector(`article.emp[data-id="${fer.id}"] .mas`, ESPERA);
+    await pagina.click(`article.emp[data-id="${fer.id}"] .mas`);
+    await pagina.waitForSelector('#emp-menu:not([hidden]) [data-accion="cara"]', ESPERA);
+    assert.strictEqual(await textoDe(pagina, '#emp-menu [data-accion="cara"]'), 'Registrar cara');
+    await pagina.click('#emp-menu [data-accion="cara"]');
     await pagina.waitForFunction(() => document.getElementById('dlg-cara').open && /consentimiento firmado/.test(document.getElementById('cara-estado').textContent), ESPERA);
     assert.strictEqual(await pagina.$eval('#cara-registrar', (b) => b.disabled), true, 'sin consentimiento no se registra');
     await pagina.click('#cara-consentimiento');
@@ -721,15 +729,14 @@ if (PARTES.has('C')) {
     await ctx.close();
   });
 
-  await t('C3. Checador: el interruptor de la cara, y lo que no coincidió se compara con la cara registrada', async () => {
+  await t('C3. Equipo: el interruptor de la cara; Hoy › Para resolver: lo que no coincidió dice por qué y se compara con la cara registrada', async () => {
     await checar(T, ANA, checadaDe('beto', { r: 40 }));   // una que no coincide, para revisar
     const { pagina, ctx } = await abrir('/personal', { cookie: COOKIES.adminN, ancho: 1100, alto: 900 });
     let paso = 1;
     try {
-    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
     paso = 2;
-    await pagina.click('#tab-checador');
-    await pagina.waitForSelector('#checador:not(.oculto)', ESPERA);
+    await pagina.click('#tab-empleados');
+    await pagina.waitForSelector('#directorio:not(.oculto)', ESPERA);
     paso = 3;
     await pagina.waitForFunction(() => document.getElementById('ch-cara').value === 'confirmar' && !document.getElementById('ch-cara').disabled, ESPERA);
     paso = 4;
@@ -742,11 +749,21 @@ if (PARTES.has('C')) {
     await pausa(300);
     assert.strictEqual((await q1(`SELECT cara_al_checar FROM xecador_config WHERE negocio_id = $1`, [N])).cara_al_checar, 'confirmar');
     paso = 5;
+    await pagina.click('#tab-hoy');
+    await pagina.waitForSelector('#hoy:not(.oculto)', ESPERA);
     await pagina.waitForFunction(() => /La cara no coincide/.test(document.getElementById('ch-revisar').textContent), ESPERA);
+    // El porqué va en la LÍNEA de cada checada (el aviso de la misma tarjeta también lo dice: no cuenta).
+    const lineas = await pagina.$$eval('#ch-revisar li[data-id]', (xs) => xs.map((x) => x.textContent));
+    assert.ok(lineas.some((x) => /la cara no coincide con la registrada \(parecido -?\d+%\)/.test(x)), 'la línea de la que no coincide dice por qué');
+    assert.ok(lineas.some((x) => /cara sin verificar: no se vio una cara clara/.test(x)), 'la línea de la que no se verificó dice por qué');
     paso = 6;
-    const comparar = await pagina.evaluateHandle(() => [...document.querySelectorAll('#ch-revisar button')].find((b) => b.textContent === 'Comparar'));
-    assert.ok(comparar.asElement(), 'hay botón «Comparar»');
-    await comparar.asElement().click();
+    // «Para resolver» se vuelve a pintar al llegar a Hoy: se busca y se toca en un solo paso.
+    const tocado = await pagina.evaluate(() => {
+      const b = [...document.querySelectorAll('#ch-revisar button')].find((x) => x.textContent === 'Comparar');
+      if (b) b.click();
+      return !!b;
+    });
+    assert.ok(tocado, 'hay botón «Comparar»');
     paso = 7;
     await pagina.waitForFunction(() => document.getElementById('dlg-foto').open
       && document.getElementById('ft-checada').naturalWidth > 0 && document.getElementById('ft-registrada').naturalWidth > 0, ESPERA);
@@ -757,6 +774,39 @@ if (PARTES.has('C')) {
       throw new Error(`paso ${paso}: ${e.message}`);
     } finally {
       await ctx.close();
+    }
+  });
+
+  await t('C4. con la cara y la foto encendidas, si la tablet no da permiso a la cámara: checa igual, «cara sin verificar» y con el motivo de la foto', async () => {
+    await config({ foto_al_checar: true });
+    const ctx = await navegador.createBrowserContext();
+    try {
+      const pagina = await ctx.newPage();
+      await pagina.setViewport({ width: 800, height: 1280, hasTouch: true });
+      await pagina.evaluateOnNewDocument(() => {
+        navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException('sin permiso', 'NotAllowedError'));
+      });
+      await pagina.goto(servidor.base + '/checador', { waitUntil: 'domcontentloaded' });
+      await pagina.evaluate((x) => localStorage.setItem('xecador_tablet_token', x), T.token);
+      await pagina.goto(servidor.base + '/checador', { waitUntil: 'networkidle0' });
+      await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-pin', ESPERA);
+      let enviado = null;
+      pagina.on('request', (req) => { if (req.url().endsWith('/api/checador/checar')) enviado = JSON.parse(req.postData() || '{}'); });
+      for (const d of PIN[ANA.id]) await pagina.click(`#pin-teclado [data-tecla="${d}"]`);
+      await pagina.click('#pin-teclado [data-tecla="listo"]');
+      await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-confirmar', ESPERA);
+      await pagina.waitForFunction(() => /No se pudo usar la cámara/.test(document.getElementById('c-guia-cara').textContent), ESPERA);
+      assert.strictEqual(await pagina.$eval('#c-camara-falla', (el) => el.classList.contains('oculto')), false, 'avisa que la cámara no funciona');
+      await pagina.click('#c-acciones button');
+      await pagina.waitForFunction(() => document.body.dataset.pantalla === 'p-resultado', ESPERA);
+      assert.deepStrictEqual([enviado?.cara, enviado?.foto_motivo, 'foto' in (enviado || {})], [[], 'permiso_denegado', false]);
+      assert.match(await textoDe(pagina, '#r-detalle'), /No se pudo verificar tu cara/);
+      const c = (await checadasDe(ANA)).at(-1);
+      const { foto_motivo: motivo } = await q1('SELECT foto_motivo FROM xecador_checadas WHERE id = $1', [c.id]);
+      assert.deepStrictEqual([c.cara, c.cara_detalle, c.foto, motivo], ['no_verificada', 'sin_camara', 'no_disponible', 'permiso_denegado']);
+    } finally {
+      await ctx.close();
+      await config({ foto_al_checar: false });
     }
   });
 

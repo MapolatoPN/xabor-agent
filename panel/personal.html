@@ -2534,6 +2534,9 @@ async function estadoCaraServidor() {
   if (r.ok) CARA_SERVIDOR = r.datos;
   return r.ok ? r.datos : { disponible: false };
 }
+// Para la ficha (personal-ficha.js): «Registrar cara» solo aparece si este
+// servidor tiene el motor (XECADOR_CARA_MOTOR). Sin él, Equipo se ve igual que antes.
+window.XaborCara = { disponible: () => CARA_SERVIDOR?.disponible === true, abrir: (e) => abrirCara(e) };
 
 function apagarCamaraCara() {
   if (caraCamara) caraCamara.getTracks().forEach((t) => t.stop());

@@ -24,16 +24,20 @@ cara».
    la tablet deja de pedírsela a ese empleado hasta que se registre otra vez.
 2. **Llave.** Usa `INTEGRATIONS_ENCRYPTION_KEY` (la de las integraciones), de
    la que deriva una propia para las caras. Sin ella, falla cerrado.
-3. **Consentimiento.** Empleados › tarjeta › **Cara**: se marca «firmó el
-   consentimiento» con su fecha (no futura). Sin esa fecha, la base no guarda
-   ninguna cara.
+3. **Consentimiento.** Personal › Equipo › «⋯» de la persona › **Registrar
+   cara**: se marca «firmó el consentimiento» con su fecha (no futura). Sin esa
+   fecha, la base no guarda ninguna cara. La opción solo aparece al
+   administrador y solo si el servidor tiene el motor: sin él, Equipo se ve
+   igual que antes. La ficha de la persona dice «Cara para checar:
+   Registrada / Sin registrar» con la misma regla.
 4. **Registro.** En el mismo diálogo, con el empleado presente: «Registrar
    cara» abre la cámara y toma 5 fotos de frente. Hacen falta 3 buenas de la
    misma persona; si no, dice por qué (sin cara clara, de lado, más de una
    cara, no parecen de la misma persona). Si se parece a la cara de otro
    empleado, pide confirmar que es otra persona y lo deja escrito.
-5. **Interruptor.** Empleados › Checador › «Cara al checar»: *Apagado* (nace
-   así) o *Pedir la cara a quien la tenga registrada*.
+5. **Interruptor.** Personal › Equipo › Configuración de las tablets › «Cara
+   al checar»: *Apagado: solo el PIN* (nace así) o *PIN + cara*. Sin motor no
+   se puede encender (apagarlo sí).
 
 ## El motor real (`yunet-sface`)
 
@@ -68,16 +72,26 @@ servicio de fuera.
 | `no_coincide` | La cara no se parece a la registrada | Para revisar, con aviso al administrador y la foto de frente guardada |
 | `no_verificada` | Sin cámara, sin cara clara, más de una cara, de lado, sin girar, o el motor falló | Para revisar, con la foto si la hubo |
 
-En «Para revisar», **Comparar** muestra la foto de la checada junto a la
-registrada. Sin conexión, la tablet guarda las fotos con la checada y el
-servidor compara al sincronizar.
+En Hoy › «Para resolver», la tarjeta del día dice en la línea de la checada
+por qué la cara no se confirmó («no coincide (parecido N%)», «sin verificar:
+no se vio una cara clara»…) y, solo al administrador, **Comparar** muestra la
+foto de la checada junto a la registrada. Sin conexión, la tablet guarda las
+fotos con la checada y el servidor compara al sincronizar.
+
+- La respuesta de la checada a la tablet trae `cara` **solo** si el negocio la
+  pide; sin la cara es la misma de siempre.
+- Si el negocio también pide foto y la tablet no logró ninguna foto de la cara
+  (sin permiso, sin cámara…), la checada lleva además el motivo de la foto
+  (`foto_motivo`, migración 174).
 
 ## Qué se guarda y quién lo ve
 
 - Tabla `xecador_caras`: una fila por empleado con las huellas numéricas de la
   cara y una foto de referencia, **cifradas** (AES-256-GCM) y atadas a su
   negocio y expediente: copiadas a otro expediente no se abren.
-- Solo el administrador del negocio. El staff, otro negocio y el Superadmin no.
+- Solo el administrador del negocio. El staff (también la encargada con el
+  permiso «Personal»: las rutas de la cara están en `SOLO_ADMIN` de
+  `test/fase-personal-permiso-encargado.mjs`), otro negocio y el Superadmin no.
 - **Se borran solas** (lo hace la base, con su evento en la bitácora) al
   retirar el consentimiento o al dar de baja al empleado. Al reactivarlo no
   vuelven: hay que anotar el consentimiento y registrar otra vez.
@@ -89,6 +103,11 @@ servidor compara al sincronizar.
 
 - La 134 va en el runner del Pre-Deploy después de la 133 (necesita la 132) y nace apagada: sin
   motor configurado, nada cambia para nadie.
+- Llega a producción DESPUÉS de la 135–180. Redefine tres listas cerradas
+  (eventos del expediente, motivos de revisión y tipos de aviso): son las de la
+  128/129/131 más lo de la cara, y ninguna migración posterior las toca. Se
+  comprobó el 3-dic-2026 contra producción (solo lectura) y aplicándola sobre
+  una base local con todo hasta la 180 sin la 134.
 - Reversa: primero el código; después, si se quiere, `migrations/134_xecador_cara_down.sql`
   con `psql`. Borra las caras (son datos biométricos), el interruptor y la fecha
   del consentimiento (que sigue escrita en la bitácora). En las checadas queda
