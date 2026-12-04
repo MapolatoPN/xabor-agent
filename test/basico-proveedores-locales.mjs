@@ -9,7 +9,7 @@ assert.equal(destino.hostname,'127.0.0.1');
 const original = globalThis.fetch;
 globalThis.fetch = (url,opciones) => {
   const u = new URL(url);
-  if (['api.resend.com','api.mercadopago.com'].includes(u.hostname)) {
+  if (['api.resend.com','api.mercadopago.com','api.twilio.com'].includes(u.hostname)) {
     return original(new URL('/'+u.hostname+u.pathname+u.search,destino),opciones);
   }
   return original(url,opciones);

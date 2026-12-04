@@ -21,12 +21,22 @@ export function correoRegistroBasicoPermitido(email,env=process.env){
     email.trim().toLowerCase()===autorizado.trim().toLowerCase();
 }
 const texto = (valor, max) => typeof valor === 'string' ? valor.trim().slice(0, max + 1) : '';
+// Celular mexicano a 10 dígitos. Se acepta escrito con espacios, guiones o
+// paréntesis y con +52 / 52 / 521 delante; se guarda solo los 10 dígitos,
+// que es a donde se manda el código. Cualquier otra cosa: null.
+export function celularRegistro(valor) {
+  if (typeof valor !== 'string' || valor.length > 25 || /[^\d\s()+.-]/.test(valor)) return null;
+  let d = valor.replace(/\D/g, '');
+  if (d.length === 13 && d.startsWith('521')) d = d.slice(3);
+  else if (d.length === 12 && d.startsWith('52')) d = d.slice(2);
+  return /^[1-9]\d{9}$/.test(d) ? d : null;
+}
 export function validarRegistroBasico(body = {}) {
   const nombreNegocio = texto(body.nombreNegocio, 100);
   const nombrePropietario = texto(body.nombrePropietario, 100);
   const email = texto(body.email, 320).toLowerCase();
   const ciudad = texto(body.ciudad || '', 100);
-  const telefono = texto(body.telefono || '', 25);
+  const telefono = celularRegistro(body.telefono);
   const password = body.password;
   if (nombreNegocio.length < 2 || nombreNegocio.length > 100 ||
       nombrePropietario.length < 2 || nombrePropietario.length > 100) {
@@ -35,8 +45,10 @@ export function validarRegistroBasico(body = {}) {
   if (email.length > 320 || !EMAIL_RE.test(email)) {
     throw new ErrorRegistroBasico('EMAIL_INVALIDO', 'Escribe un correo válido');
   }
-  if (ciudad.length > 100 || telefono.length > 25 ||
-      (telefono && telefono.replace(/\D/g, '').length < 10)) {
+  if (!telefono) {
+    throw new ErrorRegistroBasico('CONTACTO_INVALIDO', 'Escribe tu celular a 10 dígitos: ahí te enviaremos un código');
+  }
+  if (ciudad.length > 100) {
     throw new ErrorRegistroBasico('CONTACTO_INVALIDO', 'Revisa los datos de contacto');
   }
   if (typeof password !== 'string' || password.length < 10 || password.length > 128) {

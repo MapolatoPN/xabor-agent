@@ -22,6 +22,14 @@ test('alta verificada: aviso al dueño configurado, contenido escapado y sin sec
   assert(!p.body.html.includes('NO_PUBLICAR'));assert(!p.body.html.includes('activar-basico'));
   assert.equal(p.headers['Idempotency-Key'],'alta-basico/QA_SOLICITUD');assert(!p.body.html.includes('pago aprobado'));
 });
+test('alta con celular verificado: el aviso lo dice; sin verificar, no',async()=>{
+  await correo.enviarNotificacionAltaBasico({...alta,telefonoVerificado:true});
+  let html=peticiones.at(-1).body.html;
+  assert(html.includes('Celular verificado (SMS)'));assert(html.includes('del correo y del celular'));assert(html.includes('5511111111'));
+  await correo.enviarNotificacionAltaBasico(alta);
+  html=peticiones.at(-1).body.html;
+  assert(!html.includes('Celular verificado'));assert(!html.includes('del celular'));
+});
 test('prospectos Pro: mismo destinatario y clave estable al reintentar',async()=>{
   for(let n=0;n<2;n++)assert.equal((await correo.enviarNotificacionNuevoProspecto(prospecto)).enviado,true);
   const [a,b]=peticiones.slice(-2);assert.deepEqual(a,b);assert.equal(a.headers['Idempotency-Key'],'prospecto/QA_PROSPECTO');

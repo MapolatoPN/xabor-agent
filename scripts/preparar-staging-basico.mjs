@@ -88,12 +88,14 @@ try {
   if(!rows.length){
    const {randomBytes}=await import('node:crypto');
    const {hashPassword}=await import('../src/services/password.js');
-   const {confirmarRegistroBasico,hashTokenRegistro}=await import('../src/services/registroBasico.js');
+   const {confirmarRegistroBasico,solicitarCodigoTelefono,hashTokenRegistro}=await import('../src/services/registroBasico.js');
    const token=randomBytes(32).toString('hex');
-   await pool.query(`INSERT INTO solicitudes_registro_basico(email,token_hash,password_hash,nombre_propietario,nombre_negocio,expires_at)
-   VALUES('qa-basico@ejemplo.invalid',$1,$2,'Persona sintética QA','Fonda de prueba Xabor',NOW()+INTERVAL '30 minutes')`,
+   await pool.query(`INSERT INTO solicitudes_registro_basico(email,token_hash,password_hash,nombre_propietario,nombre_negocio,telefono,expires_at)
+   VALUES('qa-basico@ejemplo.invalid',$1,$2,'Persona sintética QA','Fonda de prueba Xabor','5555550100',NOW()+INTERVAL '30 minutes')`,
    [hashTokenRegistro(token),hashPassword(process.env.XABOR_STAGING_QA_PASSWORD)]);
-   await confirmarRegistroBasico(token);
+   // Cuenta sintética: el código no sale por SMS, se toma aquí mismo.
+   let codigo;await solicitarCodigoTelefono(token,{enviarSms:async m=>{codigo=m.codigo;}});
+   await confirmarRegistroBasico(token,{codigo});
    console.log('[staging-basico] Cuenta sintética preparada');
   }
  }

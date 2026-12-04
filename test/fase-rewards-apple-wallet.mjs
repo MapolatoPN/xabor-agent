@@ -445,9 +445,10 @@ try {
     const i181 = runner.indexOf("'181-rewards-wallet-apple'");
     assert.ok(i181 > runner.indexOf("'180-rewards-wallet'"), 'la 181 va después de la 180 (depende de ella)');
     assert.strictEqual(runner.split("'181-rewards-wallet-apple'").length - 1, 1, 'la 181 aparece dos veces');
-    // Detrás de la 181 solo va la 183 (lealtad por visita), publicada después.
+    // Detrás de la 181 solo van la 183 (lealtad por visita) y la 184 (celular
+    // verificado en el alta), publicadas después.
     const detras = [...runner.slice(i181 + 5, runner.indexOf('];', i181)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map(m => m[1]);
-    assert.deepStrictEqual(detras, ['183-rewards-visitas'], 'algo inesperado quedó después de la 181');
+    assert.deepStrictEqual(detras, ['183-rewards-visitas', '184-alta-telefono-verificado'], 'algo inesperado quedó después de la 181');
     const sql = leer('migrations', '181_rewards_wallet_apple.sql').replace(/--[^\n]*/g, '').replace(/ON DELETE CASCADE/g, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/i.test(sql), 'la 181 no es aditiva');
     for (const a of sql.match(/ALTER TABLE[^;]*;/g) || []) assert.ok(/ADD COLUMN IF NOT EXISTS/.test(a), `ALTER que no agrega: ${a}`);

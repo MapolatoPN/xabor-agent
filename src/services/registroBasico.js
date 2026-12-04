@@ -1,14 +1,16 @@
 // Alta pública verificable de negocios de alimentos. Aislada del alta de
 // Superadmin: no utiliza privilegios de plataforma ni crea invitaciones.
 // Deshabilitada por defecto en HTTP (ver registroBasicoRutas.js).
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pool, listarModulosDisponibles } from './database.js';
 import { hashPassword } from './password.js';
 import { enviarCorreoVerificacionBasico, correoVerificacionBasicoDisponible, enviarNotificacionAltaBasico } from './email.js';
-import { ErrorRegistroBasico, validarRegistroBasico,correoRegistroBasicoPermitido } from './registroBasicoValidacion.js';
+import { ErrorRegistroBasico, validarRegistroBasico,correoRegistroBasicoPermitido,celularRegistro } from './registroBasicoValidacion.js';
 import { MODULOS_PLAN_BASICO } from './planBasico.js';
 import { ofertaAutoservicio, altaPlanHabilitada } from './planesAutoservicio.js';
+import { canalDisponible, enviarCodigo } from './otpProveedores.js';
+import { permitirCodigoTelefono } from './limitesRegistroBasico.js';
 export { ErrorRegistroBasico, validarRegistroBasico } from './registroBasicoValidacion.js';
 
 export const MODULOS_BASICO = MODULOS_PLAN_BASICO;
@@ -16,6 +18,96 @@ const DURACION_TOKEN_MIN = 30;
 const PRIVACIDAD_SHA256=createHash('sha256').update(readFileSync(new URL('../../public/landing/aviso-privacidad.html',import.meta.url))).digest('hex');
 
 export const hashTokenRegistro = token => createHash('sha256').update(token).digest('hex');
+
+// ─── Celular verificado con un código por SMS ──────────────────────────────
+// El negocio no se crea hasta que el celular de la solicitud confirma un
+// código. El número es el que se escribió en el registro: el navegador no
+// puede cambiarlo al pedir el código. En la base va solo el HMAC del código.
+const CODIGO_VIGENCIA_MIN = 5;      // lo que dice el SMS («Vence en 5 minutos»)
+const CODIGO_LARGO = 6;
+const CODIGO_MAX_INTENTOS = 5;      // fallidos por código; después se quema
+const CODIGO_MAX_ENVIOS = 3;        // por solicitud; otro requiere registrarse otra vez
+
+// Solo SMS (la cuenta de Twilio de Xabor) o, fuera de producción, el canal de
+// desarrollo. WhatsApp no sirve aquí: sale con el número del negocio y en el
+// alta todavía no hay negocio. Sin canal, el alta queda cerrada.
+export function canalCodigoTelefono() {
+  const canal = canalDisponible();
+  return canal === 'sms' || canal === 'dev' ? canal : null;
+}
+export const codigoTelefonoDisponible = () => canalCodigoTelefono() !== null;
+
+export const hashCodigoTelefono = (solicitudId, telefono, codigo) =>
+  createHmac('sha256', process.env.SESSION_SECRET || 'registro-local-sin-envio')
+    .update(`alta|${solicitudId}|${telefono}|${codigo}`).digest('hex');
+const iguales = (a, b) => typeof a === 'string' && typeof b === 'string' && a.length === b.length &&
+  timingSafeEqual(Buffer.from(a), Buffer.from(b));
+const enlaceInvalido = () => new ErrorRegistroBasico('ENLACE_INVALIDO', 'El enlace no es válido o ya venció', 410);
+const sinTelefono = () => new ErrorRegistroBasico('TELEFONO_REQUERIDO',
+  'Esta solicitud no tiene un celular válido. Vuelve a registrarte con tu celular a 10 dígitos.', 409);
+
+async function enviarSmsRegistro({ telefono, codigo }) {
+  const canal = canalCodigoTelefono();
+  if (!canal) throw new ErrorRegistroBasico('CODIGO_NO_DISPONIBLE', 'La verificación del celular no está disponible por el momento. Intenta más tarde.', 503);
+  return enviarCodigo({ canal, telefono, codigo, nombreNegocio: 'Xabor' });
+}
+
+// Paso 2 del alta: quien tiene el enlace del correo pide el código, que llega
+// por SMS al celular de la solicitud. `enviarSms` solo lo inyectan pruebas y
+// scripts internos; por HTTP siempre sale por el canal configurado.
+export async function solicitarCodigoTelefono(token, { enviarSms, ip = '', exigirHabilitado = false } = {}) {
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw enlaceInvalido();
+  if (!enviarSms && !codigoTelefonoDisponible()) {
+    throw new ErrorRegistroBasico('CODIGO_NO_DISPONIBLE', 'La verificación del celular no está disponible por el momento. Intenta más tarde.', 503);
+  }
+  const client = await pool.connect();
+  let solicitudId, telefono, codigo, hash;
+  try {
+    await client.query('BEGIN');
+    const { rows: [solicitud] } = await client.query(
+      'SELECT * FROM solicitudes_registro_basico WHERE token_hash = $1 FOR UPDATE', [hashTokenRegistro(token)]);
+    if (!solicitud || solicitud.used_at || Date.parse(solicitud.expires_at) <= Date.now() || !correoRegistroBasicoPermitido(solicitud.email)) {
+      throw enlaceInvalido();
+    }
+    if (exigirHabilitado && !altaPlanHabilitada(ofertaAutoservicio(solicitud.plan_solicitado).plan)) {
+      throw new ErrorRegistroBasico('REGISTRO_NO_DISPONIBLE', 'El registro de este plan está temporalmente cerrado.', 503);
+    }
+    telefono = celularRegistro(solicitud.telefono || '');
+    if (!telefono) throw sinTelefono();
+    if ((solicitud.codigo_telefono_envios || 0) >= CODIGO_MAX_ENVIOS) {
+      throw new ErrorRegistroBasico('CODIGO_DEMASIADOS', 'Ya te enviamos varios códigos. Vuelve a registrarte para pedir otro.', 429);
+    }
+    if (!(await permitirCodigoTelefono({ telefono, ip: String(ip || 'sin-ip') }))) {
+      throw new ErrorRegistroBasico('CODIGO_DEMASIADOS', 'Ya enviamos varios códigos a ese celular. Espera quince minutos.', 429);
+    }
+    solicitudId = solicitud.id;
+    codigo = String(randomInt(0, 10 ** CODIGO_LARGO)).padStart(CODIGO_LARGO, '0');
+    hash = hashCodigoTelefono(solicitudId, telefono, codigo);
+    // Pedir otro código revoca el anterior y reinicia sus intentos.
+    await client.query(
+      `UPDATE solicitudes_registro_basico SET codigo_telefono_hash = $2,
+         codigo_telefono_expira = NOW() + ($3::int * INTERVAL '1 minute'),
+         codigo_telefono_intentos = 0, codigo_telefono_envios = codigo_telefono_envios + 1
+       WHERE id = $1`, [solicitudId, hash, CODIGO_VIGENCIA_MIN]);
+    await client.query('COMMIT');
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally { client.release(); }
+  try {
+    await (enviarSms || enviarSmsRegistro)({ telefono, codigo });
+  } catch (e) {
+    // Un código que no salió no puede quedar vigente; se retira solo el nuestro.
+    await pool.query(
+      `UPDATE solicitudes_registro_basico SET codigo_telefono_hash = NULL, codigo_telefono_expira = NULL
+        WHERE id = $1 AND codigo_telefono_hash = $2`, [solicitudId, hash]).catch(() => {});
+    if (e instanceof ErrorRegistroBasico) throw e;
+    console.error('[registro-basico] No se pudo enviar el código por SMS:', e?.message || 'desconocido');
+    throw new ErrorRegistroBasico('CODIGO_NO_ENVIADO', 'No pudimos enviarte el código. Intenta de nuevo en un momento.', 502);
+  }
+  // Ni el código ni el número completo vuelven al navegador.
+  return { ok: true, terminacion: telefono.slice(-4), vigenciaMinutos: CODIGO_VIGENCIA_MIN };
+}
 
 function slugBasico(nombre) {
   const base = nombre.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -36,6 +128,11 @@ export async function solicitarRegistroBasico(body, { enviarCorreo = enviarCorre
   try { oferta = ofertaAutoservicio(body.plan); }
   catch { throw new ErrorRegistroBasico('PLAN_INVALIDO','Elige Básico o Pro.'); }
   if(!correoRegistroBasicoPermitido(datos.email))return respuestaSolicitud();
+  // Sin canal para el código del celular no se podría terminar el alta: mejor
+  // no mandar el enlace del correo.
+  if (!codigoTelefonoDisponible()) {
+    throw new ErrorRegistroBasico('CODIGO_NO_DISPONIBLE', 'El registro está temporalmente fuera de servicio', 503);
+  }
   if (!correoVerificacionBasicoDisponible()) {
     throw new ErrorRegistroBasico('CORREO_NO_DISPONIBLE', 'El registro está temporalmente fuera de servicio', 503);
   }
@@ -55,7 +152,8 @@ export async function solicitarRegistroBasico(body, { enviarCorreo = enviarCorre
        telefono = EXCLUDED.telefono, ciudad = EXCLUDED.ciudad,
        expires_at = EXCLUDED.expires_at, created_at = NOW(), used_at = NULL, negocio_id = NULL,
        privacidad_aceptada_at=NOW(),privacidad_sha256=EXCLUDED.privacidad_sha256,
-       plan_solicitado=EXCLUDED.plan_solicitado,dias_prueba=EXCLUDED.dias_prueba,mensualidad_solicitada=EXCLUDED.mensualidad_solicitada
+       plan_solicitado=EXCLUDED.plan_solicitado,dias_prueba=EXCLUDED.dias_prueba,mensualidad_solicitada=EXCLUDED.mensualidad_solicitada,
+       codigo_telefono_hash=NULL,codigo_telefono_expira=NULL,codigo_telefono_intentos=0,codigo_telefono_envios=0,telefono_verificado_at=NULL
      WHERE solicitudes_registro_basico.used_at IS NULL AND solicitudes_registro_basico.negocio_id IS NULL
      RETURNING id`,
     [datos.email, tokenHash, passwordHash, datos.nombrePropietario, datos.nombreNegocio, datos.telefono, datos.ciudad,PRIVACIDAD_SHA256,oferta.plan,oferta.diasPrueba,oferta.montoMensual]);
@@ -81,18 +179,41 @@ export async function solicitarRegistroBasico(body, { enviarCorreo = enviarCorre
 // La confirmación valida un token de un solo uso, con bloqueo de fila.
 // Todas las inserciones de negocio/usuario/módulos se ejecutan en una
 // misma transacción: no hay negocio huérfano si algo falla.
-export async function confirmarRegistroBasico(token, { notificarAlta = enviarNotificacionAltaBasico, exigirHabilitado=false } = {}) {
+export async function confirmarRegistroBasico(token, { codigo, notificarAlta = enviarNotificacionAltaBasico, exigirHabilitado=false } = {}) {
   if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) {
-    throw new ErrorRegistroBasico('ENLACE_INVALIDO', 'El enlace no es válido o ya venció', 410);
+    throw enlaceInvalido();
+  }
+  // El código del SMS es obligatorio: no hay forma de crear el negocio sin él.
+  const cod = (typeof codigo === 'string' || typeof codigo === 'number') ? String(codigo).replace(/\D/g, '') : '';
+  if (cod.length !== CODIGO_LARGO) {
+    throw new ErrorRegistroBasico('CODIGO_REQUERIDO', 'Escribe el código de 6 dígitos que te enviamos por SMS.', 400);
   }
   const client = await pool.connect();
+  let cerrada = false;
   try {
     await client.query('BEGIN');
     const { rows: [solicitud] } = await client.query(
       `SELECT * FROM solicitudes_registro_basico
         WHERE token_hash = $1 FOR UPDATE`, [hashTokenRegistro(token)]);
     if (!solicitud || solicitud.used_at || Date.parse(solicitud.expires_at) <= Date.now()||!correoRegistroBasicoPermitido(solicitud.email)) {
-      throw new ErrorRegistroBasico('ENLACE_INVALIDO', 'El enlace no es válido o ya venció', 410);
+      throw enlaceInvalido();
+    }
+    const telefono = celularRegistro(solicitud.telefono || '');
+    if (!telefono) throw sinTelefono();
+    if (!solicitud.codigo_telefono_hash || !solicitud.codigo_telefono_expira ||
+        Date.parse(solicitud.codigo_telefono_expira) <= Date.now()) {
+      throw new ErrorRegistroBasico('CODIGO_VENCIDO', 'El código venció o ya no es válido. Pide uno nuevo.', 400);
+    }
+    if (!iguales(solicitud.codigo_telefono_hash, hashCodigoTelefono(solicitud.id, telefono, cod))) {
+      // El intento fallido se guarda aunque el alta no siga; al quinto se quema.
+      const intentos = (solicitud.codigo_telefono_intentos || 0) + 1;
+      await client.query(
+        `UPDATE solicitudes_registro_basico SET codigo_telefono_intentos = $2::int,
+           codigo_telefono_hash = CASE WHEN $2::int >= $3::int THEN NULL ELSE codigo_telefono_hash END
+         WHERE id = $1`, [solicitud.id, intentos, CODIGO_MAX_INTENTOS]);
+      await client.query('COMMIT'); cerrada = true;
+      throw new ErrorRegistroBasico('CODIGO_INVALIDO', intentos >= CODIGO_MAX_INTENTOS
+        ? 'Código incorrecto. Pide uno nuevo.' : 'Código incorrecto. Revisa el SMS e inténtalo de nuevo.', 400);
     }
     const { rows: usuarios } = await client.query('SELECT 1 FROM usuarios WHERE lower(email) = $1', [solicitud.email]);
     if (usuarios.length) {
@@ -120,7 +241,7 @@ export async function confirmarRegistroBasico(token, { notificarAlta = enviarNot
       [usuario.id, negocio.id]);
     for (const [clave, valor] of [
       ['nombre', negocio.nombre], ['nombre_corto', negocio.nombre.slice(0,20)],
-      ['ciudad', solicitud.ciudad], ['telefono', solicitud.telefono],
+      ['ciudad', solicitud.ciudad], ['telefono', telefono],
     ]) {
       await client.query('INSERT INTO configuracion (negocio_id,clave,valor) VALUES ($1,$2,$3)',
         [negocio.id, clave, valor]);
@@ -153,17 +274,18 @@ export async function confirmarRegistroBasico(token, { notificarAlta = enviarNot
         solicitud.dias_prueba, solicitud.dias_prueba>0?'prueba':'vencido']);
     await client.query(
       `UPDATE solicitudes_registro_basico SET used_at = NOW(), negocio_id = $2,
-        password_hash = '[consumido]' WHERE id = $1`, [solicitud.id, negocio.id]);
-    await client.query('COMMIT');
+        password_hash = '[consumido]', telefono = $3, telefono_verificado_at = NOW(),
+        codigo_telefono_hash = NULL, codigo_telefono_expira = NULL WHERE id = $1`, [solicitud.id, negocio.id, telefono]);
+    await client.query('COMMIT'); cerrada = true;
     // Solo después del COMMIT y una vez por token consumido. Un fallo del
     // proveedor no revierte ni oculta un alta ya completada.
     void Promise.resolve().then(()=>notificarAlta({solicitudId:solicitud.id,
       negocio:negocio.nombre,propietario:solicitud.nombre_propietario,email:solicitud.email,
-      ciudad:solicitud.ciudad,telefono:solicitud.telefono,plan:oferta.plan,diasPrueba:solicitud.dias_prueba}))
+      ciudad:solicitud.ciudad,telefono,telefonoVerificado:true,plan:oferta.plan,diasPrueba:solicitud.dias_prueba}))
       .catch(()=>console.error('[registro-basico] No se pudo enviar el aviso del alta al administrador'));
     return { ok:true, negocio:{ nombre:negocio.nombre, slug:negocio.slug }, login:'/login?redirect=%2Fempezar' };
   } catch (e) {
-    await client.query('ROLLBACK').catch(() => {});
+    if (!cerrada) await client.query('ROLLBACK').catch(() => {});
     if (e.code === '23505') {
       throw new ErrorRegistroBasico('REGISTRO_CONFLICTO', 'No se pudo completar el registro. Solicita un enlace nuevo.', 409);
     }

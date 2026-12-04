@@ -162,13 +162,14 @@ try {
   await prepararCatalogo();
 
   // ── MIG ───────────────────────────────────────────────────────────────
-  await t('MIG', 'la 183 va al final del runner, después de la 181', () => {
+  await t('MIG', 'la 183 va después de la 181; detrás solo la 184 (celular del alta)', () => {
     const runner = leer('scripts', 'predeploy-run-032-033.mjs');
     const inicio = runner.indexOf('const SCRIPTS = [');
     const lista = runner.slice(inicio, runner.indexOf('];', inicio));
     const nombres = [...lista.matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map((m) => m[1]);
-    assert.strictEqual(nombres.at(-1), '183-rewards-visitas', `el último es ${nombres.at(-1)}`);
-    assert.strictEqual(nombres.at(-2), '181-rewards-wallet-apple');
+    assert.strictEqual(nombres.at(-1), '184-alta-telefono-verificado', `el último es ${nombres.at(-1)}`);
+    assert.strictEqual(nombres.at(-2), '183-rewards-visitas');
+    assert.strictEqual(nombres.at(-3), '181-rewards-wallet-apple');
     assert.ok(leer('scripts', 'predeploy-183-rewards-visitas.mjs').includes('183_rewards_visitas.sql'));
   });
 

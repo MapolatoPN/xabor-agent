@@ -1,19 +1,48 @@
 <!doctype html><html lang="es-MX"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>Activa tu negocio — Xabor</title><style>
-:root{font-family:Inter,system-ui,sans-serif;background:#f8f9fa;color:#1a1d23}*{box-sizing:border-box}body{margin:0;padding:32px 16px}main{width:min(100%,460px);margin:15vh auto 0;background:white;border:1px solid #e9ecef;border-radius:18px;padding:32px}b{letter-spacing:.1em;font-size:24px}b span{color:#ff6b35}h1{font-size:24px;margin:28px 0 10px}p{line-height:1.5;color:#667080}button{background:#ff6b35;color:#fff;font:inherit;font-weight:700;border:0;border-radius:9px;width:100%;padding:14px;cursor:pointer}button:disabled{opacity:.6}a{color:#ae4b20}#estado{margin:16px 0} </style></head><body><main>
-<b><span>X</span>ABOR</b><h1>Verifica tu correo</h1><p>Confirma para crear tu negocio y comenzar a configurar tus productos. Esto no realiza cargos.</p>
-<button id="activar">Activar mi negocio</button><p id="estado" role="status" aria-live="polite"></p><a href="/login?redirect=%2Fempezar">Ir a iniciar sesión</a></main>
+:root{font-family:Inter,system-ui,sans-serif;background:#f8f9fa;color:#1a1d23}*{box-sizing:border-box}body{margin:0;padding:32px 16px}main{width:min(100%,460px);margin:15vh auto 0;background:white;border:1px solid #e9ecef;border-radius:18px;padding:32px}b{letter-spacing:.1em;font-size:24px}b span{color:#ff6b35}h1{font-size:24px;margin:28px 0 10px}p{line-height:1.5;color:#667080}button{background:#ff6b35;color:#fff;font:inherit;font-weight:700;border:0;border-radius:9px;width:100%;padding:14px;cursor:pointer}button:disabled{opacity:.6}a{color:#ae4b20}#estado{margin:16px 0}
+label{display:block;font-size:14px;font-weight:600;margin:4px 0 6px;color:#1a1d23}#codigo{width:100%;padding:13px;border:1px solid #cfd4da;border-radius:9px;font:inherit;font-size:22px;letter-spacing:.3em;text-align:center;margin-bottom:12px}#codigo:focus{outline:2px solid #ff6b35;outline-offset:1px}.secundario{background:none;color:#ae4b20;font-weight:600;padding:10px;margin-top:6px}</style></head><body><main>
+<b><span>X</span>ABOR</b><h1>Confirma tu celular</h1><p id="intro">Para crear tu negocio te enviaremos un código por SMS al celular que escribiste en el registro. Esto no realiza cargos.</p>
+<button id="pedir" type="button">Enviarme el código</button>
+<form id="paso-codigo" hidden><label for="codigo">Código de 6 dígitos</label><input id="codigo" name="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
+<button id="activar" type="submit">Activar mi negocio</button><button id="reenviar" class="secundario" type="button">Enviarme otro código</button></form>
+<p id="estado" role="status" aria-live="polite"></p><a href="/login?redirect=%2Fempezar">Ir a iniciar sesión</a></main>
 <script type="module">
-const button=document.getElementById('activar'),estado=document.getElementById('estado'),token=new URLSearchParams(location.search).get('token');
+const pedir=document.getElementById('pedir'),pasoCodigo=document.getElementById('paso-codigo'),campo=document.getElementById('codigo'),
+ activar=document.getElementById('activar'),reenviar=document.getElementById('reenviar'),estado=document.getElementById('estado'),
+ intro=document.getElementById('intro'),token=new URLSearchParams(location.search).get('token');
 history.replaceState({},'',location.pathname);
-if(!token||!/^[a-f0-9]{64}$/.test(token)){button.disabled=true;estado.textContent='Enlace inválido. Solicita uno nuevo.'}
+const msg=t=>{estado.textContent=t};
+const valido=Boolean(token&&/^[a-f0-9]{64}$/.test(token));
+if(!valido){pedir.disabled=true;msg('Enlace inválido. Solicita uno nuevo.')}
 let activado=false,destino='/login?redirect=%2Fempezar';
-button.addEventListener('click',async()=>{
+const post=async(ruta,body)=>{const r=await fetch(ruta,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ let d={};try{d=await r.json()}catch{}return {ok:r.ok,d};};
+// El código solo sale al pulsar: abrir el enlace (o que un filtro de correo
+// lo abra) no manda ningún SMS.
+async function enviarCodigo(boton){
+ if(!valido||boton.disabled)return;boton.disabled=true;msg('Enviando el código…');
+ try{const {ok,d}=await post('/api/publico/registro-basico/codigo',{token});
+  if(!ok){msg(d.error||'No pudimos enviarte el código.');boton.disabled=false;return}
+  pedir.hidden=true;pasoCodigo.hidden=false;
+  intro.textContent='Te enviamos un código por SMS al celular que termina en '+String(d.terminacion||'').replace(/\D/g,'').slice(-4)+'. Vence en '+(Number(d.vigenciaMinutos)||5)+' minutos.';
+  msg('');campo.value='';campo.focus();
+  // Un reenvío inmediato gasta el mismo SMS dos veces: se espera un minuto.
+  reenviar.disabled=true;setTimeout(()=>{reenviar.disabled=false},60000);
+  if(boton===pedir)boton.disabled=false;
+ }catch{msg('Error de conexión. Vuelve a intentar.');boton.disabled=false;}
+}
+pedir.addEventListener('click',()=>enviarCodigo(pedir));
+reenviar.addEventListener('click',()=>enviarCodigo(reenviar));
+pasoCodigo.addEventListener('submit',async event=>{
+ event.preventDefault();
  if(activado){location.assign(destino);return;}
- if(button.disabled)return;button.disabled=true;estado.textContent='Preparando tu negocio…';
- try{const r=await fetch('/api/publico/registro-basico/confirmar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token})});
- const d=await r.json();if(!r.ok){estado.textContent=d.error||'No se pudo activar la cuenta.';return}
- estado.textContent='Tu negocio quedó creado. Inicia sesión con tu correo y contraseña para continuar con la guía de configuración y tu plan. No se ha realizado ningún cargo.';
- activado=true;button.textContent='Ir a Xabor';button.disabled=false;
- }catch{estado.textContent='Error de conexión. Vuelve a intentar.';button.disabled=false;}
+ const codigo=campo.value.replace(/\D/g,'');
+ if(codigo.length!==6){msg('Escribe los 6 dígitos del SMS.');return}
+ if(activar.disabled)return;activar.disabled=true;msg('Preparando tu negocio…');
+ try{const {ok,d}=await post('/api/publico/registro-basico/confirmar',{token,codigo});
+  if(!ok){msg(d.error||'No se pudo activar la cuenta.');activar.disabled=false;return}
+  msg('Tu negocio quedó creado. Inicia sesión con tu correo y contraseña para continuar con la guía de configuración y tu plan. No se ha realizado ningún cargo.');
+  activado=true;campo.disabled=true;reenviar.hidden=true;activar.textContent='Ir a Xabor';activar.disabled=false;
+ }catch{msg('Error de conexión. Vuelve a intentar.');activar.disabled=false;}
 });
 </script></body></html>

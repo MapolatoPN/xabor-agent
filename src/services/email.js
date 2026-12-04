@@ -212,15 +212,15 @@ export async function enviarNotificacionNuevoProspecto(prospecto) {
 
 // Se avisa al dueño tras confirmar el correo y crear el negocio. No contiene
 // contraseñas ni enlaces de activación. La alta no depende de este aviso.
-export async function enviarNotificacionAltaBasico({ solicitudId, negocio, propietario, email, ciudad, telefono,plan='basico',diasPrueba=7 }) {
+export async function enviarNotificacionAltaBasico({ solicitudId, negocio, propietario, email, ciudad, telefono,telefonoVerificado=false,plan='basico',diasPrueba=7 }) {
   if (process.env.NODE_ENV !== 'production' || !RESEND_API_KEY) return { enviado:false, motivo:'proveedor_no_disponible' };
   const nombrePlan=plan==='pro'?'Pro':'Básico';
   const filas = [['Negocio',negocio],['Propietario',propietario],['Correo verificado',email],
-    ['Ciudad',ciudad||'No indicada'],['Teléfono',telefono||'No indicado'],['Plan',nombrePlan],
+    ['Ciudad',ciudad||'No indicada'],[telefonoVerificado?'Celular verificado (SMS)':'Teléfono',telefono||'No indicado'],['Plan',nombrePlan],
     ['Estado',diasPrueba>0?'Prueba de siete días':'Pendiente de contratación y pago']];
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:520px;margin:auto;line-height:1.6;color:#1a1a1a">
     <h1 style="font-size:22px">Nuevo negocio en Xabor ${nombrePlan}</h1>
-    <p>El registro y la verificación del correo ya se completaron.</p>
+    <p>${telefonoVerificado?'El registro y la verificación del correo y del celular ya se completaron.':'El registro y la verificación del correo ya se completaron.'}</p>
     <table>${filas.map(([k,v])=>`<tr><th style="text-align:left;padding:6px 14px 6px 0">${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`).join('')}</table>
     <p>Este aviso confirma el alta del negocio. Los cobros se consultan por separado en Superadmin.</p>
     <p><a href="${escapeHtml(PUBLIC_URL_BASE.replace(/\/$/,'')+'/superadmin')}" style="display:inline-block;padding:12px 20px;background:#C96220;color:white;border-radius:8px;text-decoration:none">Ver negocios en Superadmin</a></p>

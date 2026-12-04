@@ -6,6 +6,7 @@ import { permitirRegistroBasico } from './limitesRegistroBasico.js';
 import { registroBasicoPorInvitacion } from './registroBasicoValidacion.js';
 import {
   solicitarRegistroBasico, confirmarRegistroBasico, ErrorRegistroBasico,
+  solicitarCodigoTelefono, codigoTelefonoDisponible,
 } from './registroBasico.js';
 
 export const registroBasicoPublicoHabilitado = () =>
@@ -39,7 +40,8 @@ export function registrarRutasRegistroBasico(app) {
     try { oferta=ofertaAutoservicio(_req.query.plan); }
     catch { return res.status(400).json({error:'Elige Básico o Pro.',code:'PLAN_INVALIDO'}); }
     const {modulos,...publica}=oferta;
-    res.json({ ...publica,habilitado:altaPlanHabilitada(oferta.plan),porInvitacion:registroBasicoPorInvitacion() });
+    // Sin canal para el código del celular, el alta no se puede terminar.
+    res.json({ ...publica,habilitado:altaPlanHabilitada(oferta.plan)&&codigoTelefonoDisponible(),porInvitacion:registroBasicoPorInvitacion() });
   });
   app.post('/api/publico/registro-basico/solicitar',
     soloSiHabilitado,
@@ -53,12 +55,23 @@ export function registrarRutasRegistroBasico(app) {
         return res.status(202).json(salida);
       } catch (e) { return manejarError(res, e); }
     });
+  // Paso 2: con el enlace del correo se pide el código, que llega por SMS al
+  // celular escrito en el registro (el cuerpo no puede elegir otro número).
+  app.post('/api/publico/registro-basico/codigo',
+    (_req,res,next)=>{res.set('Cache-Control','no-store');res.set('Referrer-Policy','no-referrer');next();},
+    rateLimitMiddleware(req => `codigo-basico:${req.ip}`, 6, 15 * 60_000),
+    async (req, res) => {
+      try {
+        const salida = await solicitarCodigoTelefono(req.body?.token,{ip:req.ip,exigirHabilitado:true});
+        return res.status(202).json(salida);
+      } catch (e) { return manejarError(res, e); }
+    });
   app.post('/api/publico/registro-basico/confirmar',
     (_req,res,next)=>{res.set('Cache-Control','no-store');res.set('Referrer-Policy','no-referrer');next();},
     rateLimitMiddleware(req => `confirmar-basico:${req.ip}`, 12, 15 * 60_000),
     async (req, res) => {
       try {
-        const salida = await confirmarRegistroBasico(req.body?.token,{exigirHabilitado:true});
+        const salida = await confirmarRegistroBasico(req.body?.token,{codigo:req.body?.codigo,exigirHabilitado:true});
         return res.status(201).json(salida);
       } catch (e) { return manejarError(res, e); }
     });

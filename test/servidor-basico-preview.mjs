@@ -8,11 +8,12 @@ const {pool}=await import('../src/services/database.js');
 const {rows}=await pool.query("SELECT 1 FROM usuarios WHERE email='qa-ui@ejemplo.invalid'");
 if(!rows.length){
   const {hashPassword}=await import('../src/services/password.js');
-  const {confirmarRegistroBasico,hashTokenRegistro}=await import('../src/services/registroBasico.js');
+  const {confirmarRegistroBasico,solicitarCodigoTelefono,hashTokenRegistro}=await import('../src/services/registroBasico.js');
   const token=randomBytes(32).toString('hex');
-  await pool.query(`INSERT INTO solicitudes_registro_basico(email,token_hash,password_hash,nombre_propietario,nombre_negocio,expires_at)
-    VALUES('qa-ui@ejemplo.invalid',$1,$2,'Persona sintética','Fonda La Esquina · QA',NOW()+INTERVAL '30 minutes')`,
+  await pool.query(`INSERT INTO solicitudes_registro_basico(email,token_hash,password_hash,nombre_propietario,nombre_negocio,telefono,expires_at)
+    VALUES('qa-ui@ejemplo.invalid',$1,$2,'Persona sintética','Fonda La Esquina · QA','5555550100',NOW()+INTERVAL '30 minutes')`,
     [hashTokenRegistro(token),hashPassword('QaMostrador2026!')]);
-  await confirmarRegistroBasico(token);
+  let codigo;await solicitarCodigoTelefono(token,{enviarSms:async m=>{codigo=m.codigo;}});
+  await confirmarRegistroBasico(token,{codigo});
 }
 await import('../src/server.js');
