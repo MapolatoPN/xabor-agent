@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Mi semana · Xecador</title>
+<link rel="icon" href="/favicon.ico">
+<!--
+  Xecador · aceptar la semana por enlace (B5, migración 182). La abre el
+  empleado en su teléfono, con el enlace que le mandó su encargada o el
+  administrador. Es lo mismo que «Revisar mi semana anterior» de la tablet,
+  para UNA semana: escribe su PIN, revisa y acepta o pide una corrección.
+
+  No es parte del panel: no usa la sesión de nadie. El enlace va en la
+  dirección; la página lo manda en el cuerpo de cada llamada. Todo lo que
+  viene del servidor se pinta con textContent.
+-->
+<style>
+  :root { --bg:#F8F9FA; --card:#FFFFFF; --line:#E9ECEF; --texto:#1A1D23; --sub:#6B7280; --ok:#10B981; --accent:#FF6B35; --rojo:#DC2626; }
+  * { box-sizing:border-box; margin:0; padding:0; font-family:system-ui,-apple-system,sans-serif; -webkit-tap-highlight-color:transparent; }
+  body { background:var(--bg); color:var(--texto); min-height:100vh; }
+  .oculto { display:none !important; }
+  header { padding:12px 16px; background:var(--card); border-bottom:1px solid var(--line); font-weight:900; letter-spacing:2px; font-size:15px; }
+  header span { letter-spacing:0; color:var(--accent); margin-left:6px; }
+  main { padding:16px; display:flex; justify-content:center; }
+  section { width:min(520px,100%); display:flex; flex-direction:column; gap:14px; }
+  h1 { font-size:22px; line-height:1.3; }
+  .sub { color:var(--sub); font-size:16px; line-height:1.45; }
+  label { font-size:16px; font-weight:600; }
+  input[type=password] { width:100%; padding:14px; font-size:28px; letter-spacing:8px; text-align:center; border:2px solid var(--line); border-radius:12px; font-variant-numeric:tabular-nums; }
+  textarea { width:100%; min-height:80px; padding:12px; font:inherit; font-size:16px; border:1px solid var(--line); border-radius:10px; }
+  .btn { width:100%; min-height:54px; border:0; border-radius:12px; font-size:18px; font-weight:800; background:var(--accent); color:#fff; cursor:pointer; }
+  .btn.sec { background:var(--card); color:var(--texto); border:2px solid var(--line); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .dia { padding:10px 12px; border:1px solid var(--line); border-radius:10px; background:var(--card); font-size:16px; line-height:1.4; }
+  #dias { display:grid; gap:6px; }
+  details { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 12px; line-height:1.6; font-size:15px; }
+  summary { font-weight:700; cursor:pointer; }
+  .error { color:var(--rojo); font-weight:600; min-height:1.2em; }
+  .ok { color:var(--ok); font-size:24px; font-weight:900; }
+</style>
+</head>
+<body>
+<header>XECADOR<span id="negocio"></span></header>
+<main>
+  <section id="p-cargando"><p class="sub">Cargando…</p></section>
+
+  <section id="p-error" class="oculto">
+    <h1>No se pudo abrir</h1>
+    <p class="sub" id="error-texto"></p>
+  </section>
+
+  <section id="p-pin" class="oculto">
+    <h1 id="saludo"></h1>
+    <p class="sub" id="pin-semana"></p>
+    <label for="pin">Escribe tu PIN del checador</label>
+    <input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" aria-describedby="pin-error">
+    <p class="error" id="pin-error" role="alert"></p>
+    <button class="btn" id="pin-ver" type="button">Ver mi semana</button>
+  </section>
+
+  <section id="p-semana" class="oculto">
+    <h1>Mi semana</h1>
+    <p class="sub" id="semana-titulo"></p>
+    <div id="dias"></div>
+    <p class="sub" id="semana-total"></p>
+    <details id="semana-correcciones"><summary>Correcciones de la semana</summary><div id="semana-cambios"></div></details>
+    <label for="comentario">Si algo está mal, cuéntanos qué hay que corregir.</label>
+    <textarea id="comentario" maxlength="500" placeholder="Tu comentario"></textarea>
+    <p class="error" id="semana-error" role="alert"></p>
+    <button type="button" class="btn" id="aceptar">Estoy de acuerdo</button>
+    <button type="button" class="btn sec" id="rechazar">Pedir una corrección</button>
+  </section>
+
+  <section id="p-listo" class="oculto">
+    <p class="ok" id="listo-titulo"></p>
+    <p class="sub">Tu respuesta quedó registrada. Ya puedes cerrar esta página.</p>
+  </section>
+</main>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+// El enlace es base64url: no lleva nada que decodificar (y un «%» mal puesto
+// no debe dejar la página en «Cargando…»: el servidor dirá que no es válido).
+const TOKEN = location.pathname.split('/')[2] || '';
+const ACCION = { entrada: 'Entrada', salida: 'Salida', inicio_descanso: 'Inicio de descanso', fin_descanso: 'Fin de descanso' };
+const CATEGORIA = { permiso: 'Permiso', vacaciones: 'Vacaciones', incapacidad: 'Incapacidad', otro: 'Falta justificada' };
+let SEMANA = null, PASE = null, ENVIANDO = false, PENDIENTE = false;
+
+function mostrar(id) {
+  for (const p of ['p-cargando', 'p-error', 'p-pin', 'p-semana', 'p-listo']) $(p).classList.toggle('oculto', p !== id);
+  window.scrollTo(0, 0);
+}
+async function api(ruta, cuerpo) {
+  try {
+    const r = await fetch(ruta, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: TOKEN, ...cuerpo }), cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' });
+    let datos = null; try { datos = await r.json(); } catch { datos = null; }
+    return { ok: r.ok, status: r.status, datos: datos || {} };
+  } catch { return { ok: false, status: 0, datos: { error: 'Sin conexión. Revisa tu internet y vuelve a intentarlo.' } }; }
+}
+const diaLegible = (f) => new Date(f + 'T12:00:00Z').toLocaleDateString('es-MX', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' });
+const hm = (m) => Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0');
+function fallo(texto) { $('error-texto').textContent = texto; mostrar('p-error'); }
+
+async function abrir() {
+  const r = await api('/api/semana-enlace/abrir', {});
+  if (!r.ok) return fallo(r.datos.error || 'Este enlace no es válido.');
+  $('negocio').textContent = r.datos.negocio || '';
+  $('saludo').textContent = 'Hola, ' + (r.datos.nombre || '') + '.';
+  $('pin-semana').textContent = 'Revisa tu semana del ' + diaLegible(r.datos.semana.lunes) + ' al ' + diaLegible(r.datos.semana.domingo) + ' y dinos si está bien.';
+  mostrar('p-pin');
+  $('pin').focus();
+}
+
+async function ver() {
+  if (ENVIANDO) return;
+  const pin = $('pin').value.trim();
+  if (!/^\d{4,6}$/.test(pin)) { $('pin-error').textContent = 'El PIN lleva de 4 a 6 dígitos.'; return; }
+  ENVIANDO = true; $('pin-ver').disabled = true; $('pin-error').textContent = '';
+  try {
+    const r = await api('/api/semana-enlace/ver', { pin });
+    $('pin').value = '';
+    if (!r.ok) {
+      if ([404, 410, 423].includes(r.status)) return fallo(r.datos.error);
+      $('pin-error').textContent = r.datos.error || 'No se pudo abrir tu semana.';
+      return;
+    }
+    pintar(r.datos);
+  } finally { ENVIANDO = false; $('pin-ver').disabled = false; }
+}
+
+function pintar(datos) {
+  SEMANA = datos; PASE = datos.pase;
+  const e = datos.empleado, zona = datos.timezone || 'America/Matamoros';
+  $('semana-titulo').textContent = e.nombre + ' · ' + diaLegible(datos.semana.lunes) + ' al ' + diaLegible(datos.semana.domingo);
+  $('dias').replaceChildren();
+  for (const d of e.dias) {
+    const div = document.createElement('div'); div.className = 'dia';
+    const estado = d.empleado === false ? 'No laboraba' : d.ausencia ? (CATEGORIA[d.ausencia.categoria] || 'Ausencia aprobada')
+      : d.falta ? (d.justificada ? (CATEGORIA[d.ajustes.falta?.categoria] || 'Falta justificada') : 'Sin checadas')
+      : d.pendientes ? 'Pendiente de revisión' : !d.jornada && !d.turnos.length ? 'Descanso'
+      : d.festivo && !d.turnos.length ? 'Descanso obligatorio' : hm(d.trabajado) + ' h trabajadas';
+    div.textContent = diaLegible(d.fecha) + ' · ' + estado + (d.jornada ? ' · Horario ' + d.jornada.entrada + ' a ' + d.jornada.salida : '') + (d.calendario ? ' · Cambio de horario' : '');
+    $('dias').append(div);
+  }
+  $('semana-total').textContent = 'Total: ' + hm(e.totales.trabajado) + ' h trabajadas. El descanso se paga. ' + (e.totales.pendientes ? 'Hay horas por revisar.' : '');
+  $('semana-cambios').replaceChildren();
+  const fecha = (v) => v ? new Date(v).toLocaleString('es-MX', { timeZone: zona, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Agregada';
+  for (const ev of datos.correcciones) {
+    const p = document.createElement('p');
+    p.textContent = (ACCION[ev.original.tipo] || 'Checada') + ' · Original: ' + fecha(ev.original.hora) + ' · Ahora: ' + (ev.efectivo.anulada ? 'Anulada' : fecha(ev.efectivo.hora))
+      + ' · ' + [...(ev.agregada ? [ev.agregada] : []), ...ev.correcciones].map((c) => (c.motivo || '') + ' — ' + (c.autor || 'Administrador') + (c.created_at ? ' · ' + fecha(c.created_at) : '')).join('; ');
+    $('semana-cambios').append(p);
+  }
+  $('semana-correcciones').open = datos.correcciones.length > 0;
+  if (!datos.correcciones.length) $('semana-cambios').textContent = 'Sin correcciones.';
+  $('comentario').value = ''; $('semana-error').textContent = '';
+  PENDIENTE = !!(e.totales.pendientes || e.totales.incompletos || e.avisos.some((a) => ['sin_jornada', 'asistencia_en_ausencia'].includes(a)));
+  $('aceptar').disabled = PENDIENTE;
+  if (PENDIENTE) $('semana-error').textContent = 'Hay pendientes que debe resolver el administrador. Puedes pedir una corrección.';
+  mostrar('p-semana');
+}
+
+async function responder(decision) {
+  if (ENVIANDO || !SEMANA) return;
+  ENVIANDO = true; $('aceptar').disabled = true; $('rechazar').disabled = true;
+  try {
+    const r = await api('/api/semana-enlace/responder', { pase: PASE, decision, huella: SEMANA.empleado.huella, comentario: $('comentario').value });
+    if (!r.ok) {
+      if ([404, 410].includes(r.status)) return fallo(r.datos.error);
+      if (r.status === 401 || r.datos.codigo === 'SEMANA_CAMBIO') { $('pin-error').textContent = r.datos.error || ''; SEMANA = null; PASE = null; return mostrar('p-pin'); }
+      $('semana-error').textContent = r.datos.error || 'No se pudo guardar tu respuesta.';
+      return;
+    }
+    SEMANA = null; PASE = null;
+    $('listo-titulo').textContent = decision === 'aceptada' ? 'Semana aceptada' : 'Solicitud de corrección enviada';
+    mostrar('p-listo');
+  } finally {
+    ENVIANDO = false; $('rechazar').disabled = false; $('aceptar').disabled = PENDIENTE;
+  }
+}
+
+$('pin-ver').addEventListener('click', ver);
+$('pin').addEventListener('keydown', (ev) => { if (ev.key === 'Enter') ver(); });
+$('aceptar').addEventListener('click', () => responder('aceptada'));
+$('rechazar').addEventListener('click', () => responder('en_desacuerdo'));
+abrir();
+</script>
+</body>
+</html>

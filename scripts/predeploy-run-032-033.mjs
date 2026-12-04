@@ -279,6 +279,9 @@ const SCRIPTS = [
   // Xecador: «Revisada» para las alertas de secuencia (turnos que no cuadran).
   // Aditiva; necesita la 131. No cambia ninguna fila.
   '133-xecador-revisiones-secuencia',
+  // Xecador: PIN + cara (consentimiento, cara registrada y cifrada, cómo salió
+  // la cara en cada checada). Aditiva y apagada; necesita la 132.
+  '134-xecador-cara',
   // Pedidos de temporada (formulario de Thanksgiving por ventana de entrega):
   // dos tablas nuevas, sin campañas. Aditiva; no cambia ninguna fila. Es la
   // 135 y no la 134 porque la 134 ya la tiene apartada feat/xecador-cara.
@@ -422,11 +425,18 @@ const SCRIPTS = [
   // en el servidor y rewards_wallet_google_v1 encendida. Depende de la 179
   // (la llave foránea a rewards_tarjetas), por eso va detrás.
   '180-rewards-wallet',
+  // 182 (4-dic-2026): aceptar la semana por enlace (B5 del checador). Aditiva:
+  // una tabla nueva de solo inserción y la respuesta del empleado puede traer
+  // la tablet o el enlace. Depende de la 167 (xecador_aceptaciones); va al
+  // final porque se publica después de la 180. La 181 la tiene apartada la
+  // rama de Apple Wallet.
+  '182-xecador-semana-enlace',
   // 181 (2-dic-2026): la tarjeta de Rewards en Apple Wallet. Aditiva: tres
   // columnas nuevas en rewards_wallet_pases que nacen vacías y dos tablas
   // nuevas (iPhones registrados); nada se firma ni se avisa sin
   // APPLE_WALLET_CREDENCIALES en el servidor y rewards_wallet_apple_v1
-  // encendida. Depende de la 180, por eso va detrás.
+  // encendida. Depende de la 180; va después de la 182 porque se publica
+  // después (no depende de ella).
   '181-rewards-wallet-apple',
 ];
 

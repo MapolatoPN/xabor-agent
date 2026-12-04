@@ -50,8 +50,17 @@ const SOLO_ADMIN = [
   'GET /api/personal/prenomina/:id.pdf',
   'POST /api/personal/checador/cierres',
   'GET /api/personal/checador/cierres/:id.csv',
+  // PIN + cara (migración 134): consentimiento, registro y foto de referencia.
+  // Son datos biométricos: solo el administrador.
+  'GET /api/personal/cara/estado',
+  'GET /api/personal/empleados/:id/cara',
+  'PUT /api/personal/empleados/:id/consentimiento-cara',
+  'POST /api/personal/empleados/:id/cara',
+  'DELETE /api/personal/empleados/:id/cara',
+  'GET /api/personal/empleados/:id/cara/foto',
 ];
-const ARCHIVOS = ['src/services/personalRutas.js', 'src/services/checadorRutas.js', 'src/services/personalOperacionRutas.js'];
+const ARCHIVOS = ['src/services/personalRutas.js', 'src/services/checadorRutas.js', 'src/services/personalOperacionRutas.js',
+  'src/services/caraRutas.js'];
 const RUTAS_PERSONAL = ARCHIVOS.flatMap((a) => [...readFileSync(raiz(a), 'utf8')
   .matchAll(/\bapp\.(get|post|put|patch|delete)\(\s*(['"`])([^'"`]+)\2\s*,\s*\.\.\.puertas\b/g)]
   .map((m) => `${m[1].toUpperCase()} ${m[3]}`));

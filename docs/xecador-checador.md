@@ -17,15 +17,17 @@ del 1 de enero de 2027; B4 y B5 después. Piloto en Acuña.
 | Secuencia | La red de cada tablet es solo un dato; en descanso solo se puede terminar el descanso; «Para revisar» trae los turnos que no cuadran, con «Revisada» | 133 |
 | Botones por turno | «Salida» primero y más grande pasada la mayor parte del turno; un descanso abierto más de 4 h termina el turno; el resumen CSV dice las alertas | (sin migración) |
 | B4 | Horas y faltas: cada día contra la jornada que regía, fuera de jornada solo con extra autorizada, retardos sin tolerancia, faltas justificables, dobles y triples, máximo semanal por fecha | 138 |
+| PIN + cara | Tras el PIN, la tablet compara la cara con la registrada (con consentimiento); si no coincide, se registra igual y queda para revisar. Ver `docs/xecador-cara.md` | 134 |
 | B5 | Aceptación o desacuerdo del empleado en la tablet, con versión y comentario | 167 |
+| B5 por enlace | Lo mismo desde el teléfono del empleado: un enlace por empleado y semana, con su PIN. Ver «Aceptar la semana por enlace» | 182 |
 
 ## Orden de despliegue
 
 Las migraciones van en el runner del Pre-Deploy (`scripts/predeploy-run-032-033.mjs`)
-en orden: 127 → 128 → 129 → 130 → 131 → 132 → 133 → 138 → 167. Cada predeploy necesita a la
+en orden: 127 → 128 → 129 → 130 → 131 → 132 → 133 → 134 → 138 → 167. Cada predeploy necesita a la
 anterior y falla cerrado si no está (la 138 pide las tablas de jornadas y
 checadas). Para revertir: primero el código y después
-las migraciones en orden inverso (133 → 132 → 131 → 130 → 129 → 128); cada reversa se
+las migraciones en orden inverso (134 → 133 → 132 → 131 → 130 → 129 → 128); cada reversa se
 niega a correr si ya hay datos que se perderían. La 132 no guarda nada que no
 se pueda reconstruir: el código anterior no la usa, así que basta revertir el
 código para volver a número + PIN. La 133 tampoco estorba al código anterior
@@ -276,7 +278,7 @@ Después de escribir su PIN, el empleado puede elegir **Revisar mi semana anteri
 
 Cada respuesta se guarda en xecador_aceptaciones, ligada al negocio, empleado, tablet, semana y huella de los datos que vio. Es de solo inserción. Si después cambia la semana, el estado requiere nueva aceptación; el servidor rechaza una respuesta enviada sobre una versión anterior (409 SEMANA_CAMBIO). El administrador ve el desacuerdo y su comentario. Las exportaciones muestran el estado vigente y nunca inventan una aceptación.
 
-La revisión usa el pase corto obtenido al verificar el PIN. Volver al inicio elimina los datos personales de la pantalla. Una respuesta tardía no reabre la semana del empleado anterior. Esta entrega usa la tablet; los enlaces externos y el envío por WhatsApp siguen como ampliación posterior.
+La revisión usa el pase corto obtenido al verificar el PIN. Volver al inicio elimina los datos personales de la pantalla. Una respuesta tardía no reabre la semana del empleado anterior. Esta entrega usa la tablet; el enlace al teléfono llegó con la 182 (ver «Aceptar la semana por enlace»). El envío por WhatsApp sigue fuera: el enlace lo manda una persona.
 
 ### Reinicio sin conexión
 
@@ -1017,3 +1019,77 @@ Las capturas quedan en `informes/personal-lenguaje/`.
 - la pantalla a 390 px: el formulario, la fecha en que termina, la lista y la ficha.
 
 Las capturas quedan en `informes/personal-incapacidades/`.
+
+## Aceptar la semana por enlace (migración 182)
+
+Lo mismo que «Revisar mi semana anterior» de la tablet, desde el teléfono del
+empleado y para UNA semana. Sirve para quien no pasa por la tablet a tiempo
+o para pedirle que vuelva a aceptar tras una corrección.
+
+### Generarlo
+
+- En **Asistencia**, al abrir a una persona en una semana ya terminada que no
+  ha aceptado («Sin respuesta», «Pide corrección» o «Volver a aceptar»),
+  aparece **Copiar enlace para aceptar**. Lo genera el administrador o quien
+  tenga el permiso «Personal» (la encargada); la cajera no.
+- El enlace se copia y se enseña en la pantalla: **lo manda la persona** (por
+  WhatsApp, a mano). Xabor no le manda nada al empleado.
+- No se genera para una semana sin terminar, sin registros, para un empleado
+  de baja ni para uno sin PIN (el enlace se lo pide).
+- Vence a los **14 días**. Se puede generar otro cuando se quiera; los
+  anteriores siguen sirviendo hasta vencer.
+
+### Qué ve el empleado
+
+1. Abre el enlace: «Hola, (nombre)» y de qué semana se trata. Nada más.
+2. Escribe **su PIN del checador**. El PIN de otra persona no sirve.
+3. Ve sus días, el total y las correcciones (original, resultado, motivo,
+   autor), igual que en la tablet.
+4. **Estoy de acuerdo** o **Pedir una corrección** (con comentario). Con
+   horas por revisar, un turno incompleto o sin horario no puede aceptar,
+   igual que en la tablet; sí puede pedir la corrección.
+
+Si la semana cambia entre que la ve y responde, el servidor lo rechaza
+(409 SEMANA_CAMBIO) y la página le pide el PIN para verla de nuevo.
+
+### Seguridad
+
+- En la base solo queda el **hash** del enlace (`xecador_enlaces_semana`,
+  de solo inserción), con quién lo generó y cuándo vence. El enlace en claro
+  solo viaja en la respuesta a quien lo generó.
+- La página no trae datos, no se guarda en caché, no manda el enlace a otro
+  sitio (`no-referrer`), no se indexa y no usa la sesión de nadie: todo lo
+  pide con el enlace en el cuerpo.
+- Cinco PIN equivocados pausan **ese enlace** 15 minutos; con diez
+  equivocados en total el enlace se bloquea («pide uno nuevo»). Cada intento
+  se cuenta antes de revisar el PIN: muchos intentos a la vez no son más
+  oportunidades. Los contadores viven en memoria (un reinicio los pone en
+  cero; el enlace sigue venciendo a los 14 días). Esos fallos no cuentan
+  para la tablet: quien tenga el enlace no puede dejar al empleado sin
+  checar. Además, 30 errores desde una misma conexión la frenan 10 minutos.
+- Tras el PIN bueno, un pase de 10 minutos (firmado y atado al enlace) para
+  responder.
+- La respuesta queda en `xecador_aceptaciones` con el **enlace** en lugar de
+  la tablet (siempre una de las dos, nunca ambas). Para el administrador, la
+  prenómina y las exportaciones es una aceptación como cualquier otra.
+- Empleado dado de baja o módulo Personal suspendido: el enlace no abre.
+
+### Publicación y reversa
+
+- `predeploy-182-xecador-semana-enlace.mjs` corre después de la 180. Es
+  aditivo e idempotente: crea la tabla de enlaces (vacía), agrega
+  `enlace_id` a las respuestas y permite que `dispositivo_id` falte cuando
+  hay enlace. Las respuestas existentes (todas de tablet) no cambian; el
+  predeploy lo comprueba.
+- Para revertir: primero el código. La tabla y la columna pueden quedarse:
+  el código anterior no las lee. La reversa (`182_..._down.sql`, con psql y a
+  mano) se niega si ya hay enlaces o respuestas por enlace.
+
+### Pruebas
+
+`test/fase-xecador-semana-enlace.mjs` (puerto 4861; con `SIN_NAVEGADOR=1` se
+salta la pantalla). Cubre las reglas de la base, quién genera, para qué
+semana, PIN y pausa (sin tocar la tablet), pase, huella, pendientes, enlace
+vencido, baja, módulo, límite por conexión, la reversa y, en Chrome, copiar
+el enlace en Asistencia y aceptar desde un teléfono de 390 px. Capturas en
+`informes/semana-enlace/`.

@@ -26,8 +26,11 @@ import { corregir } from './correccionesService.js';
 import { exportarCsv, exportarPdf } from './exportacionService.js';
 import { horasDeSemana, exportarHorasCsv, guardarAjusteDia } from './horasService.js';
 import * as I from './incidenciasService.js';
+import * as SE from './semanaEnlace.js';
+import { PersonalError } from './personalService.js';
 
 const PAGINA = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'panel', 'checador.html');
+const PAGINA_SEMANA = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'panel', 'semana.html');
 const sinCache = (res) => res.set('Cache-Control', 'no-store');
 // Huella de la página de la tablet (30-nov-2026): la tablet se recarga sola
 // cuando cambia, en vez de seguir con la versión vieja hasta que alguien la
@@ -56,6 +59,40 @@ function limiteVincular(req, res, next) {
       if (fallosVincular.size > 5000) fallosVincular.clear();   // no crece sin límite
     }
   });
+  next();
+}
+
+// Aceptar la semana por enlace (migración 182): 30 respuestas de error por IP
+// cada 10 minutos en las rutas del enlace (enlace inexistente, PIN equivocado…).
+// Además, cada enlace se pausa solo tras 5 PIN equivocados (semanaEnlace.js).
+export const ENLACE_IP_FALLOS = 30;
+const fallosEnlaceIp = new Map();
+function limiteEnlace(req, res, next) {
+  const ip = req.ip || 'sin-ip';
+  const ahora = Date.now();
+  const lista = (fallosEnlaceIp.get(ip) || []).filter((t) => ahora - t < VINCULAR_VENTANA_MS);
+  fallosEnlaceIp.set(ip, lista);
+  if (lista.length >= ENLACE_IP_FALLOS) {
+    return res.status(429).json({ error: 'Demasiados intentos. Espera unos minutos y vuelve a intentarlo.', codigo: 'DEMASIADOS_INTENTOS' });
+  }
+  res.on('finish', () => {
+    if (res.statusCode >= 400 && res.statusCode < 500) {
+      lista.push(Date.now());
+      if (fallosEnlaceIp.size > 5000) fallosEnlaceIp.clear();
+    }
+  });
+  next();
+}
+/** El enlace de req.body.token, o el error que verá el empleado. Pone req.negocioId para requireModulo. */
+async function enlaceSemana(req, res, next) {
+  try {
+    req.enlace = await SE.abrirEnlace(req.body?.token);
+  } catch (e) {
+    if (e instanceof PersonalError) return res.status(e.http || 400).json({ error: e.message, codigo: e.codigo });
+    console.error(`[Checador] no se pudo abrir un enlace de semana: ${e.message}`);
+    return res.status(503).json({ error: 'No se pudo abrir el enlace. Inténtalo de nuevo.', codigo: 'enlace_no_verificable' });
+  }
+  req.negocioId = req.enlace.negocio_id;
   next();
 }
 
@@ -216,11 +253,38 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
     res.status(201).json(await I.marcarSinFotoListo(req.negocioId, { semana: b.semana, nota: b.nota }, { actorId: req.usuarioId }));
   }));
 
+  // B5 por enlace (migración 182): el enlace para que UN empleado responda UNA
+  // semana desde su teléfono. Solo viaja en esta respuesta; se guarda su hash.
+  app.post('/api/personal/checador/semana-enlace', ...puertas, manejar(async (req, res) => {
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const r = await SE.crearEnlace(req.negocioId, { empleado_id: b.empleado_id, semana: b.semana }, { actorId: req.usuarioId });
+    sinCache(res);
+    res.status(201).json(r);
+  }));
+
   app.get('/api/personal/checador/avisos', ...puertas, manejar(async (req, res) => {
     res.json({ avisos: await C.listarAvisos(req.negocioId, { pendientes: req.query.todos !== 'true' }) });
   }));
   app.post('/api/personal/checador/avisos/:id/atender', ...puertas, manejar(async (req, res) => {
     res.json(await C.atenderAviso(req.negocioId, req.params.id, { actorId: req.usuarioId }));
+  }));
+
+  // ── El enlace de la semana (teléfono del empleado) ───────────────────────
+  // La página no trae datos. El token va en la ruta; la página lo manda en el
+  // cuerpo y no se lo pasa a nadie más (Referrer-Policy).
+  app.get('/semana/:token', (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' });
+    res.sendFile(PAGINA_SEMANA);
+  });
+  const conEnlace = [limiteEnlace, enlaceSemana, requireModulo('personal')];
+  app.post('/api/semana-enlace/abrir', ...conEnlace, manejar(async (req, res) => {
+    sinCache(res); res.json(SE.presentar(req.enlace));
+  }));
+  app.post('/api/semana-enlace/ver', ...conEnlace, manejar(async (req, res) => {
+    sinCache(res); res.json(await SE.verConPin(req.enlace, req.body?.pin));
+  }));
+  app.post('/api/semana-enlace/responder', ...conEnlace, manejar(async (req, res) => {
+    sinCache(res); res.status(201).json(await SE.responderConPase(req.enlace, req.body));
   }));
 
   // ── Tablet ────────────────────────────────────────────────────────────────
@@ -241,8 +305,12 @@ export function registrarRutasChecador(app, { puertas, requireModulo, manejar })
     sinCache(res);
     // ref: la hora del servidor firmada para esta tablet (sin conexión cuenta
     // el tiempo desde ahí); llave: la pública con la que cifra el PIN.
+    // cara_al_checar: sin conexión la tablet no sabe quién tiene su cara
+    // registrada; si el negocio la pide, toma las fotos y el servidor las
+    // compara al sincronizar.
     res.json({ ahora: new Date().toISOString(), dispositivo: { nombre: d.nombre, sucursal: d.sucursal, negocio: d.negocio },
-      foto_al_checar: config.foto_al_checar, ref: C.firmarReferencia(d.id), llave: C.LLAVE_PUBLICA, pagina: HUELLA_PAGINA });
+      foto_al_checar: config.foto_al_checar, cara_al_checar: config.cara_al_checar,
+      ref: C.firmarReferencia(d.id), llave: C.LLAVE_PUBLICA, pagina: HUELLA_PAGINA });
   }));
   app.post('/api/checador/identificar', ...conTablet, manejar(async (req, res) => {
     const r = await C.identificar(req.dispositivo, req.body);

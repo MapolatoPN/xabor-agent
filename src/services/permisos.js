@@ -239,6 +239,7 @@ export const RUTAS_POR_PERMISO = Object.freeze({
     'GET /api/personal/checador/exportar.pdf',
     'GET /api/personal/checador/horas',
     'GET /api/personal/checador/horas.csv',
+    'POST /api/personal/checador/semana-enlace',
     'POST /api/personal/checador/ajustes-dia',
     'GET /api/personal/checador/incidencias',
     'POST /api/personal/checador/incidencias/arreglar',
