@@ -444,6 +444,12 @@ const SCRIPTS = [
   // Va antes del binario: acumular, canjear y mostrar leen esas columnas. Va
   // al final porque se publica después de la 181; no depende de ella.
   '183-rewards-visitas',
+  // 185 (4-dic-2026): mensajes a la tarjeta de Wallet. Aditiva: una tabla
+  // nueva que nace vacía y dos columnas con valor de fábrica en
+  // rewards_wallet_pases; nada se manda sin rewards_mensajes_v1 encendida.
+  // Depende de la 180 y la 181; va al final porque se publica después de la
+  // 183. La 184 la tiene apartada otra rama.
+  '185-rewards-mensajes',
 ];
 
 for (const nombre of CHECKS) {

@@ -29,7 +29,7 @@ import { normalizarTelefonoMX } from '../utils/telefono.js';
 import { TiendaError } from './tiendaOnline.js';
 import {
   obtenerConfig, obtenerMovimientosCliente, calcularNivel, obtenerCuentaPorTelefono,
-  esModoVisitas, estadoVisitas, puntosViejosCanjeables, fechaTexto,
+  esModoVisitas, estadoVisitas,
 } from './rewardsService.js';
 
 const CONTROLES = new RegExp('[\\u0000-\\u001f\\u007f]', 'g');
@@ -200,6 +200,24 @@ export async function rewardsDelCliente(negocioId, cliente) {
       folio: m.folio_venta || null, motivo: m.motivo || null, fecha: m.created_at,
     }));
 
+    // Modo visitas (migración 183; separado de los puntos el 4-dic, pedido
+    // de Mario): el cliente ve SOLO su tarjeta de sellos. Ni saldo de puntos,
+    // ni nivel, ni movimientos de puntos. Los puntos siguen guardados en la
+    // cuenta y reaparecen si el negocio regresa a puntos.
+    if (esModoVisitas(config)) {
+      return {
+        activo: true,
+        inscrito,
+        inscritoDesde: inscrito ? (cuentas.find(c => c.inscrito_at)?.inscrito_at || null) : null,
+        nombrePrograma: config.nombre_programa || 'Rewards',
+        modo: 'visitas',
+        // Los sellos de la cuenta principal (ahí se suman).
+        visitas: estadoVisitas(principal?.inscrito_at ? principal.visitas_balance : 0, config),
+        cuentas: cuentas.length,
+        movimientos: movimientos.filter(m => m.unidad === 'visitas'),
+      };
+    }
+
     const canjeMinimo = parseInt(config.canje_minimo, 10) || 100;
     const valorPunto = parseFloat(config.puntos_por_peso) || 0;
     const saldoPrincipal = principal ? (parseInt(principal.puntos_balance, 10) || 0) : 0;
@@ -224,14 +242,7 @@ export async function rewardsDelCliente(negocioId, cliente) {
       nivel: calcularNivel(suma('puntos_acumulados_total')),
       cuentas: cuentas.length,
       movimientos,
-      // Modo visitas (migración 183): los sellos de la cuenta principal (ahí
-      // se suman), el premio y los puntos de antes mientras se puedan usar.
-      modo: esModoVisitas(config) ? 'visitas' : 'puntos',
-      ...(esModoVisitas(config) ? {
-        visitas: estadoVisitas(principal?.inscrito_at ? principal.visitas_balance : 0, config),
-        puntosAnterioresHasta: puntosViejosCanjeables(config) ? fechaTexto(config.puntos_canje_hasta) : null,
-        puntosAnterioresVigentes: puntosViejosCanjeables(config),
-      } : {}),
+      modo: 'puntos',
     };
   } catch (e) {
     console.error(`[Clientes] Rewards no disponible para el cliente: ${e.message}`);

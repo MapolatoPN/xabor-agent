@@ -702,8 +702,14 @@ try {
     const cab = vista.slice(0, vista.indexOf('id="rw-subtabs"'));
     assert.ok(!/<button/.test(cab), 'el encabezado sigue teniendo botones');
     const pest = vista.slice(vista.indexOf('id="rw-subtabs"'), vista.indexOf('rw-vista-resumen'));
-    assert.strictEqual((pest.match(/class="rw-stab/g) || []).length, 4);
-    for (const p of ['Resumen', 'Clientes', 'Movimientos', 'Config']) assert.ok(pest.includes(`>${p}</button>`), p);
+    // La quinta, «Mensajes» (185), nace escondida: solo aparece con su bandera.
+    const botones = pest.match(/<button class="rw-stab[^>]*>[^<]*<\/button>/g) || [];
+    assert.strictEqual(botones.length, 5);
+    const visibles = botones.filter((b) => !/display:\s*none/.test(b));
+    assert.strictEqual(visibles.length, 4);
+    for (const p of ['Resumen', 'Clientes', 'Movimientos', 'Config']) assert.ok(visibles.some((b) => b.includes(`>${p}</button>`)), p);
+    assert.ok(botones.some((b) => b.includes('id="rw-stab-mensajes"') && /display:\s*none/.test(b) && b.includes('>Mensajes</button>')),
+      'la pestaña Mensajes no nace escondida');
   });
 
   await t('PAN', 'tarjetas, insignia, búsqueda y vencimiento en el panel', () => {

@@ -133,31 +133,30 @@ function textoSvg(W, H, lineas) {
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${t}</svg>`);
 }
 
-// ── Modo visitas (migración 183): la fila de sellos ─────────────────────
-// Debajo del logo, un círculo por visita de la meta: lleno = visita sumada.
-// Hasta 12 en una fila; hasta 24 en dos; más que eso no se distingue a ese
-// tamaño y va una barra. Debajo, «¡PREMIO LISTO!» si ya juntó la meta, o la
-// etiqueta de siempre.
-const LOGO_MAX_VISITAS = { ancho: 300, alto: 50 };
+// ── Modo visitas: el CUPÓN (183; rediseño del 4-dic) ────────────────────
+// Mario (4-dic): «debe verse como un cupón de visitas». En visitas el pase
+// es de estilo «coupon» (la orilla dentada) y la franja lleva los sellos
+// grandes, en filas (10 = dos filas de 5), con una palomita en cada visita
+// sumada y el monto del cupón en el último. Debajo, la regla en una línea.
+// Con la meta cumplida la franja dice «¡CUPÓN LISTO!» con el monto, y el
+// pase se pinta de verde. Más de 30 sellos no se distinguen: va una barra.
 const ANCHO_SELLOS = 330;
+export const VERDE_CUPON = 'rgb(21, 128, 61)';
 
 export function medidasSellos(meta) {
   const m = Math.max(1, parseInt(meta, 10) || 1);
-  if (m <= 12) {
-    const sep = 8;
-    return { tipo: 'circulos', filas: 1, porFila: m, sep, d: Math.min(24, (ANCHO_SELLOS - (m - 1) * sep) / m) };
-  }
-  if (m <= 24) {
-    const sep = 6;
-    const porFila = Math.ceil(m / 2);
-    return { tipo: 'circulos', filas: 2, porFila, sep, d: Math.min(20, (ANCHO_SELLOS - (porFila - 1) * sep) / porFila) };
-  }
-  return { tipo: 'barra', ancho: 280, alto: 12 };
+  if (m > 30) return { tipo: 'barra', ancho: 300, alto: 16 };
+  const filas = m <= 5 ? 1 : m <= 16 ? 2 : 3;
+  const porFila = Math.ceil(m / filas);
+  const sep = filas === 3 ? 8 : 12;
+  const altoDisponible = filas === 1 ? 64 : filas === 2 ? 98 : 102;
+  const d = Math.min(56, (altoDisponible - (filas - 1) * sep) / filas, (ANCHO_SELLOS - (porFila - 1) * sep) / porFila);
+  return { tipo: 'circulos', filas, porFila, sep, d };
 }
 
 const altoSellos = (md) => (md.tipo === 'barra' ? md.alto : md.filas * md.d + (md.filas - 1) * md.sep);
 
-function sellosSvg(W, H, { llenos, meta }, top, s, tinta) {
+function sellosSvg(W, H, { llenos, meta }, top, s, tinta, fondo, premio) {
   const md = medidasSellos(meta);
   const m = Math.max(1, parseInt(meta, 10) || 1);
   const n = Math.max(0, Math.min(m, parseInt(llenos, 10) || 0));
@@ -167,7 +166,7 @@ function sellosSvg(W, H, { llenos, meta }, top, s, tinta) {
     figuras.push(`<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}" fill="none" stroke="${tinta}" stroke-opacity="0.6" stroke-width="${(1.5 * s).toFixed(1)}"/>`);
     if (n) figuras.push(`<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${(w * n / m).toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}" fill="${tinta}"/>`);
   } else {
-    const d = md.d * s, sep = md.sep * s, borde = Math.max(1, 1.8 * s);
+    const d = md.d * s, sep = md.sep * s, borde = Math.max(1, 2 * s);
     for (let i = 0; i < m; i++) {
       const fila = Math.floor(i / md.porFila);
       const enFila = fila < md.filas - 1 ? md.porFila : m - md.porFila * (md.filas - 1);
@@ -175,9 +174,19 @@ function sellosSvg(W, H, { llenos, meta }, top, s, tinta) {
       const anchoFila = enFila * d + (enFila - 1) * sep;
       const cx = (W - anchoFila) / 2 + col * (d + sep) + d / 2;
       const cy = top + fila * (d + sep) + d / 2;
-      figuras.push(i < n
-        ? `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(d / 2).toFixed(1)}" fill="${tinta}"/>`
-        : `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${((d - borde) / 2).toFixed(1)}" fill="none" stroke="${tinta}" stroke-opacity="0.6" stroke-width="${borde.toFixed(1)}"/>`);
+      if (i < n) {
+        // Sello puesto: círculo lleno con palomita del color del fondo.
+        const p = (dx, dy) => `${(cx + dx * d).toFixed(1)} ${(cy + dy * d).toFixed(1)}`;
+        figuras.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(d / 2).toFixed(1)}" fill="${tinta}"/>`);
+        figuras.push(`<path d="M${p(-0.21, 0.01)} L${p(-0.06, 0.16)} L${p(0.23, -0.15)}" fill="none" stroke="${fondo}" stroke-width="${(d * 0.11).toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`);
+      } else {
+        figuras.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${((d - borde) / 2).toFixed(1)}" fill="none" stroke="${tinta}" stroke-opacity="0.55" stroke-width="${borde.toFixed(1)}" stroke-dasharray="${(d * 0.12).toFixed(1)} ${(d * 0.07).toFixed(1)}"/>`);
+        // El último sello vacío dice cuánto vale el cupón.
+        if (i === m - 1 && premio && premio.length <= 6 && md.d >= 30) {
+          const tam = d * 0.27;
+          figuras.push(`<text x="${cx.toFixed(1)}" y="${(cy + tam * 0.36).toFixed(1)}" text-anchor="middle" font-family="${FUENTE}" font-weight="700" font-size="${tam.toFixed(1)}" fill="${tinta}" fill-opacity="0.85">${xml(premio)}</text>`);
+        }
+      }
     }
   }
   return Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}">${figuras.join('')}</svg>`);
@@ -222,51 +231,45 @@ async function dibujar(silueta, diseno, s) {
     .composite(capas).png().toBuffer();
 }
 
-async function dibujarVisitas(silueta, { fondo, tinta, etiqueta, nombre, sellos }, s) {
+async function dibujarVisitas(silueta, { fondo, tinta, sellos, cupon = {} }, s) {
   const W = FRANJA.ancho * s;
   const H = FRANJA.alto * s;
-  const listo = (parseInt(sellos.llenos, 10) || 0) >= (parseInt(sellos.meta, 10) || 1);
-  const tamEtiqueta = 13 * s;
-  const altoEtiqueta = tamEtiqueta * 0.72;
-  const debajo = { texto: listo ? '¡PREMIO LISTO!' : etiqueta, tam: tamEtiqueta, separacion: tamEtiqueta * 0.3, opacidad: listo ? 1 : 0.92, color: tinta };
-  const sepArriba = 10 * s;
-  const sepAbajo = 9 * s;
-  const altoBloque = altoSellos(medidasSellos(sellos.meta)) * s;
-  const capas = [];
-  let altoCabeza;
-  let cabeza = null;
-  if (silueta) {
-    const c = rgb(tinta);
-    const px = Buffer.alloc(silueta.ancho * silueta.alto * 4);
-    for (let i = 0; i < silueta.alfa.length; i++) {
-      px[i * 4] = c.r; px[i * 4 + 1] = c.g; px[i * 4 + 2] = c.b; px[i * 4 + 3] = silueta.alfa[i];
-    }
-    cabeza = await sharp(px, { raw: { width: silueta.ancho, height: silueta.alto, channels: 4 } })
-      .resize(LOGO_MAX_VISITAS.ancho * s, LOGO_MAX_VISITAS.alto * s, { fit: 'inside' })
-      .png().toBuffer({ resolveWithObject: true });
-    altoCabeza = cabeza.info.height;
-  } else {
-    altoCabeza = Math.min(30, ANCHO_TEXTO / Math.max(1, nombre.length * 0.62)) * s * 0.72;
+  const meta = parseInt(sellos.meta, 10) || 1;
+  const listo = (parseInt(sellos.llenos, 10) || 0) >= meta;
+  const premio = String(cupon.premio || '');
+  if (listo) {
+    // ¡CUPÓN LISTO! · $100 DE DESCUENTO · PÍDELO EN CAJA
+    const t1 = 34 * s, t2 = 20 * s, t3 = 12 * s, e1 = 12 * s, e2 = 10 * s;
+    const alto = t1 * 0.72 + e1 + t2 * 0.72 + e2 + t3 * 0.72;
+    const arriba = (H - alto) / 2;
+    const lineas = [
+      { texto: '¡CUPÓN LISTO!', tam: t1, base: arriba + t1 * 0.72, separacion: t1 * 0.04, color: tinta },
+      { texto: premio ? `${premio} DE DESCUENTO` : 'DE DESCUENTO', tam: t2, base: arriba + t1 * 0.72 + e1 + t2 * 0.72, separacion: t2 * 0.08, color: tinta },
+      { texto: 'PÍDELO EN CAJA', tam: t3, base: arriba + alto, separacion: t3 * 0.3, opacidad: 0.9, color: tinta },
+    ];
+    return sharp({ create: { width: W, height: H, channels: 3, background: rgb(fondo) } })
+      .composite([{ input: textoSvg(W, H, lineas), left: 0, top: 0 }]).png().toBuffer();
   }
-  const arriba = Math.round((H - (altoCabeza + sepArriba + altoBloque + sepAbajo + altoEtiqueta)) / 2);
-  const topSellos = arriba + altoCabeza + sepArriba;
-  const lineas = [{ ...debajo, base: topSellos + altoBloque + sepAbajo + altoEtiqueta }];
-  if (cabeza) {
-    capas.push({ input: cabeza.data, left: Math.round((W - cabeza.info.width) / 2), top: arriba });
-  } else {
-    lineas.unshift({ texto: nombre, tam: altoCabeza / 0.72, base: arriba + altoCabeza, color: tinta });
-  }
-  capas.push({ input: sellosSvg(W, H, sellos, topSellos, s, tinta), left: 0, top: 0 });
-  capas.push({ input: textoSvg(W, H, lineas), left: 0, top: 0 });
+  const tamRegla = 11 * s;
+  const altoRegla = tamRegla * 0.72;
+  const sepRegla = 10 * s;
+  const altoBloque = altoSellos(medidasSellos(meta)) * s;
+  const arriba = Math.round((H - (altoBloque + sepRegla + altoRegla)) / 2);
+  const regla = premio ? `${meta} VISITAS = ${premio} DE DESCUENTO` : `${meta} VISITAS`;
   return sharp({ create: { width: W, height: H, channels: 3, background: rgb(fondo) } })
-    .composite(capas).png().toBuffer();
+    .composite([
+      { input: sellosSvg(W, H, sellos, arriba, s, tinta, fondo, premio), left: 0, top: 0 },
+      { input: textoSvg(W, H, [{ texto: regla, tam: tamRegla, base: arriba + altoBloque + sepRegla + altoRegla, separacion: tamRegla * 0.25, opacidad: 0.92, color: tinta }]), left: 0, top: 0 },
+    ]).png().toBuffer();
 }
 
 /**
  * strip.png, strip@2x.png y strip@3x.png. `silueta` puede ser null (va el
  * nombre en letras). `diseno` = { fondo, tinta, etiqueta, nombre }, con los
  * colores como los lleva el pass.json («rgb(r, g, b)»). En modo visitas trae
- * además `sellos: { llenos, meta }` y la franja dibuja la fila de sellos.
+ * además `sellos: { llenos, meta }` y `cupon: { premio }`, y la franja es la
+ * del cupón (los sellos, o «¡CUPÓN LISTO!»); ahí el logo no se usa: va en el
+ * encabezado del pase.
  */
 export async function franjaPng(silueta, diseno) {
   const out = {};

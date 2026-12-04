@@ -48,10 +48,27 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
 .gwallet-msg{text-align:center;font-size:13px;color:var(--aviso);margin:6px 0 0}
 .gwallet-msg:empty{display:none}
 .regla{margin-top:16px;padding:12px 14px;background:var(--superficie-2);border-radius:12px;font-size:14px;color:var(--texto-2)}
-.sellos{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 6px}
-.sello{width:30px;height:30px;border-radius:50%;border:2px solid var(--marca);flex:none}
-.sello.lleno{background:var(--marca)}
-.premio-listo{margin-top:6px;font-weight:700;color:var(--marca)}
+/* Modo visitas: la tarjeta es un CUPÓN (4-dic). La zona de color lleva los
+   sellos (o «¡CUPÓN LISTO!», en verde) y termina en orilla dentada. */
+.cupon-zona{background:var(--marca);color:#fff;padding:4px 20px 30px;text-align:center;position:relative}
+.cupon-zona::after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:12px;
+  background:radial-gradient(circle at 12px 12px,var(--superficie) 7px,transparent 7.5px) 0 0/24px 12px repeat-x}
+.cupon-cuenta{font-size:13px;letter-spacing:.12em;font-weight:700;opacity:.92;text-transform:uppercase}
+.cupon-cuenta b{font-size:17px;letter-spacing:.04em}
+.rejilla{display:grid;gap:10px;margin:12px auto 12px;max-width:330px}
+.rejilla .sello{aspect-ratio:1/1;border-radius:50%;border:2px dashed rgba(255,255,255,.6);display:flex;
+  align-items:center;justify-content:center;font-size:12px;font-weight:800;color:#fff}
+.rejilla .sello.lleno{background:#fff;border:2px solid #fff;color:var(--marca)}
+.rejilla .sello svg{width:56%;height:56%;display:block}
+.barra-sellos{height:14px;border-radius:7px;border:2px solid rgba(255,255,255,.6);margin:14px auto;max-width:300px;overflow:hidden}
+.barra-sellos span{display:block;height:100%;background:#fff}
+.cupon-regla{font-size:12px;letter-spacing:.14em;font-weight:700;opacity:.92;text-transform:uppercase}
+.cupon-listo{padding:14px 0 4px}
+.cupon-listo .t1{font-size:32px;font-weight:800;letter-spacing:.01em;line-height:1.1}
+.cupon-listo .t2{font-size:19px;font-weight:800;margin-top:6px}
+.cupon-listo .t3{font-size:12px;letter-spacing:.22em;font-weight:700;opacity:.9;margin-top:8px}
+.falta{font-size:15px;color:var(--texto-2);margin-top:2px}
+.falta b{color:var(--texto)}
 .aviso{margin-top:16px;padding:12px 14px;background:var(--aviso-bg);color:var(--aviso);border-radius:12px;font-size:14px}
 .pie{text-align:center;font-size:13px;color:var(--texto-3);margin-top:16px}
 .vacio{text-align:center;padding:48px 20px}
@@ -90,11 +107,6 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
       + '<rect width="' + lado + '" height="' + lado + '" fill="#fff"/><path fill="#000" d="' + d + '"/></svg>';
   }
   function agrupar(c) { return c.slice(0, 4) + ' ' + c.slice(4, 8) + ' ' + c.slice(8); }
-  var MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
-  function fechaLarga(f) {
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(f || ''));
-    return m ? Number(m[3]) + ' de ' + MESES[Number(m[2]) - 1] + ' de ' + m[1] : '';
-  }
 
   // Google Wallet (Fase 2): el servidor prepara el pase y devuelve el enlace
   // de Google. Solo se abre si de verdad es de pay.google.com.
@@ -149,7 +161,9 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
 
     if (t.pausado) {
       app.innerHTML = '<div class="tarjeta">' + franja + '<div class="cuerpo">' + hola
-        + '<div class="aviso">El programa de puntos está en pausa. Tus puntos siguen guardados; te avisaremos cuando regrese.</div></div></div>';
+        + '<div class="aviso">' + (t.modo === 'visitas'
+          ? 'El programa está en pausa. Tus visitas siguen guardadas; te avisaremos cuando regrese.'
+          : 'El programa de puntos está en pausa. Tus puntos siguen guardados; te avisaremos cuando regrese.') + '</div></div></div>';
       return;
     }
     var nv = t.nivel || {};
@@ -171,30 +185,48 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
     var google = conGoogle
       ? '<button type="button" class="gwallet" id="gwallet">Agregar a Google Wallet</button><p class="gwallet-msg" id="gwallet-msg" role="status"></p>'
       : '';
-    // Modo visitas (migración 183): una tarjeta de sellos en lugar del saldo.
+    // Modo visitas (migración 183; cupón desde el 4-dic): la zona de color
+    // con los sellos, o «¡CUPÓN LISTO!» en verde.
     var v = t.modo === 'visitas' ? (t.visitas || {}) : null;
-    var resumen, instr;
+    var resumen, instr, zona = '';
     if (v) {
-      var meta = Number(v.meta) || 10, sellos = Math.min(Number(v.sellos) || 0, meta), circulos = '';
-      for (var i = 0; i < meta; i++) circulos += '<span class="sello' + (i < sellos ? ' lleno' : '') + '"></span>';
-      var estado = Number(v.premios) > 0
-        ? '<div class="premio-listo">¡Premio listo! Pide tus ' + esc(dinero(v.premio)) + ' de descuento en caja.</div>'
-        : '<div class="nivel">Te ' + (Number(v.faltan) === 1 ? 'falta 1 visita' : 'faltan ' + esc(v.faltan) + ' visitas') + ' para tu premio de ' + esc(dinero(v.premio)) + '.</div>';
-      resumen = '<div class="saldo"><b>' + esc(sellos) + ' de ' + esc(meta) + '</b><span>visitas</span></div>'
-        + '<div class="sellos" aria-hidden="true">' + circulos + '</div>' + estado;
-      instr = 'Muestra este código en caja para sumar tu visita o cobrar tu premio.';
-      var ant = v.puntosAnteriores;
+      var meta = Number(v.meta) || 10, sellos = Math.min(Number(v.sellos) || 0, meta);
+      var listo = Number(v.premios) > 0, premio = dinero(v.premio);
+      if (listo) {
+        document.documentElement.style.setProperty('--marca', '#15803d');
+        var tcl = document.querySelector('meta[name="theme-color"]'); if (tcl) tcl.setAttribute('content', '#15803d');
+        zona = '<div class="cupon-zona"><div class="cupon-listo"><div class="t1">¡CUPÓN LISTO!</div>'
+          + '<div class="t2">' + esc(premio) + ' de descuento</div><div class="t3">PÍDELO EN CAJA</div></div></div>';
+        resumen = '<div class="falta">¡Felicidades! Juntaste tus <b>' + esc(meta) + ' visitas</b>.</div>';
+      } else {
+        var dibujo;
+        if (meta > 30) {
+          dibujo = '<div class="barra-sellos" aria-hidden="true"><span style="width:' + Math.round(sellos / meta * 100) + '%"></span></div>';
+        } else {
+          var porFila = meta <= 5 ? meta : meta <= 16 ? Math.ceil(meta / 2) : Math.ceil(meta / 3), circulos = '';
+          var palomita = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+          for (var i = 0; i < meta; i++) {
+            circulos += i < sellos
+              ? '<span class="sello lleno">' + palomita + '</span>'
+              : '<span class="sello">' + (i === meta - 1 && porFila <= 8 ? esc(premio) : '') + '</span>';
+          }
+          dibujo = '<div class="rejilla" aria-hidden="true" style="grid-template-columns:repeat(' + porFila + ',1fr)">' + circulos + '</div>';
+        }
+        zona = '<div class="cupon-zona"><div class="cupon-cuenta">Visitas <b>' + esc(sellos) + ' de ' + esc(meta) + '</b></div>'
+          + dibujo + '<div class="cupon-regla">' + esc(meta) + ' visitas = ' + esc(premio) + ' de descuento</div></div>';
+        resumen = '<div class="falta">Te ' + (Number(v.faltan) === 1 ? 'falta <b>1 visita</b>' : 'faltan <b>' + esc(v.faltan) + ' visitas</b>')
+          + ' para tu cupón de ' + esc(premio) + '.</div>';
+      }
+      instr = listo ? 'Muestra este código en caja para usar tu cupón.' : 'Muestra este código en caja para sumar tu visita.';
       regla = '<div class="regla">Cada compra de ' + esc(dinero(v.compraMinima)) + ' o más suma una visita (una por día). Con '
-        + esc(meta) + ' visitas ganas ' + esc(dinero(v.premio)) + ' de descuento.'
-        + (ant ? '<br>Además tienes ' + esc((Number(ant.puntos) || 0).toLocaleString('es-MX')) + ' puntos de antes'
-          + (ant.hasta ? ', que puedes usar hasta el ' + esc(fechaLarga(ant.hasta)) : '') + '.' : '')
-        + '</div>';
+        + esc(meta) + ' visitas ganas un cupón de ' + esc(premio) + ' de descuento.</div>';
     } else {
       resumen = '<div class="saldo"><b>' + esc((Number(t.puntos) || 0).toLocaleString('es-MX')) + '</b><span>puntos</span></div>'
         + '<div class="nivel">' + nivelTxt + '</div>';
       instr = 'Muestra este código en caja para sumar o canjear tus puntos.';
     }
-    app.innerHTML = '<div class="tarjeta">' + franja + '<div class="cuerpo">' + hola
+    app.innerHTML = '<div class="tarjeta' + (v ? ' cupon' : '') + '">' + franja + zona
+      + '<div class="cuerpo">' + hola
       + resumen
       + '<div class="qr-caja">' + qrSvg(t.qr) + '</div>'
       + '<div class="codigo">' + esc(agrupar(t.codigo || '')) + '</div>'

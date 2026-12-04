@@ -27,7 +27,7 @@ import { randomInt } from 'crypto';
 import { pool, obtenerEstadoModulo } from './database.js';
 import {
   obtenerConfig, calcularNivel, telefonoRewards, sqlCuentaVigente,
-  esModoVisitas, estadoVisitas, puntosViejosCanjeables, fechaTexto,
+  esModoVisitas, estadoVisitas,
 } from './rewardsService.js';
 import { generarMatrizQr } from './autofacturaQr.js';
 
@@ -260,11 +260,34 @@ export async function datosNegocioTarjeta(negocioId) {
   if (!programa) return null;
   const color = /^#[0-9a-f]{6}$/i.test(String(n.color_primario || '')) ? n.color_primario : null;
   const logo = /^(https:\/\/|\/)[^\s"'<>]+$/i.test(String(n.logo_url || '')) ? n.logo_url : null;
+  // Mensajes a la tarjeta (185): con la bandera encendida, el último aviso
+  // del negocio (null si todavía no hay). Sin la bandera no se agrega nada y
+  // los pases quedan idénticos.
+  const mensajes = await leerBandera(nid, CLAVE_MENSAJES) ? { ultimo: await ultimoMensaje(nid) } : null;
   return {
     negocioId: nid,
     negocio: { nombre: n.titular || n.negocio_nombre, color, logo },
     programa: { nombre: programa.config.nombre_programa || 'Rewards', pausado: programa.pausado, config: programa.config },
+    ...(mensajes ? { mensajes } : {}),
   };
+}
+
+// ── Mensajes a la tarjeta (migración 185) ────────────────────────────────
+// Viven aquí (y no en rewardsMensajes.js) porque el pase los lee al armarse:
+// así no hay importaciones en círculo.
+export const CLAVE_MENSAJES = 'rewards_mensajes_v1';
+
+/**
+ * El último aviso enviado por el negocio: { id, texto, creado } o null.
+ * Si la lectura falla, LANZA: un pase armado «sin aviso» por un tropiezo de
+ * la base cambiaría el texto del reverso y el iPhone avisaría dos veces (al
+ * quitarlo y al volver a ponerlo).
+ */
+export async function ultimoMensaje(negocioId, ejecutor = pool) {
+  const { rows: [m] } = await ejecutor.query(
+    `SELECT id::text AS id, texto, created_at FROM rewards_mensajes
+      WHERE negocio_id::text = $1 ORDER BY id DESC LIMIT 1`, [String(negocioId)]);
+  return m ? { id: m.id, texto: m.texto, creado: m.created_at } : null;
 }
 
 /**
@@ -298,20 +321,14 @@ export async function datosTarjetaVigente(texto) {
 }
 
 /**
- * Modo visitas (migración 183): la tarjeta de sellos de una tarjeta vigente,
- * y los puntos de antes solo si todavía se canjean y alcanzan para un bloque
- * (unos puntos que ya no se pueden usar no se presumen). null en modo puntos.
+ * Modo visitas (migración 183): la tarjeta de sellos de una tarjeta vigente.
+ * null en modo puntos. Desde el 4-dic (Mario: «separar puntos y visitas») no
+ * lleva nada de puntos: la tarjeta de un negocio en visitas es solo de sellos.
  */
 export function visitasDeTarjeta(d) {
   const config = d?.programa?.config;
   if (!esModoVisitas(config)) return null;
-  const e = estadoVisitas(d.visitas, config);
-  const minimo = parseInt(config.canje_minimo, 10) || 100;
-  const puntos = parseInt(d.puntos, 10) || 0;
-  const anteriores = puntos >= minimo && puntosViejosCanjeables(config)
-    ? { puntos, hasta: fechaTexto(config.puntos_canje_hasta), canjeMinimo: minimo, valorPunto: parseFloat(config.puntos_por_peso) || 0 }
-    : null;
-  return { ...e, puntosAnteriores: anteriores };
+  return { ...estadoVisitas(d.visitas, config) };
 }
 
 /**
@@ -328,7 +345,8 @@ export async function tarjetaPublica(texto, { walletDe = null } = {}) {
     nombre: d.nombre,
     pausado: d.programa.pausado,
   };
-  if (d.programa.pausado) return base;
+  // En pausa la página solo dice «en pausa»: con el modo dice visitas o puntos.
+  if (d.programa.pausado) return { ...base, modo: esModoVisitas(d.programa.config) ? 'visitas' : 'puntos' };
   const visitas = visitasDeTarjeta(d);
   const publica = visitas
     ? { ...base, modo: 'visitas', codigo: d.codigo, visitas, qr: generarMatrizQr(d.codigo, { nivel: 'M' }) }

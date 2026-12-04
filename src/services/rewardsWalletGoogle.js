@@ -30,7 +30,8 @@
 //     y el trabajo reintenta (después de 5 fallos seguidos, una vez por hora).
 import { createSign, createHash } from 'crypto';
 import { pool } from './database.js';
-import { sqlCuentaVigente, calcularNivel, fechaLegible } from './rewardsService.js';
+import { sqlCuentaVigente, calcularNivel } from './rewardsService.js';
+import { anotarResultadoGoogle } from './rewardsMensajes.js';
 import { esEntornoProductivo } from './entornoProductivo.js';
 import {
   CLAVE_TARJETA_QR, leerBandera, datosNegocioTarjeta, datosTarjetaVigente, visitasDeTarjeta,
@@ -183,30 +184,32 @@ export function claseDeseada(cred, neg) {
 const pesosGoogle = (v) => `$${Number.isInteger(v) ? v.toLocaleString('es-MX') : Number(v || 0).toFixed(2)}`;
 
 /**
- * Modo visitas (migración 183): el saldo es «4 de 10» (texto, Google lo
- * admite) y los módulos dicen el premio, lo que falta y las reglas.
+ * Modo visitas (migración 183; cupón desde el 4-dic): el saldo es «4 de 10»
+ * (texto, Google lo admite), o «$100 listo» con el cupón completo, y los
+ * módulos dicen el cupón, lo que falta y las reglas. Google no tiene estilo
+ * de cupón para esta clase: aquí el cupón es solo texto.
  */
 function modulosDeVisitas(v) {
   const premio = pesosGoogle(Number(v.premio) || 0);
   const minima = Number(v.compraMinima) || 0;
   const mods = [{
     id: 'premio',
-    header: v.premios > 0 ? 'Tu premio' : 'Premio',
+    header: v.premios > 0 ? '¡Tu cupón está listo!' : 'Tu cupón',
     body: v.premios > 0
-      ? `¡Listo! ${premio} de descuento: pídelo en caja.`
+      ? `${premio} de descuento: pídelo en caja en tu próxima compra.`
       : `${premio} de descuento al juntar ${v.meta} visitas. Te ${v.faltan === 1 ? 'falta 1 visita' : `faltan ${v.faltan} visitas`}.`,
   }, {
     id: 'reglas', header: 'Cómo funciona',
     body: `${minima > 0 ? `Cada compra de ${pesosGoogle(minima)} o más` : 'Cada compra'} suma una visita (una por día). Muestra esta tarjeta en caja.`,
   }];
-  if (v.puntosAnteriores) {
-    const a = v.puntosAnteriores;
-    mods.push({
-      id: 'puntos_anteriores', header: 'Tus puntos de antes',
-      body: `Tienes ${a.puntos} puntos${a.hasta ? `: puedes canjearlos en caja hasta el ${fechaLegible(a.hasta)}` : ' que puedes canjear en caja'}.`,
-    });
-  }
   return mods;
+}
+
+/** Lo que Google muestra grande: «4 de 10», o «$100 listo». */
+export function saldoGoogleDeVisitas(v) {
+  return v.premios > 0
+    ? { label: 'Tu cupón', balance: { string: `${pesosGoogle(Number(v.premio) || 0)} listo` } }
+    : { label: 'Visitas', balance: { string: `${v.sellos} de ${v.meta}` } };
 }
 
 export function objetoDeseado(cred, { negocioId, tarjetaId, codigo, nombre, puntos, nivel, programa, visitas }) {
@@ -218,7 +221,7 @@ export function objetoDeseado(cred, { negocioId, tarjetaId, codigo, nombre, punt
       state: 'ACTIVE',
       accountName: corto(nombre, 40) || 'Cliente',
       accountId: agrupar(codigo),
-      loyaltyPoints: { label: 'Visitas', balance: { string: `${v.sellos} de ${v.meta}` } },
+      loyaltyPoints: saldoGoogleDeVisitas(v),
       barcode: { type: 'QR_CODE', value: codigo, alternateText: agrupar(codigo) },
       textModulesData: modulosDeVisitas(v),
     };
@@ -327,12 +330,71 @@ export async function enlaceGoogleWallet(texto) {
   return { url: `${PREFIJO_GUARDAR}${jwt}` };
 }
 
+// ── Avisos al teléfono (migración 185) ──────────────────────────────────
+// Google no avisa cuando cambia el saldo (y si lo hiciera gastaría el cupo):
+// los avisos van con addMessage. TEXT_AND_NOTIFY avisa; Google deja 3 por
+// pase cada 24 h y después responde QuotaExceededException. Entonces se
+// agrega como TEXT: se ve en la tarjeta, sin aviso. Devuelve 'avisado',
+// 'sin_aviso' o 'error'.
+export async function agregarMensajeGoogle(cred, objetoId, { id, header, body }) {
+  const ruta = `/loyaltyObject/${encodeURIComponent(objetoId)}/addMessage`;
+  const cuerpo = (messageType) => ({ message: { id, header, body, messageType } });
+  const s = await google(cred, 'POST', ruta, cuerpo('TEXT_AND_NOTIFY'));
+  if (ok(s)) return 'avisado';
+  if (s >= 400 && s < 500 && s !== 401 && s !== 404) {
+    const s2 = await google(cred, 'POST', ruta, cuerpo('TEXT'));
+    if (ok(s2)) return 'sin_aviso';
+  }
+  return 'error';
+}
+
+/**
+ * Lo que un pase de Google tiene pendiente de avisar, ya con su objeto al
+ * día: el cupón de visitas que se acaba de completar y el último aviso del
+ * negocio (solo a pases que ya existían cuando se mandó). Devuelve cuántas
+ * llamadas hizo.
+ */
+async function avisosDelPase(cred, r, neg, visitas, resumen) {
+  let llamadas = 0;
+  const v = visitasDeTarjeta({ programa: neg.programa, visitas });
+  if (v && v.premios > 0 && !r.cupon_avisado) {
+    llamadas++;
+    const res = await agregarMensajeGoogle(cred, r.objeto_id, {
+      id: `cupon-${Date.now()}`,
+      header: '¡Tu cupón está listo!',
+      body: `${pesosGoogle(Number(v.premio) || 0)} de descuento: pídelo en caja en tu próxima compra.`,
+    });
+    if (res === 'error') resumen.errores++;
+    else {
+      resumen.avisos++;
+      await pool.query('UPDATE rewards_wallet_pases SET cupon_avisado = TRUE WHERE id = $1', [r.id]);
+    }
+  } else if (r.cupon_avisado && !(v && v.premios > 0)) {
+    // Usó su cupón (o el negocio regresó a puntos): el siguiente se avisa.
+    await pool.query('UPDATE rewards_wallet_pases SET cupon_avisado = FALSE WHERE id = $1', [r.id]);
+  }
+  const m = neg.mensajes?.ultimo;
+  if (m && BigInt(m.id) > BigInt(r.mensaje_id || 0) && new Date(r.creado) < new Date(m.creado)) {
+    llamadas++;
+    const res = await agregarMensajeGoogle(cred, r.objeto_id, {
+      id: `aviso-${m.id}`, header: corto(neg.negocio?.nombre, 60) || 'Aviso', body: m.texto,
+    });
+    await anotarResultadoGoogle(m.id, res);
+    if (res === 'error') resumen.errores++;
+    else {
+      resumen.avisos++;
+      await pool.query('UPDATE rewards_wallet_pases SET mensaje_id = $2 WHERE id = $1', [r.id, m.id]);
+    }
+  }
+  return llamadas;
+}
+
 // ── Sincronización periódica ────────────────────────────────────────────
 // Todos los pases de Google con lo que hoy deberían enseñar. La persona se
 // resuelve igual que en rewardsTarjeta.personaInscrita (inscrita y vigente,
 // 10 dígitos exactos primero, luego la cuenta más vieja).
 const SQL_PASES = `
-  SELECT p.id, p.objeto_id, p.huella, p.estado_enviado,
+  SELECT p.id, p.objeto_id, p.huella, p.estado_enviado, p.mensaje_id, p.cupon_avisado, p.created_at AS creado,
          t.id::text AS tarjeta_id, t.codigo, t.negocio_id::text AS negocio_id, t.revocada_at,
          per.nombre, per.puntos_balance, per.puntos_acumulados_total, per.visitas_balance
     FROM rewards_wallet_pases p
@@ -362,7 +424,7 @@ const nombreDePila = (n) => (String(n || '').trim().split(/\s+/)[0] || '').slice
 export async function sincronizarPasesGoogle({ maximo = 200 } = {}) {
   const cred = credencialesGoogle();
   if (!cred) return { omitido: 'sin_credenciales' };
-  const resumen = { revisados: 0, enviados: 0, vencidos: 0, clases: 0, errores: 0 };
+  const resumen = { revisados: 0, enviados: 0, vencidos: 0, clases: 0, avisos: 0, errores: 0 };
   const client = await pool.connect();
   let candado = false;
   try {
@@ -422,12 +484,14 @@ export async function sincronizarPasesGoogle({ maximo = 200 } = {}) {
           programa: neg.programa, visitas: parseInt(r.visitas_balance, 10) || 0,
         });
         const huella = huellaDe(objeto);
-        if (r.huella === huella && r.estado_enviado === 'ACTIVE') continue;
-        llamadas++;
-        const s = await enviarObjeto(cred, objeto);
-        if (!ok(s)) { await anotarFallo(r.id, `objeto ${s}`); resumen.errores++; continue; }
-        await anotarEnvio(r.id, { estado: 'ACTIVE', puntos: parseInt(r.puntos_balance, 10) || 0, huella });
-        resumen.enviados++;
+        if (r.huella !== huella || r.estado_enviado !== 'ACTIVE') {
+          llamadas++;
+          const s = await enviarObjeto(cred, objeto);
+          if (!ok(s)) { await anotarFallo(r.id, `objeto ${s}`); resumen.errores++; continue; }
+          await anotarEnvio(r.id, { estado: 'ACTIVE', puntos: parseInt(r.puntos_balance, 10) || 0, huella });
+          resumen.enviados++;
+        }
+        llamadas += await avisosDelPase(cred, r, neg, parseInt(r.visitas_balance, 10) || 0, resumen);
       } catch (e) {
         resumen.errores++;
         await anotarFallo(r.id, e instanceof WalletError ? e.message : 'sin respuesta de Google').catch(() => {});
@@ -437,7 +501,7 @@ export async function sincronizarPasesGoogle({ maximo = 200 } = {}) {
     if (candado) await client.query("SELECT pg_advisory_unlock(hashtextextended('rewards-wallet-google', 0))").catch(() => {});
     client.release();
   }
-  if (resumen.enviados || resumen.vencidos || resumen.clases || resumen.errores) {
+  if (resumen.enviados || resumen.vencidos || resumen.clases || resumen.avisos || resumen.errores) {
     console.log(`[RewardsWallet] Google: ${JSON.stringify(resumen)}`);
   }
   return resumen;

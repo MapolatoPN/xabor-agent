@@ -3195,6 +3195,7 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
         <button class="rw-stab"        onclick="abrirVistaRewards('clientes')"   style="padding:9px 18px;border:none;background:none;font-size:0.85rem;font-weight:600;cursor:pointer;color:#888;border-bottom:2px solid transparent;">Clientes</button>
         <button class="rw-stab"        onclick="abrirVistaRewards('movimientos')" style="padding:9px 18px;border:none;background:none;font-size:0.85rem;font-weight:600;cursor:pointer;color:#888;border-bottom:2px solid transparent;">Movimientos</button>
         <button class="rw-stab"        onclick="abrirVistaRewards('config')"     style="padding:9px 18px;border:none;background:none;font-size:0.85rem;font-weight:600;cursor:pointer;color:#888;border-bottom:2px solid transparent;">Config</button>
+        <button class="rw-stab" id="rw-stab-mensajes" onclick="abrirVistaRewards('mensajes')" style="display:none;padding:9px 18px;border:none;background:none;font-size:0.85rem;font-weight:600;cursor:pointer;color:#888;border-bottom:2px solid transparent;">Mensajes</button>
       </div>
 
       <!-- ── RESUMEN ───────────────────────────────────────────────────────── -->
@@ -3205,7 +3206,8 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
           <div class="rw-card"><div class="rw-card-val" id="rw-sin-inscribir">—</div><div class="rw-card-lbl">Sin inscribir (automáticos)</div></div>
           <div class="rw-card"><div class="rw-card-val" id="rw-emitidos">—</div><div class="rw-card-lbl">Puntos emitidos</div></div>
           <div class="rw-card" id="rw-card-visitas" style="display:none;"><div class="rw-card-val" id="rw-visitas-emitidas">—</div><div class="rw-card-lbl">Visitas sumadas</div></div>
-          <div class="rw-card" id="rw-card-premios" style="display:none;"><div class="rw-card-val" id="rw-premios">—</div><div class="rw-card-lbl">Premios cobrados</div></div>
+          <div class="rw-card" id="rw-card-premios-listos" style="display:none;"><div class="rw-card-val" id="rw-premios-listos">—</div><div class="rw-card-lbl">Cupones listos por usar</div></div>
+          <div class="rw-card" id="rw-card-premios" style="display:none;"><div class="rw-card-val" id="rw-premios">—</div><div class="rw-card-lbl">Cupones usados</div></div>
         </div>
         <div id="rw-nota-cifras" style="font-size:0.76rem;color:#888;margin:-12px 0 20px;line-height:1.5;"></div>
         <div style="font-size:0.8rem;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px;">Movimientos recientes</div>
@@ -3232,6 +3234,26 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
         <div style="max-width:520px;">
           <div style="font-size:0.88rem;font-weight:700;margin-bottom:16px;color:#374151;">Configuración del programa</div>
           <div id="rw-config-form"><div style="color:#aaa;font-size:0.85rem;">Cargando...</div></div>
+        </div>
+      </div>
+
+      <!-- ── MENSAJES A LA TARJETA (migración 185) ─────────────────────────── -->
+      <div id="rw-vista-mensajes" style="display:none;">
+        <div style="max-width:560px;">
+          <div style="font-size:0.88rem;font-weight:700;margin-bottom:6px;color:#374151;">Aviso a las tarjetas</div>
+          <div style="font-size:0.78rem;color:#888;line-height:1.5;margin-bottom:14px;">Le llega como notificación a quien guardó su tarjeta en Apple Wallet o Google Wallet. Se puede mandar uno por día.</div>
+          <div id="rw-msj-alcance" style="font-size:0.82rem;color:#374151;background:#f8f7f4;border-radius:8px;padding:10px 12px;margin-bottom:12px;">Cargando...</div>
+          <textarea id="rw-msj-texto" maxlength="150" rows="3" placeholder="Ej.: Este viernes, 2x1 en tacos de 6 a 9 pm."
+            oninput="rwMsjContar()"
+            style="width:100%;box-sizing:border-box;padding:10px 12px;border:1px solid #e5e2da;border-radius:8px;font-size:0.9rem;font-family:inherit;resize:vertical;"></textarea>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px;">
+            <span id="rw-msj-cuenta" style="font-size:0.76rem;color:#888;">0 / 150</span>
+            <button id="rw-msj-enviar" onclick="rwMsjEnviar()"
+              style="padding:9px 18px;border:none;border-radius:8px;background:#FF6B35;color:#fff;font-size:0.85rem;font-weight:700;cursor:pointer;">Enviar aviso</button>
+          </div>
+          <div id="rw-msj-aviso" style="font-size:0.8rem;margin-top:10px;line-height:1.5;"></div>
+          <div style="font-size:0.8rem;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.05em;margin:24px 0 10px;">Avisos enviados</div>
+          <div id="rw-msj-historial"><div style="color:#aaa;text-align:center;padding:30px;font-size:0.85rem;">Cargando...</div></div>
         </div>
       </div>
 
@@ -8531,7 +8553,7 @@ function cobroRender() {
   if (cobroPedido.rewards_pendiente?.puntos > 0) {
     canjeRow.style.display = 'flex';
     document.getElementById('cobro-canje-label').textContent = cobroPedido.rewards_pendiente.tipo === 'premio'
-      ? 'Premio de visitas'
+      ? 'Cupón de visitas'
       : `Rewards (${cobroPedido.rewards_pendiente.puntos} pts)`;
     document.getElementById('cobro-canje-monto').textContent = 'al confirmar';
   } else {
@@ -15209,17 +15231,11 @@ function rwUnidadMov(m) {
   return Math.abs(Number(m.puntos) || 0) === 1 ? 'visita' : 'visitas';
 }
 function rwEtiquetaTipo(tipo) {
-  return ({ visita: 'visita', premio: 'premio', visita_ajuste: 'ajuste de visitas', visita_reverso: 'reverso de visita' })[tipo] || tipo;
+  return ({ visita: 'visita', premio: 'cupón usado', visita_ajuste: 'ajuste de visitas', visita_reverso: 'reverso de visita' })[tipo] || tipo;
 }
 function rwPesos(n) {
   const v = Math.round((Number(n) || 0) * 100) / 100;
   return '$' + (Number.isInteger(v) ? v.toLocaleString('es-MX') : v.toFixed(2));
-}
-function rwFechaLarga(f) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(f || ''));
-  if (!m) return '';
-  const meses = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-  return `${+m[3]} de ${meses[+m[2] - 1]} de ${m[1]}`;
 }
 
 // ─── Entrada al tab ───────────────────────────────────────────────────────────
@@ -15234,15 +15250,16 @@ async function cargarRewards() {
       if (el && rwConfig?.nombre_programa) el.textContent = rwConfig.nombre_programa;
     }
   } catch(e) {}
+  rwMsjRevisarPestana();
 }
 
 // ─── Sub-navegación ───────────────────────────────────────────────────────────
 function abrirVistaRewards(vista) {
-  ['resumen','clientes','movimientos','config'].forEach(v => {
+  ['resumen','clientes','movimientos','config','mensajes'].forEach(v => {
     document.getElementById('rw-vista-' + v).style.display = v === vista ? '' : 'none';
   });
   document.querySelectorAll('.rw-stab').forEach((btn, i) => {
-    const vistas = ['resumen','clientes','movimientos','config'];
+    const vistas = ['resumen','clientes','movimientos','config','mensajes'];
     const activo = vistas[i] === vista;
     btn.classList.toggle('activo', activo);
     btn.style.color = activo ? '#FF6B35' : '#888';
@@ -15252,6 +15269,102 @@ function abrirVistaRewards(vista) {
   if (vista === 'clientes')    cargarListaClientesRewards();
   if (vista === 'movimientos') cargarMovimientosRewards();
   if (vista === 'config')      cargarConfigRewardsForm();
+  if (vista === 'mensajes')    cargarMensajesRewards();
+}
+
+// ─── Mensajes a la tarjeta (migración 185) ────────────────────────────────────
+// La pestaña solo aparece si el negocio tiene rewards_mensajes_v1 encendida:
+// la decide el servidor (GET /api/rewards/mensajes → encendido).
+async function rwMsjRevisarPestana() {
+  const btn = document.getElementById('rw-stab-mensajes');
+  if (!btn) return;
+  try {
+    const r = await apiFetch('/api/rewards/mensajes');
+    const j = r.ok ? await r.json() : null;
+    btn.style.display = j && j.encendido ? '' : 'none';
+  } catch (e) { btn.style.display = 'none'; }
+}
+
+let rwMsjEstado = null;
+function rwMsjContar() {
+  const t = document.getElementById('rw-msj-texto');
+  const max = rwMsjEstado?.textoMax || 150;
+  document.getElementById('rw-msj-cuenta').textContent = `${(t?.value || '').length} / ${max}`;
+}
+function rwMsjFecha(dia) {
+  const d = new Date(String(dia) + 'T12:00:00');
+  return isNaN(d) ? String(dia || '') : d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function rwMsjPases(p) {
+  const n = (Number(p?.apple) || 0) + (Number(p?.google) || 0);
+  return n === 1 ? '1 tarjeta' : `${n.toLocaleString('es-MX')} tarjetas`;
+}
+
+async function cargarMensajesRewards() {
+  const alcance = document.getElementById('rw-msj-alcance');
+  const hist = document.getElementById('rw-msj-historial');
+  const btn = document.getElementById('rw-msj-enviar');
+  document.getElementById('rw-msj-aviso').textContent = '';
+  try {
+    const r = await apiFetch('/api/rewards/mensajes');
+    const j = r.ok ? await r.json() : null;
+    rwMsjEstado = j;
+    if (!j || !j.encendido) {
+      alcance.textContent = 'Los avisos a la tarjeta no están encendidos en este negocio.';
+      btn.disabled = true; btn.style.opacity = '0.5';
+      hist.innerHTML = '';
+      return;
+    }
+    const p = j.pases || {};
+    alcance.innerHTML = `Lo reciben <b>${esc(rwMsjPases(p))}</b>: ${(Number(p.apple) || 0).toLocaleString('es-MX')} en Apple Wallet y ${(Number(p.google) || 0).toLocaleString('es-MX')} en Google Wallet.`;
+    btn.disabled = !!j.enviadoHoy; btn.style.opacity = j.enviadoHoy ? '0.5' : '1';
+    if (j.enviadoHoy) {
+      document.getElementById('rw-msj-aviso').innerHTML = '<span style="color:#888;">Hoy ya se mandó un aviso. El siguiente se puede mandar mañana.</span>';
+    }
+    rwMsjContar();
+    const lista = Array.isArray(j.historial) ? j.historial : [];
+    hist.innerHTML = lista.length
+      ? lista.map(m => {
+          const g = (Number(m.google_avisados) || 0) + (Number(m.google_sin_aviso) || 0) + (Number(m.google_errores) || 0);
+          const detalleGoogle = g
+            ? `<div style="font-size:0.74rem;color:#888;margin-top:4px;">Google Wallet: ${Number(m.google_avisados) || 0} con notificación${Number(m.google_sin_aviso) ? `, ${Number(m.google_sin_aviso)} sin notificación (Google ya no dejaba más ese día)` : ''}${Number(m.google_errores) ? `, ${Number(m.google_errores)} con error` : ''}</div>`
+            : '';
+          return `<div style="border:1px solid #f0ede8;border-radius:8px;padding:10px 12px;margin-bottom:8px;background:#fff;">
+            <div style="font-size:0.74rem;color:#888;margin-bottom:4px;">${esc(rwMsjFecha(m.dia))}${m.enviado_por ? ' · ' + esc(m.enviado_por) : ''}</div>
+            <div style="font-size:0.88rem;color:#1f2937;">${esc(m.texto)}</div>${detalleGoogle}
+          </div>`;
+        }).join('')
+      : '<div style="color:#aaa;text-align:center;padding:30px;font-size:0.85rem;">Todavía no se ha mandado ningún aviso.</div>';
+  } catch (e) {
+    alcance.textContent = 'No se pudo cargar. Intenta de nuevo.';
+  }
+}
+
+async function rwMsjEnviar() {
+  const t = document.getElementById('rw-msj-texto');
+  const aviso = document.getElementById('rw-msj-aviso');
+  const btn = document.getElementById('rw-msj-enviar');
+  const texto = (t.value || '').replace(/\s+/g, ' ').trim();
+  const min = rwMsjEstado?.textoMin || 5;
+  if (texto.length < min) { aviso.innerHTML = `<span style="color:#ef4444;">Escribe un aviso de al menos ${min} letras.</span>`; return; }
+  const cuantas = rwMsjPases(rwMsjEstado?.pases);
+  if (!confirm(`¿Mandar este aviso a ${cuantas}?\n\n«${texto}»\n\nSolo se puede mandar uno por día y no se puede borrar del teléfono.`)) return;
+  btn.disabled = true; btn.style.opacity = '0.5';
+  try {
+    const r = await apiFetch('/api/rewards/mensajes', { method: 'POST', body: JSON.stringify({ texto }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      aviso.innerHTML = `<span style="color:#ef4444;">${esc(j.error || 'No se pudo mandar el aviso.')}</span>`;
+      btn.disabled = false; btn.style.opacity = '1';
+      return;
+    }
+    t.value = '';
+    await cargarMensajesRewards();
+    aviso.innerHTML = '<span style="color:#16a34a;font-weight:600;">Listo: el aviso salió. Los teléfonos lo muestran en unos minutos.</span>';
+  } catch (e) {
+    aviso.innerHTML = '<span style="color:#ef4444;">No se pudo mandar el aviso. Revisa la conexión e intenta de nuevo.</span>';
+    btn.disabled = false; btn.style.opacity = '1';
+  }
 }
 
 // ─── Resumen ──────────────────────────────────────────────────────────────────
@@ -15269,16 +15382,28 @@ async function cargarResumenRewards() {
       document.getElementById('rw-saldo').textContent     = n(res.saldo_total) + ' pts';
       document.getElementById('rw-sin-inscribir').textContent = `${n(res.sin_inscribir)} · ${n(res.saldo_sin_inscribir)} pts`;
       if (res.modo) rwModoSabido = res.modo;
-      const conVisitas = res.modo === 'visitas' || Number(res.visitas_emitidas) > 0;
-      document.getElementById('rw-card-visitas').style.display = conVisitas ? '' : 'none';
-      document.getElementById('rw-card-premios').style.display = conVisitas ? '' : 'none';
+      // Puntos y visitas van separados (4-dic): en modo visitas no se ve
+      // ninguna cifra de puntos; en modo puntos, ninguna de visitas.
+      const conVisitas = res.modo === 'visitas';
+      ['rw-saldo', 'rw-sin-inscribir', 'rw-emitidos'].forEach(id => {
+        const tarjeta = document.getElementById(id)?.closest('.rw-card');
+        if (tarjeta) tarjeta.style.display = conVisitas ? 'none' : '';
+      });
+      ['rw-card-visitas', 'rw-card-premios-listos', 'rw-card-premios'].forEach(id => {
+        document.getElementById(id).style.display = conVisitas ? '' : 'none';
+      });
       document.getElementById('rw-visitas-emitidas').textContent = n(res.visitas_emitidas);
+      document.getElementById('rw-premios-listos').textContent = n(res.premios_listos);
       document.getElementById('rw-premios').textContent = n(res.premios_canjeados);
       // Mismas cifras que Clientes → Lista. «Sin inscribir»: cuentas que nacieron
       // al comprar antes de la inscripción explícita; no acumulan ni canjean.
-      const nota = ['Sin inscribir: cuentas creadas solas al comprar. Conservan su saldo, pero no acumulan ni canjean hasta que el cliente se inscriba en caja o en la tienda.'];
+      const nota = conVisitas
+        ? ['Solo los clientes inscritos suman visitas: una por día, con la compra mínima de la configuración.']
+        : ['Sin inscribir: cuentas creadas solas al comprar. Conservan su saldo, pero no acumulan ni canjean hasta que el cliente se inscriba en caja o en la tienda.'];
       if (Number(res.fuera_del_programa) > 0) {
-        nota.push(`Fuera del programa: ${n(res.fuera_del_programa)} cuenta(s) del mostrador genérico, de teléfonos del negocio o de internos (${n(res.saldo_fuera)} pts); no cuentan en ninguna cifra.`);
+        nota.push(conVisitas
+          ? `Fuera del programa: ${n(res.fuera_del_programa)} cuenta(s) del mostrador genérico, de teléfonos del negocio o de internos; no cuentan en ninguna cifra.`
+          : `Fuera del programa: ${n(res.fuera_del_programa)} cuenta(s) del mostrador genérico, de teléfonos del negocio o de internos (${n(res.saldo_fuera)} pts); no cuentan en ninguna cifra.`);
       }
       document.getElementById('rw-nota-cifras').textContent = nota.join(' ');
     }
@@ -15287,7 +15412,7 @@ async function cargarResumenRewards() {
       document.getElementById('rw-movimientos-recientes').innerHTML = movs.length
         ? `<div style="border:1px solid #e5e2da;border-radius:10px;overflow:hidden;">
             <div class="rw-mov-fila" style="background:#f8f7f4;font-weight:700;font-size:0.72rem;color:#888;text-transform:uppercase;">
-              <span>Fecha</span><span>Cliente</span><span>Folio</span><span>Puntos</span>
+              <span>Fecha</span><span>Cliente</span><span>Folio</span><span>${rwModo() === 'visitas' ? 'Visitas' : 'Puntos'}</span>
             </div>
             ${movs.map(m => `
               <div class="rw-mov-fila">
@@ -15325,8 +15450,8 @@ function renderListaClientesRewards(lista) {
       <thead>
         <tr style="background:#f8f7f4;font-size:0.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:#888;">
           <th style="text-align:left;padding:9px 14px;">Cliente</th>
-          <th style="text-align:right;padding:9px 12px;">Saldo</th>
-          <th style="text-align:right;padding:9px 12px;">Acumulado</th>
+          <th style="text-align:right;padding:9px 12px;">${rwModo() === 'visitas' ? 'Visitas' : 'Saldo'}</th>
+          ${rwModo() === 'visitas' ? '' : '<th style="text-align:right;padding:9px 12px;">Acumulado</th>'}
           <th style="text-align:right;padding:9px 14px;">Inscrito</th>
         </tr>
       </thead>
@@ -15341,13 +15466,12 @@ function renderListaClientesRewards(lista) {
             ${rwModo() === 'visitas' ? `
             <td style="text-align:right;padding:10px 12px;font-weight:700;color:${c.visitas_balance>0?'#16a34a':'#1a1a1a'};">
               ${(Number(c.visitas_balance)||0).toLocaleString('es-MX')} ${Number(c.visitas_balance) === 1 ? 'visita' : 'visitas'}
-              ${c.puntos_balance > 0 ? `<div style="font-size:0.68rem;font-weight:600;color:#888;">${(c.puntos_balance||0).toLocaleString('es-MX')} pts de antes</div>` : ''}
             </td>` : `
             <td style="text-align:right;padding:10px 12px;font-weight:700;color:${c.puntos_balance>0?'#16a34a':'#1a1a1a'};">
               ${(c.puntos_balance||0).toLocaleString('es-MX')} pts
               <div style="font-size:0.68rem;font-weight:600;color:${rwCalcularNivel(c.puntos_acumulados_total).color};">${rwCalcularNivel(c.puntos_acumulados_total).emoji} ${rwCalcularNivel(c.puntos_acumulados_total).nombre}</div>
-            </td>`}
-            <td style="text-align:right;padding:10px 12px;color:#888;">${(c.puntos_acumulados_total||0).toLocaleString('es-MX')}</td>
+            </td>
+            <td style="text-align:right;padding:10px 12px;color:#888;">${(c.puntos_acumulados_total||0).toLocaleString('es-MX')}</td>`}
             <td style="text-align:right;padding:10px 14px;color:#aaa;font-size:0.78rem;">
               ${c.inscrito_at ? new Date(c.inscrito_at).toLocaleDateString('es-MX') : '—'}
             </td>
@@ -15378,7 +15502,7 @@ async function cargarMovimientosRewards() {
               <th style="text-align:left;padding:9px 14px;">Fecha</th>
               <th style="text-align:left;padding:9px 12px;">Cliente</th>
               <th style="text-align:left;padding:9px 12px;">Tipo</th>
-              <th style="text-align:right;padding:9px 12px;">Puntos</th>
+              <th style="text-align:right;padding:9px 12px;">${rwModo() === 'visitas' ? 'Visitas' : 'Puntos'}</th>
               <th style="text-align:right;padding:9px 14px;">Folio</th>
             </tr>
           </thead>
@@ -15411,6 +15535,8 @@ async function verPerfilRewards(telefono) {
     const p = pR.ok ? await pR.json() : null;
     const movs = mR.ok ? await mR.json() : [];
     if (!p) { cont.innerHTML = '<div style="color:#ef4444;text-align:center;padding:20px;">No encontrado</div>'; return; }
+    // Modo visitas (4-dic): el perfil es solo la tarjeta de sellos.
+    const visitas = rwModo() === 'visitas';
     cont.innerHTML = `
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:16px;">
         <div>
@@ -15418,27 +15544,28 @@ async function verPerfilRewards(telefono) {
           <div style="font-size:0.8rem;color:#888;margin-top:2px;">${esc(p.telefono)}</div>
         </div>
         <div style="text-align:right;">
+          ${visitas ? '' : `
           ${p.nivel ? `<div style="font-size:0.75rem;font-weight:700;color:${p.nivel.color};margin-bottom:2px;">${p.nivel.emoji} ${p.nivel.nombre}</div>` : ''}
           <div style="font-size:1.4rem;font-weight:800;color:#16a34a;">${(p.puntos_balance||0).toLocaleString('es-MX')}</div>
           <div style="font-size:0.72rem;color:#888;">puntos disponibles</div>
-          ${p.nivel?.siguiente ? `<div style="font-size:0.7rem;color:#aaa;margin-top:2px;">Faltan ${p.nivel.falta} pts → ${p.nivel.siguiente}</div>` : ''}
+          ${p.nivel?.siguiente ? `<div style="font-size:0.7rem;color:#aaa;margin-top:2px;">Faltan ${p.nivel.falta} pts → ${p.nivel.siguiente}</div>` : ''}`}
           ${ROL==='admin' && rwConFichaVisitas(p) ? `
           <button onclick="rwAjusteManual(${jsArg(p.telefono)}, 'visitas')"
             style="margin-top:6px;margin-right:4px;padding:4px 10px;border:1px solid #c2410c;border-radius:6px;background:#fff;color:#c2410c;font-size:0.72rem;font-weight:700;cursor:pointer;">
             ± Ajustar visitas
           </button>` : ''}
-          ${ROL==='admin' ? `
+          ${ROL==='admin' && !visitas ? `
           <button onclick="rwAjusteManual(${jsArg(p.telefono)})"
             style="margin-top:6px;padding:4px 10px;border:1px solid #7c3aed;border-radius:6px;background:#fff;color:#7c3aed;font-size:0.72rem;font-weight:700;cursor:pointer;">
             ± Ajustar puntos
           </button>` : ''}
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
-        <div style="background:#f8f7f4;border-radius:8px;padding:10px 12px;">
+      <div style="display:grid;grid-template-columns:${visitas ? '1fr' : '1fr 1fr'};gap:10px;margin-bottom:16px;">
+        ${visitas ? '' : `<div style="background:#f8f7f4;border-radius:8px;padding:10px 12px;">
           <div style="font-size:0.72rem;color:#888;">Acumulado histórico</div>
           <div style="font-weight:700;font-size:0.95rem;">${(p.puntos_acumulados_total||0).toLocaleString('es-MX')} pts</div>
-        </div>
+        </div>`}
         <div style="background:#f8f7f4;border-radius:8px;padding:10px 12px;">
           <div style="font-size:0.72rem;color:#888;">Inscrito desde</div>
           <div style="font-weight:700;font-size:0.88rem;">${p.inscrito_at ? new Date(p.inscrito_at).toLocaleDateString('es-MX') : '<span style="color:#92400e;">Sin inscribir (automático)</span>'}</div>
@@ -15477,8 +15604,8 @@ function rwFichaVisitas(p) {
   return `
       <div style="border:1px solid #fed7aa;background:#fff7ed;border-radius:8px;padding:10px 12px;margin-bottom:16px;">
         <div style="font-size:0.72rem;font-weight:700;color:#9a3412;text-transform:uppercase;letter-spacing:.04em;">Tarjeta de visitas</div>
-        <div style="font-weight:800;font-size:1.05rem;margin-top:2px;">${meta ? `${Math.min(v, meta)} de ${meta} visitas` : `${v} ${v === 1 ? 'visita' : 'visitas'}`}${listo ? ' · 🎉 premio listo' : ''}</div>
-        <div style="font-size:0.74rem;color:#7c2d12;margin-top:2px;">${(Number(p.visitas_total)||0).toLocaleString('es-MX')} visitas en total · ${(Number(p.premios_canjeados_total)||0).toLocaleString('es-MX')} premios cobrados</div>
+        <div style="font-weight:800;font-size:1.05rem;margin-top:2px;">${meta ? `${Math.min(v, meta)} de ${meta} visitas` : `${v} ${v === 1 ? 'visita' : 'visitas'}`}${listo ? ' · 🎉 cupón listo' : ''}</div>
+        <div style="font-size:0.74rem;color:#7c2d12;margin-top:2px;">${(Number(p.visitas_total)||0).toLocaleString('es-MX')} visitas en total · ${(Number(p.premios_canjeados_total)||0).toLocaleString('es-MX')} cupones usados</div>
       </div>`;
 }
 
@@ -15569,7 +15696,7 @@ const RW_CONFIG_FABRICA = {
   monto_por_punto: 10, puntos_por_peso: 0.5, canje_minimo: 100,
   canal_mostrador: true, canal_whatsapp: true, canal_telefono: true,
   canal_rappi: false, canal_tienda: false,
-  modo: 'puntos', visitas_meta: 10, visitas_premio: 100, visitas_compra_minima: 100, puntos_canje_hasta: null,
+  modo: 'puntos', visitas_meta: 10, visitas_premio: 100, visitas_compra_minima: 100,
 };
 
 async function cargarConfigRewardsForm() {
@@ -15600,6 +15727,7 @@ async function cargarConfigRewardsForm() {
           </label>
         </div>
         ${rwCfgBloqueModo(cfg)}
+        <div id="rw-cfg-puntos" style="display:${cfg.modo === 'visitas' ? 'none' : 'flex'};flex-direction:column;gap:14px;">
         <div>
           <label style="font-size:0.78rem;font-weight:700;color:#555;display:block;margin-bottom:4px;">Pesos requeridos por punto (ej: 10 = $10 → 1 punto)</label>
           <input id="rw-cfg-monto" type="number" min="1" step="1" value="${cfg.monto_por_punto||10}"
@@ -15615,17 +15743,18 @@ async function cargarConfigRewardsForm() {
           <input id="rw-cfg-canje_minimo" type="number" min="1" step="1" value="${parseInt(cfg.canje_minimo||25)}"
             style="width:120px;padding:8px 12px;border:1px solid #e5e2da;border-radius:8px;font-size:0.9rem;">
         </div>
+        </div>
         <div>
           <label style="font-size:0.78rem;font-weight:700;color:#555;display:block;margin-bottom:6px;">Canales habilitados</label>
           <div style="display:flex;flex-direction:column;gap:6px;">
-            ${[['canal_mostrador','Mostrador y POS de envíos'],['canal_whatsapp','WhatsApp'],['canal_telefono','Teléfono / Voz'],['canal_tienda','Tienda en línea (acumular y canjear)'],['canal_rappi','Rappi']].map(([k,l]) => `
+            ${[['canal_mostrador','Mostrador y POS de envíos'],['canal_whatsapp','WhatsApp'],['canal_telefono','Teléfono / Voz'],['canal_tienda','Tienda en línea'],['canal_rappi','Rappi']].map(([k,l]) => `
               <label style="display:flex;align-items:center;gap:8px;font-size:0.85rem;cursor:pointer;">
                 <input type="checkbox" id="rw-cfg-${k}" ${cfg[k]?'checked':''}>
                 ${l}
               </label>`).join('')}
           </div>
         </div>
-        <div>
+        <div id="rw-cfg-vencimiento-caja" style="display:${cfg.modo === 'visitas' ? 'none' : 'block'};">
           <label for="rw-cfg-vencimiento" style="font-size:0.78rem;font-weight:700;color:#555;display:block;margin-bottom:4px;">Vencimiento de puntos</label>
           <select id="rw-cfg-vencimiento" style="padding:8px 12px;border:1px solid #e5e2da;border-radius:8px;font-size:0.9rem;background:#fff;">
             ${(() => {
@@ -15644,11 +15773,12 @@ async function cargarConfigRewardsForm() {
 }
 
 // Modo visitas (migración 183): por puntos (lo de siempre) o tarjeta de
-// sellos. Nace en puntos; cambiarlo lo decide el administrador aquí.
+// sellos. Nace en puntos; cambiarlo lo decide el administrador aquí. Puntos y
+// visitas van separados (Mario, 4-dic): en visitas no se ve ningún campo de
+// puntos, y los saldos de puntos quedan guardados sin usarse ni vencer.
 function rwCfgBloqueModo(cfg) {
   const visitas = cfg.modo === 'visitas';
   const num = (v, d) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
-  const hasta = /^\d{4}-\d{2}-\d{2}$/.test(String(cfg.puntos_canje_hasta || '')) ? cfg.puntos_canje_hasta : '';
   const campo = 'padding:8px 12px;border:1px solid #e5e2da;border-radius:8px;font-size:0.9rem;';
   const etq = 'font-size:0.78rem;font-weight:700;color:#555;display:block;margin-bottom:4px;';
   return `
@@ -15660,23 +15790,19 @@ function rwCfgBloqueModo(cfg) {
           </select>
           <div id="rw-cfg-visitas" style="display:${visitas ? 'flex' : 'none'};flex-direction:column;gap:10px;margin-top:12px;">
             <div>
-              <label for="rw-cfg-visitas_meta" style="${etq}">Visitas para el premio</label>
+              <label for="rw-cfg-visitas_meta" style="${etq}">Visitas para el cupón</label>
               <input id="rw-cfg-visitas_meta" type="number" min="2" max="50" step="1" value="${num(cfg.visitas_meta, 10)}" style="width:120px;${campo}">
             </div>
             <div>
-              <label for="rw-cfg-visitas_premio" style="${etq}">Premio: descuento en pesos</label>
+              <label for="rw-cfg-visitas_premio" style="${etq}">Cupón: descuento en pesos</label>
               <input id="rw-cfg-visitas_premio" type="number" min="1" step="1" value="${num(cfg.visitas_premio, 100)}" style="width:120px;${campo}">
             </div>
             <div>
               <label for="rw-cfg-visitas_compra_minima" style="${etq}">Compra mínima para sumar una visita (pesos)</label>
               <input id="rw-cfg-visitas_compra_minima" type="number" min="0" step="1" value="${num(cfg.visitas_compra_minima, 100)}" style="width:120px;${campo}">
             </div>
-            <div>
-              <label for="rw-cfg-puntos_canje_hasta" style="${etq}">Los puntos de antes se pueden canjear hasta</label>
-              <input id="rw-cfg-puntos_canje_hasta" type="date" value="${hasta}" style="${campo}">
-              <div style="font-size:0.74rem;color:#888;margin-top:4px;line-height:1.45;">Vacío = sin fecha límite. Después de esa fecha la caja ya no ofrece canjear puntos; las compras nuevas ya no dan puntos.</div>
-            </div>
-            <div style="font-size:0.74rem;color:#888;line-height:1.45;">Una visita por día por cliente, en mostrador, WhatsApp y tienda en línea (según los canales de abajo). El premio se cobra en caja escaneando la tarjeta. En mesas todavía no se suma la visita.</div>
+            <div style="font-size:0.74rem;color:#888;line-height:1.45;">Una visita por día por cliente, en mostrador, WhatsApp y tienda en línea (según los canales de abajo). Las compras no dan puntos. El cupón se usa en caja escaneando la tarjeta. En mesas todavía no se suma la visita.</div>
+            <div style="font-size:0.74rem;color:#888;line-height:1.45;">Los puntos que ya tengan los clientes quedan guardados: no se ven ni se canjean mientras el programa sea por visitas, y reaparecen si regresa a puntos.</div>
           </div>
         </div>`;
 }
@@ -15685,22 +15811,19 @@ function rwCfgModoCambio() {
   const visitas = document.getElementById('rw-cfg-modo')?.value === 'visitas';
   const bloque = document.getElementById('rw-cfg-visitas');
   if (bloque) bloque.style.display = visitas ? 'flex' : 'none';
-  const hasta = document.getElementById('rw-cfg-puntos_canje_hasta');
-  // Sugerencia: 90 días para canjear los puntos de antes (se puede borrar).
-  if (visitas && hasta && !hasta.value && rwConfig?.modo !== 'visitas') {
-    const f = new Date(Date.now() + 90 * 86400000);
-    hasta.value = `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
-  }
+  const puntos = document.getElementById('rw-cfg-puntos');
+  if (puntos) puntos.style.display = visitas ? 'none' : 'flex';
+  const venc = document.getElementById('rw-cfg-vencimiento-caja');
+  if (venc) venc.style.display = visitas ? 'none' : 'block';
 }
 
 async function guardarConfigRewards() {
   const fb = document.getElementById('rw-cfg-fb');
   const modoNuevo = document.getElementById('rw-cfg-modo')?.value || null;
   if (modoNuevo && modoNuevo !== (rwConfig?.modo || 'puntos')) {
-    const hasta = document.getElementById('rw-cfg-puntos_canje_hasta')?.value || '';
     const aviso = modoNuevo === 'visitas'
-      ? `¿Cambiar el programa a VISITAS?\n\nDesde ahora cada compra suma una visita en vez de puntos. Los puntos que ya tienen los clientes se pueden canjear en caja ${hasta ? 'hasta el ' + rwFechaLarga(hasta) : 'sin fecha límite'}.`
-      : '¿Regresar el programa a PUNTOS?\n\nLas compras volverán a sumar puntos. Las visitas que ya juntaron se conservan y un premio ya completo se sigue cobrando en caja.';
+      ? '¿Cambiar el programa a VISITAS?\n\nDesde ahora cada compra suma una visita y ya no da puntos. Los puntos que tienen los clientes quedan guardados: no se ven ni se canjean mientras el programa sea por visitas.'
+      : '¿Regresar el programa a PUNTOS?\n\nLas compras volverán a sumar puntos y los clientes verán otra vez los puntos que tenían. Las visitas que ya juntaron se conservan y un premio ya completo se sigue cobrando en caja.';
     if (!confirm(aviso)) return;
   }
   fb.textContent = 'Guardando…';
@@ -15724,7 +15847,6 @@ async function guardarConfigRewards() {
     datos.visitas_meta = Number(document.getElementById('rw-cfg-visitas_meta').value);
     datos.visitas_premio = Number(document.getElementById('rw-cfg-visitas_premio').value);
     datos.visitas_compra_minima = Number(document.getElementById('rw-cfg-visitas_compra_minima').value);
-    datos.puntos_canje_hasta = document.getElementById('rw-cfg-puntos_canje_hasta').value || null;
   }
   // «Guardado» solo si el servidor devuelve la FILA PERSISTIDA. Antes bastaba
   // con un 200, y el backend respondía 200 aunque su UPDATE no hubiera tocado
@@ -15926,8 +16048,8 @@ async function rwActualizarEstimacion() {
   } catch(_) { /* no-op */ }
 }
 
-// Modo visitas: «Visitas 4 de 10 · esta compra suma 1», y el botón del premio
-// (o el de los puntos de antes, mientras se puedan canjear).
+// Modo visitas: «Visitas 4 de 10 · esta compra suma 1», y el botón del premio.
+// Nada de puntos (4-dic): en visitas no se canjean.
 function rwPintarVisitasCaja(d) {
   const el = document.getElementById('rw-pos-puntos');
   const partes = [`Visitas ${d.sellos} de ${d.meta}`];
@@ -15942,7 +16064,7 @@ function rwPintarVisitasCaja(d) {
   // retira: la caja no puede cobrar un descuento mayor que la compra.
   if (rwCanjeAplicado?.tipo === 'premio' && !d.premio?.cabe) {
     rwQuitarCanje();
-    posAviso?.(`Se retiró el premio: la compra debe ser de al menos ${rwPesos(d.premio?.monto)}.`);
+    posAviso?.(`Se retiró el cupón: la compra debe ser de al menos ${rwPesos(d.premio?.monto)}.`);
     return;
   }
   if (rwCanjeAplicado) return;
@@ -15951,24 +16073,16 @@ function rwPintarVisitasCaja(d) {
   if (d.premio?.disponible) {
     canjeWrap.style.display = '';
     if (d.premio.cabe) {
-      canjeInfo.textContent = `🎉 ¡Premio listo! ${rwPesos(d.premio.monto)} de descuento`;
-      btn.textContent = 'Cobrar premio';
+      canjeInfo.textContent = `🎉 ¡Cupón listo! ${rwPesos(d.premio.monto)} de descuento`;
+      btn.textContent = 'Usar cupón';
       btn.style.display = '';
       canjeWrap.dataset.tipo = 'premio';
       canjeWrap.dataset.puntos = d.meta;
       canjeWrap.dataset.monto = d.premio.monto;
     } else {
-      canjeInfo.textContent = `🎉 Premio listo (${rwPesos(d.premio.monto)}): la compra debe ser de al menos esa cantidad`;
+      canjeInfo.textContent = `🎉 Cupón listo (${rwPesos(d.premio.monto)}): la compra debe ser de al menos esa cantidad`;
       btn.style.display = 'none';
     }
-  } else if (d.bloques > 0) {
-    canjeWrap.style.display = '';
-    canjeInfo.textContent = `Puntos de antes: ${d.puntos} pts = ${rwPesos(d.valor)} de descuento${d.puntos_hasta ? ` (hasta el ${rwFechaLarga(d.puntos_hasta)})` : ''}`;
-    btn.textContent = 'Canjear puntos';
-    btn.style.display = '';
-    canjeWrap.dataset.tipo = 'puntos';
-    canjeWrap.dataset.puntos = d.puntos;
-    canjeWrap.dataset.monto = d.valor;
   } else {
     canjeWrap.style.display = 'none';
   }
@@ -15981,14 +16095,14 @@ function rwAplicarCanje() {
   const tipo   = canjeWrap.dataset.tipo === 'premio' ? 'premio' : 'puntos';
   if (!puntos || !monto) return;
   const pregunta = tipo === 'premio'
-    ? `¿Cobrar el premio de ${rwPesos(monto)} de descuento? Se usan ${puntos} visitas de su tarjeta.`
+    ? `¿Usar el cupón de ${rwPesos(monto)} de descuento? Se usan ${puntos} visitas de su tarjeta.`
     : `¿Aplicar ${puntos} puntos = $${monto.toFixed(2)} de descuento?`;
   if (!confirm(pregunta)) return;
   rwCanjeAplicado = { puntos, monto, tipo };
   document.getElementById('rw-btn-canjear').style.display       = 'none';
   document.getElementById('rw-btn-quitar-canje').style.display  = '';
   const info = document.getElementById('rw-canje-aplicado-info');
-  info.textContent = tipo === 'premio' ? `✓ Premio aplicado: -${rwPesos(monto)}` : `✓ Canje aplicado: -$${monto.toFixed(2)}`;
+  info.textContent = tipo === 'premio' ? `✓ Cupón aplicado: -${rwPesos(monto)}` : `✓ Canje aplicado: -$${monto.toFixed(2)}`;
   info.style.display = '';
   renderCarrito(); // Actualiza el total en pantalla
 }
@@ -16607,8 +16721,23 @@ function renderFicha(f) {
     return `<div style="font-size:0.82rem;padding:3px 0;">${icono} ${et}: <strong>${texto}</strong>${x?.fecha ? ` <span style="color:#999;">· ${cliFecha(x.fecha)}${fuente ? ' · ' + cliEsc(fuente) : ''}</span>` : ''}</div>`;
   };
   // Rewards se LEE del motor existente; el ajuste administrativo es el que ya
-  // vive en el tab Rewards (rwAjusteManual), aquí solo se enlaza.
-  const rewards = rw.activo ? `
+  // vive en el tab Rewards (rwAjusteManual), aquí solo se enlaza. En modo
+  // visitas (4-dic) solo la tarjeta de sellos: nada de puntos.
+  const rwVis = rw.modo === 'visitas' ? (rw.visitas || {}) : null;
+  const rewards = rw.activo && rwVis ? `
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <div style="font-size:1.4rem;font-weight:800;color:#c2410c;">${Number(rwVis.sellos || 0)} <span style="font-size:0.8rem;color:#888;font-weight:600;">de ${Number(rwVis.meta || 10)} visitas</span></div>
+        ${Number(rwVis.premios) > 0 ? '<span style="font-size:0.75rem;font-weight:700;color:#16a34a;">🎉 cupón listo</span>' : `<span style="font-size:0.75rem;color:#888;">faltan ${Number(rwVis.faltan || 0)}</span>`}
+        ${!rw.inscrito ? '<span style="font-size:0.72rem;color:#92400e;">sin inscribir</span>' : ''}
+        ${typeof ROL !== 'undefined' && ROL === 'admin' && typeof rwAjusteManual === 'function' && rw.inscrito
+          ? `<button onclick="rwAjusteManual('${cliEsc(c.telefono)}', 'visitas')" style="margin-left:auto;padding:4px 10px;border:1px solid #c2410c;border-radius:6px;background:#fff;color:#c2410c;font-size:0.72rem;font-weight:700;cursor:pointer;">± Ajustar visitas</button>` : ''}
+      </div>
+      ${(rw.movimientos || []).length ? `<div style="margin-top:8px;max-height:170px;overflow-y:auto;">${rw.movimientos.slice(0, 20).map(m => `
+        <div style="display:flex;justify-content:space-between;gap:8px;font-size:0.78rem;padding:4px 0;border-top:1px solid #f0ede8;">
+          <span>${cliEsc(rwEtiquetaTipo(m.tipo))}${m.folio ? ' · ' + folioHTML(m.folio) : ''} <span style="color:#999;">${cliFecha(m.fecha)}</span></span>
+          <span style="font-weight:700;color:${m.puntos >= 0 ? '#16a34a' : '#ef4444'};">${m.puntos >= 0 ? '+' : ''}${m.puntos} ${rwUnidadMov(m)}</span>
+        </div>`).join('')}</div>` : ''}`
+    : rw.activo ? `
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
         <div style="font-size:1.4rem;font-weight:800;color:#16a34a;">${Number(rw.puntos || 0).toLocaleString('es-MX')} <span style="font-size:0.8rem;color:#888;font-weight:600;">pts</span></div>
         ${rw.nivel ? `<span style="font-size:0.75rem;font-weight:700;color:${cliEsc(rw.nivel.color || '#888')};">${cliEsc(rw.nivel.emoji || '')} ${cliEsc(rw.nivel.nombre)}</span>` : ''}
