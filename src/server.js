@@ -2095,6 +2095,8 @@ registrarWebhookFacturapi(app);
 app.use('/api/publico/registro-basico', express.json({ limit: '12kb' }));
 app.use('/webhook/xabor-saas-mp', express.json({ limit: '8kb' }));
 app.use('/api/tickets-venta', express.json({ limit: '4kb' }));
+// Servicio web de Apple Wallet: el iPhone manda un token o unas líneas de log.
+app.use('/api/wallet-apple', express.json({ limit: '16kb' }));
 
 app.use(express.json({
   limit: '20mb',
@@ -11676,6 +11678,15 @@ async function arrancar() {
       .catch(e => console.error('[RewardsWallet] Sincronización con Google falló:', e.message));
   walletGoogle();
   setInterval(walletGoogle, 5 * 60 * 1000);
+  // Lo mismo para Apple Wallet (Fase 3): anota qué pases cambiaron, avisa por
+  // APNs a los iPhones que los tienen y anula los de tarjetas reemitidas. Sin
+  // APPLE_WALLET_CREDENCIALES no hace nada, ni lee la base.
+  const walletApple = () =>
+    import('./services/rewardsWalletApple.js')
+      .then(m => m.sincronizarPasesApple())
+      .catch(e => console.error('[RewardsWallet] Avisos de Apple Wallet fallaron:', e.message));
+  walletApple();
+  setInterval(walletApple, 5 * 60 * 1000);
   // Auditoria multicanal: repone usos que un timeout/crash dejo despues de
   // persistir la venta. Es idempotente y cubre activos y programados.
   reconciliarUsosPromocionesFaltantes().catch(e =>

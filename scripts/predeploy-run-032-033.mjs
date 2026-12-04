@@ -422,6 +422,12 @@ const SCRIPTS = [
   // en el servidor y rewards_wallet_google_v1 encendida. Depende de la 179
   // (la llave foránea a rewards_tarjetas), por eso va detrás.
   '180-rewards-wallet',
+  // 181 (2-dic-2026): la tarjeta de Rewards en Apple Wallet. Aditiva: tres
+  // columnas nuevas en rewards_wallet_pases que nacen vacías y dos tablas
+  // nuevas (iPhones registrados); nada se firma ni se avisa sin
+  // APPLE_WALLET_CREDENCIALES en el servidor y rewards_wallet_apple_v1
+  // encendida. Depende de la 180, por eso va detrás.
+  '181-rewards-wallet-apple',
 ];
 
 for (const nombre of CHECKS) {

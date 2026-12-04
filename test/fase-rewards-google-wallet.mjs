@@ -340,7 +340,9 @@ try {
     const i180 = runner.indexOf("'180-rewards-wallet'");
     assert.ok(i180 > runner.indexOf("'179-rewards-tarjetas'"), 'la 180 va después de la 179 (depende de ella)');
     assert.strictEqual(runner.split("'180-rewards-wallet'").length - 1, 1, 'la 180 aparece dos veces');
-    assert.ok(!/'\d{3}-[a-z]/.test(runner.slice(i180 + 5, runner.indexOf('];', i180))), 'algo quedó después de la 180');
+    // Detrás de la 180 solo va la 181 (Apple Wallet), que depende de ella.
+    const detras = [...runner.slice(i180 + 5, runner.indexOf('];', i180)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map(m => m[1]);
+    assert.deepStrictEqual(detras, ['181-rewards-wallet-apple'], 'algo inesperado quedó después de la 180');
     const sql = leer('migrations', '180_rewards_wallet.sql').replace(/--[^\n]*/g, '').replace(/ON DELETE CASCADE/g, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE|ALTER)\b/i.test(sql), 'la 180 no es aditiva');
     assert.ok(/UNIQUE \(tarjeta_id, proveedor\)/.test(sql), 'falta un pase por tarjeta y proveedor');
@@ -438,7 +440,7 @@ try {
   await t('OFF', 'con credenciales pero sin la bandera del negocio: ni botón ni pase', async () => {
     const g = await pedir(`/api/tarjeta/${K1.codigo}`);
     assert.strictEqual(g.status, 200, JSON.stringify(g.body));
-    assert.deepStrictEqual(g.body.wallet, { google: false });
+    assert.deepStrictEqual(g.body.wallet, { google: false, apple: false });
     const p = await pedir(`/api/tarjeta/${K1.codigo}/google-wallet`, { method: 'POST' });
     assert.strictEqual(p.status, 404, JSON.stringify(p.body));
     assert.strictEqual(p.body.codigo, 'NO_EXISTE');
@@ -456,7 +458,7 @@ try {
 
   await t('ADD', 'el enlace va firmado y solo nombra el objeto; clase y objeto con lo que debe ver la persona', async () => {
     const g = await pedir(`/api/tarjeta/${K1.codigo}`);
-    assert.deepStrictEqual(g.body.wallet, { google: true });
+    assert.deepStrictEqual(g.body.wallet, { google: true, apple: false });
     PROGRAMA = g.body.programa;
     const marca = G.llamadas.length;
     const r = await pedir(`/api/tarjeta/${K1.codigo.toLowerCase()}/google-wallet`, { method: 'POST' });
@@ -575,7 +577,7 @@ try {
   await t('OFF', 'apagar la bandera congela los pases: nada sale hacia Google hasta volver a encenderla', async () => {
     await walletEn(NEG_T, false);
     try {
-      assert.deepStrictEqual((await pedir(`/api/tarjeta/${K1.codigo}`)).body.wallet, { google: false });
+      assert.deepStrictEqual((await pedir(`/api/tarjeta/${K1.codigo}`)).body.wallet, { google: false, apple: false });
       await saldo(NEG_T, T1, 315, 615);
       const marca = G.llamadas.length;
       await sincronizar();
@@ -690,7 +692,7 @@ try {
   await t('ISO', 'la bandera de un negocio no enciende a otro', async () => {
     assert.strictEqual(await wg.googleWalletDisponible(NEG_U), false);
     const g = await pedir(`/api/tarjeta/${KU.codigo}`);
-    assert.deepStrictEqual(g.body.wallet, { google: false });
+    assert.deepStrictEqual(g.body.wallet, { google: false, apple: false });
     const p = await pedir(`/api/tarjeta/${KU.codigo}/google-wallet`, { method: 'POST' });
     assert.strictEqual(p.status, 404, JSON.stringify(p.body));
     assert.ok(!G.clases.has(idClase(NEG_U)) && !G.objetos.has(idObj(KU.id)), 'U llegó a Google');

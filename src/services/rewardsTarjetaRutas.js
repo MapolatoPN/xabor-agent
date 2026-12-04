@@ -11,6 +11,9 @@
 //   sin sesión, con su propio tope por IP. Devuelve el enlace de Google para
 //   guardar el pase; cualquier código que no abra responde el mismo 404.
 //
+//   APPLE WALLET (GET /api/tarjeta/:codigo/apple-wallet y el servicio web
+//   /api/wallet-apple/v1/…, Fase 3): ver rewardsWalletAppleRutas.js.
+//
 //   PANEL (/api/rewards/cliente/:telefono/tarjeta): solo administrador, con el
 //   módulo Rewards. El negocio sale de la sesión, nunca del navegador.
 //
@@ -22,9 +25,14 @@ import { fileURLToPath } from 'url';
 import { rateLimitMiddleware } from './rateLimit.js';
 import { tarjetaPublica, emitirTarjeta, estadoTarjetaDe, TarjetaError } from './rewardsTarjeta.js';
 import { enlaceGoogleWallet, googleWalletDisponible, WalletError } from './rewardsWalletGoogle.js';
+import { appleWalletDisponible } from './rewardsWalletApple.js';
+import { registrarRutasAppleWallet } from './rewardsWalletAppleRutas.js';
 
-// Qué carteras ofrece el negocio en la página de la tarjeta (Fase 2).
-const walletDe = async (negocioId) => ({ google: await googleWalletDisponible(negocioId) });
+// Qué carteras ofrece el negocio en la página de la tarjeta (Fases 2 y 3).
+const walletDe = async (negocioId) => ({
+  google: await googleWalletDisponible(negocioId),
+  apple: await appleWalletDisponible(negocioId),
+});
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PANEL_DIR = join(__dirname, '../../panel');
@@ -50,7 +58,8 @@ export function registrarRutasTarjetaRewards(app, { requireAdminSeguro, requireM
   };
   const limitePublico = rateLimitMiddleware(req => `rewards-tarjeta:${req.ip}`,
     tope('XABOR_TARJETA_LIMITE_LECTURA', 60), 60 * 1000);
-  // «Agregar a Google Wallet» llama a Google: tope aparte y más bajo.
+  // «Agregar a Google Wallet» llama a Google y «Agregar a Apple Wallet» firma
+  // un archivo: tope aparte y más bajo, compartido por las dos.
   const limiteWallet = rateLimitMiddleware(req => `rewards-wallet:${req.ip}`,
     tope('XABOR_TARJETA_LIMITE_WALLET', 10), 60 * 1000);
 
@@ -87,6 +96,8 @@ export function registrarRutasTarjetaRewards(app, { requireAdminSeguro, requireM
       return res.status(502).json({ error: 'No pudimos conectar con Google Wallet. Intenta de nuevo en un momento.', codigo: 'GOOGLE_NO_RESPONDE' });
     }
   });
+
+  registrarRutasAppleWallet(app, { limitePublico, limiteWallet, tope });
 
   app.get('/api/rewards/cliente/:telefono/tarjeta', requireAdminSeguro, requireModulo('rewards'), async (req, res) => {
     res.json(await estadoTarjetaDe(String(req.negocioId), req.params.telefono));
