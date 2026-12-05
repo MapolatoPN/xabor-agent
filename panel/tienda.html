@@ -2388,6 +2388,24 @@ function sellosHtml(v) {
   return `<div style="display:flex;flex-wrap:wrap;gap:7px;margin:10px 0 6px" aria-hidden="true">${s}</div>`;
 }
 const faltanVisitas = n => Number(n) === 1 ? 'Te falta 1 visita' : `Te faltan ${Number(n) || 0} visitas`;
+// 187: las frases del cupón. Con el de pesos de siempre (o sin datos del
+// cupón), las mismas de antes; con porcentaje, producto o nombre propio, su
+// nombre entre comillas y la letra chica (el tope, o qué producto).
+function frasesCupon(v) {
+  const pi = v?.premioInfo && !v.premioInfo.clasico ? v.premioInfo : null;
+  if (!pi) {
+    return {
+      listo: `¡Cupón listo! Pide tus <strong>${dineroCorto(v?.premio)}</strong> de descuento en caja.`,
+      cuponDe: `cupón de ${dineroCorto(v?.premio)}`,
+      ganas: `un cupón de ${dineroCorto(v?.premio)} de descuento.`,
+    };
+  }
+  return {
+    listo: `¡Cupón listo! Pide tu <strong>${esc(pi.nombre)}</strong> en caja.`,
+    cuponDe: `cupón «${esc(pi.nombre)}»`,
+    ganas: `el cupón «${esc(pi.nombre)}».${pi.condicion ? ' ' + esc(pi.condicion) : ''}`,
+  };
+}
 const etiquetaEstado = s => ({ nuevo: 'Recibido', en_preparacion: 'En preparación', listo: 'Listo', entregado: 'Entregado', cancelado: 'Cancelado', pendiente_pago: 'Pendiente de pago' }[s] || s);
 
 async function cargarCuenta() {
@@ -2745,16 +2763,17 @@ function vistaRewards() {
 function pintarVisitasRewards(w, movs) {
   const v = w.visitas || {};
   const listo = Number(v.premios) > 0;
+  const f = frasesCupon(v);
   $('cta-cuerpo').innerHTML = `<div style="padding:16px 0">
     <div class="saldo-caja">
       <div class="saldo-eti">Tu tarjeta</div>
       <div class="saldo-num">${Number(v.sellos) || 0} <span class="saldo-uni">de ${Number(v.meta) || 10} visitas</span></div>
       ${sellosHtml(v)}
-      <div class="nivel-txt">${listo ? `¡Cupón listo! Pide tus <strong>${dineroCorto(v.premio)}</strong> de descuento en caja.` : `${faltanVisitas(v.faltan)} para tu cupón de ${dineroCorto(v.premio)}.`}</div>
+      <div class="nivel-txt">${listo ? f.listo : `${faltanVisitas(v.faltan)} para tu ${f.cuponDe}.`}</div>
     </div>
     <div class="rw-reglas">
       <div class="rw-linea">Cada compra de ${dineroCorto(v.compraMinima)} o más suma una visita (una por día).</div>
-      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas un cupón de ${dineroCorto(v.premio)} de descuento. Muestra tu tarjeta en caja para usarlo.</div>
+      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas ${f.ganas} Muestra tu tarjeta en caja para usarlo.</div>
     </div>
     <div class="seccion-tit">Movimientos</div>
     ${movs || '<div class="vacio" style="padding:24px"><p>Aún no hay movimientos.</p></div>'}
@@ -2812,7 +2831,7 @@ function pintarInvitacionVisitas(w, nombre) {
     </div>
     <div class="rw-reglas">
       <div class="rw-linea">Cada compra de ${dineroCorto(v.compraMinima)} o más suma una visita (una por día).</div>
-      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas un cupón de ${dineroCorto(v.premio)} de descuento. Comprar sin estar inscrito no suma visitas.</div>
+      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas ${frasesCupon(v).ganas} Comprar sin estar inscrito no suma visitas.</div>
     </div>
     ${cajaError()}
   </div>`;

@@ -4821,7 +4821,7 @@ app.post('/api/pedido-presencial', requireAuthSeguro, requireModulo('pos'), asyn
         // este proceso para que los tres lectores vean el mismo neto.
         const totalConCanje = Math.max(0, Math.round((Number(pedido.total || 0) - Number(canjeInfo.monto || 0)) * 100) / 100);
         const snapshotCanje = { puntos: canjeInfo.puntos, monto: canjeInfo.monto, usuario: canjeInfo.usuario || 'operador',
-          ...(canjeInfo.tipo === 'premio' ? { tipo: 'premio', visitas: canjeInfo.visitas } : {}) };
+          ...(canjeInfo.tipo === 'premio' ? { tipo: 'premio', visitas: canjeInfo.visitas, ...(canjeInfo.premio ? { premio: canjeInfo.premio } : {}) } : {}) };
         await pool.query(
           `UPDATE pedidos SET total = $1 WHERE folio = $2 AND negocio_id = $3`,
           [totalConCanje, pedido.id, req.negocioId]);
@@ -10811,8 +10811,14 @@ app.get('/api/rewards/cliente/:telefono/canje-disponible', requireAuthSeguro, re
     if (!cuenta || !config || !cuenta.inscrito_at) return res.json({ puntos_balance: 0, bloques: 0, puntos: 0, valor: 0 });
     const totalVenta = parseFloat(total) || 0;
     // Modo visitas (migración 183): la tarjeta de sellos, si hay premio y si
-    // esta compra suma. Sin puntos: en visitas no se canjean.
-    res.json(await disponibleRewardsEnCaja(cuenta, totalVenta, config, req.negocioId));
+    // esta compra suma. Sin puntos: en visitas no se canjean. `productos`
+    // (187): los nombres del carrito, para un cupón de producto gratis.
+    let productos = [];
+    try {
+      const lista = JSON.parse(String(req.query.productos || '[]'));
+      if (Array.isArray(lista)) productos = lista.slice(0, 200).map((n) => String(n ?? '').slice(0, 150));
+    } catch { productos = []; }
+    res.json(await disponibleRewardsEnCaja(cuenta, totalVenta, config, req.negocioId, { productos }));
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 

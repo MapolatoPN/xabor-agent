@@ -342,10 +342,10 @@ try {
     assert.strictEqual(runner.split("'180-rewards-wallet'").length - 1, 1, 'la 180 aparece dos veces');
     // Detrás de la 180 solo va lo que se publicó después: la 182 (semana por
     // enlace del checador, 4-dic), la 181 (Apple Wallet, que depende de la 180)
-    // la 183 (lealtad por visita), la 185 (mensajes a la tarjeta) y la 186
-    // (tarjeta compartida entre sucursales).
+    // la 183 (lealtad por visita), la 185 (mensajes a la tarjeta), la 186
+    // (tarjeta compartida entre sucursales) y la 187 (tipos de premio).
     const detras = [...runner.slice(i180 + 5, runner.indexOf('];', i180)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map(m => m[1]);
-    assert.deepStrictEqual(detras, ['182-xecador-semana-enlace', '181-rewards-wallet-apple', '183-rewards-visitas', '185-rewards-mensajes', '186-rewards-programa-compartido'], 'algo inesperado quedó después de la 180');
+    assert.deepStrictEqual(detras, ['182-xecador-semana-enlace', '181-rewards-wallet-apple', '183-rewards-visitas', '185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos'], 'algo inesperado quedó después de la 180');
     const sql = leer('migrations', '180_rewards_wallet.sql').replace(/--[^\n]*/g, '').replace(/ON DELETE CASCADE/g, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE|ALTER)\b/i.test(sql), 'la 180 no es aditiva');
     assert.ok(/UNIQUE \(tarjeta_id, proveedor\)/.test(sql), 'falta un pase por tarjeta y proveedor');

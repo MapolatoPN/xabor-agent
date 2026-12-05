@@ -15743,6 +15743,7 @@ const RW_CONFIG_FABRICA = {
   canal_mostrador: true, canal_whatsapp: true, canal_telefono: true,
   canal_rappi: false, canal_tienda: false,
   modo: 'puntos', visitas_meta: 10, visitas_premio: 100, visitas_compra_minima: 100,
+  visitas_premio_tipo: 'pesos',
 };
 
 async function cargarConfigRewardsForm() {
@@ -15816,6 +15817,9 @@ async function cargarConfigRewardsForm() {
         <button onclick="guardarConfigRewards()" style="padding:10px 20px;background:#FF6B35;color:#fff;border:none;border-radius:8px;font-size:0.88rem;font-weight:700;cursor:pointer;align-self:flex-start;">Guardar cambios</button>
         <div id="rw-cfg-fb" style="font-size:0.8rem;color:#888;"></div>
       </div>`;
+    // El cupón (187): la vista previa y, si es de producto, el menú para elegir.
+    rwCfgPremioVista();
+    if (cfg.visitas_premio_tipo === 'producto') rwCfgPremioLlenarMenu();
   } catch(e) {}
 }
 
@@ -15840,10 +15844,7 @@ function rwCfgBloqueModo(cfg) {
               <label for="rw-cfg-visitas_meta" style="${etq}">Visitas para el cupón</label>
               <input id="rw-cfg-visitas_meta" type="number" min="2" max="50" step="1" value="${num(cfg.visitas_meta, 10)}" style="width:120px;${campo}">
             </div>
-            <div>
-              <label for="rw-cfg-visitas_premio" style="${etq}">Cupón: descuento en pesos</label>
-              <input id="rw-cfg-visitas_premio" type="number" min="1" step="1" value="${num(cfg.visitas_premio, 100)}" style="width:120px;${campo}">
-            </div>
+            ${rwCfgBloquePremio(cfg, campo, etq, num)}
             <div>
               <label for="rw-cfg-visitas_compra_minima" style="${etq}">Compra mínima para sumar una visita (pesos)</label>
               <input id="rw-cfg-visitas_compra_minima" type="number" min="0" step="1" value="${num(cfg.visitas_compra_minima, 100)}" style="width:120px;${campo}">
@@ -15852,6 +15853,104 @@ function rwCfgBloqueModo(cfg) {
             <div style="font-size:0.74rem;color:#888;line-height:1.45;">Los puntos que ya tengan los clientes quedan guardados: no se ven ni se canjean mientras el programa sea por visitas, y reaparecen si regresa a puntos.</div>
           </div>
         </div>`;
+}
+
+// El premio a la medida (migración 187): descuento en pesos (el de siempre),
+// porcentaje con tope o un producto del menú gratis, y un nombre propio para
+// el cupón. Lo que un tipo no usa se queda en su campo: regresar a ese tipo
+// lo recupera. El servidor valida todo otra vez.
+function rwCfgBloquePremio(cfg, campo, etq, num) {
+  const tipo = ['porcentaje', 'producto'].includes(cfg.visitas_premio_tipo) ? cfg.visitas_premio_tipo : 'pesos';
+  const vis = (t) => (t === tipo ? '' : 'display:none;');
+  const val = (v) => (v == null ? '' : esc(String(v)));
+  return `
+            <div>
+              <label for="rw-cfg-premio_tipo" style="${etq}">Cupón</label>
+              <select id="rw-cfg-premio_tipo" onchange="rwCfgPremioCambio()" style="${campo}background:#fff;">
+                <option value="pesos" ${tipo === 'pesos' ? 'selected' : ''}>Descuento en pesos</option>
+                <option value="porcentaje" ${tipo === 'porcentaje' ? 'selected' : ''}>Porcentaje de descuento, con tope</option>
+                <option value="producto" ${tipo === 'producto' ? 'selected' : ''}>Un producto del menú gratis</option>
+              </select>
+            </div>
+            <div id="rw-cfg-premio-pesos" style="${vis('pesos')}">
+              <label for="rw-cfg-visitas_premio" style="${etq}">Descuento en pesos</label>
+              <input id="rw-cfg-visitas_premio" type="number" min="1" step="1" value="${num(cfg.visitas_premio, 100)}" oninput="rwCfgPremioVista()" style="width:120px;${campo}">
+            </div>
+            <div id="rw-cfg-premio-porcentaje" style="display:${tipo === 'porcentaje' ? 'flex' : 'none'};gap:12px;flex-wrap:wrap;">
+              <div>
+                <label for="rw-cfg-premio_porcentaje" style="${etq}">Porcentaje (%)</label>
+                <input id="rw-cfg-premio_porcentaje" type="number" min="1" max="100" step="1" value="${val(cfg.visitas_premio_porcentaje == null ? '' : Number(cfg.visitas_premio_porcentaje))}" oninput="rwCfgPremioVista()" style="width:100px;${campo}">
+              </div>
+              <div>
+                <label for="rw-cfg-premio_tope" style="${etq}">Descuento máximo (pesos)</label>
+                <input id="rw-cfg-premio_tope" type="number" min="1" step="1" value="${val(cfg.visitas_premio_tope == null ? '' : Number(cfg.visitas_premio_tope))}" oninput="rwCfgPremioVista()" style="width:120px;${campo}">
+              </div>
+            </div>
+            <div id="rw-cfg-premio-producto" style="${vis('producto')}">
+              <label for="rw-cfg-premio_producto" style="${etq}">Producto que sale gratis</label>
+              <input id="rw-cfg-premio_producto" type="text" maxlength="150" list="rw-cfg-premio-menu" value="${val(cfg.visitas_premio_producto)}" oninput="rwCfgPremioVista()" placeholder="Escribe o elige del menú" style="width:100%;max-width:320px;box-sizing:border-box;${campo}">
+              <datalist id="rw-cfg-premio-menu"></datalist>
+              <div style="font-size:0.74rem;color:#888;margin-top:4px;line-height:1.45;">En caja se descuenta el precio de menú de una pieza; los extras se cobran. El producto tiene que ir en la venta. Si las sucursales comparten la tarjeta, cada una lo busca por nombre en su propio menú.</div>
+            </div>
+            <div>
+              <label for="rw-cfg-premio_nombre" style="${etq}">Nombre del cupón en la tarjeta (opcional)</label>
+              <input id="rw-cfg-premio_nombre" type="text" maxlength="40" value="${val(cfg.visitas_premio_nombre)}" oninput="rwCfgPremioVista()" style="width:100%;max-width:320px;box-sizing:border-box;${campo}">
+              <div id="rw-cfg-premio-vista" style="font-size:0.78rem;color:#374151;margin-top:6px;"></div>
+            </div>`;
+}
+
+// Lo que verá el cliente, con las mismas reglas que el servidor
+// (premioVisitas): el nombre propio, o el que se arma solo.
+function rwCfgPremioNombreAuto() {
+  const tipo = document.getElementById('rw-cfg-premio_tipo')?.value || 'pesos';
+  if (tipo === 'porcentaje') {
+    const p = Number(document.getElementById('rw-cfg-premio_porcentaje')?.value);
+    return Number.isFinite(p) && p > 0 ? `${Math.round(p * 100) / 100}% de descuento` : '';
+  }
+  if (tipo === 'producto') {
+    const prod = (document.getElementById('rw-cfg-premio_producto')?.value || '').trim();
+    return prod ? `${prod} gratis` : '';
+  }
+  return `${rwPesos(document.getElementById('rw-cfg-visitas_premio')?.value)} de descuento`;
+}
+
+function rwCfgPremioVista() {
+  const el = document.getElementById('rw-cfg-premio-vista');
+  if (!el) return;
+  const propio = (document.getElementById('rw-cfg-premio_nombre')?.value || '').trim();
+  const auto = rwCfgPremioNombreAuto();
+  const inp = document.getElementById('rw-cfg-premio_nombre');
+  if (inp) inp.placeholder = auto || 'Ej. Café gratis';
+  const nombre = propio || auto;
+  let tope = '';
+  if (document.getElementById('rw-cfg-premio_tipo')?.value === 'porcentaje') {
+    const t = Number(document.getElementById('rw-cfg-premio_tope')?.value);
+    if (t > 0) tope = ` · hasta ${rwPesos(t)}`;
+  }
+  el.textContent = nombre ? `Así lo verá el cliente: «${nombre}»${tope}` : '';
+}
+
+async function rwCfgPremioCambio() {
+  const tipo = document.getElementById('rw-cfg-premio_tipo')?.value || 'pesos';
+  for (const t of ['pesos', 'porcentaje', 'producto']) {
+    const b = document.getElementById(`rw-cfg-premio-${t}`);
+    if (b) b.style.display = t === tipo ? (t === 'porcentaje' ? 'flex' : '') : 'none';
+  }
+  rwCfgPremioVista();
+  if (tipo === 'producto') await rwCfgPremioLlenarMenu();
+}
+
+// Los productos del menú de ESTE negocio para elegir (se puede escribir otro).
+async function rwCfgPremioLlenarMenu() {
+  const lista = document.getElementById('rw-cfg-premio-menu');
+  if (!lista || lista.dataset.lleno) return;
+  try {
+    const r = await apiFetch('/api/menu');
+    const menu = r.ok ? await r.json() : [];
+    const nombres = [...new Set((Array.isArray(menu) ? menu : []).flatMap(c => (c.productos || []).map(p => String(p.nombre || '').trim())).filter(Boolean))];
+    lista.innerHTML = nombres.map(n => `<option value="${esc(n)}"></option>`).join('');
+    lista.dataset.lleno = '1';
+  } catch (e) { /* se puede escribir a mano */ }
 }
 
 function rwCfgModoCambio() {
@@ -15894,6 +15993,17 @@ async function guardarConfigRewards() {
     datos.visitas_meta = Number(document.getElementById('rw-cfg-visitas_meta').value);
     datos.visitas_premio = Number(document.getElementById('rw-cfg-visitas_premio').value);
     datos.visitas_compra_minima = Number(document.getElementById('rw-cfg-visitas_compra_minima').value);
+    // El cupón a la medida (187). Si la pantalla es de antes (sin el campo),
+    // no se manda: el servidor deja lo guardado.
+    const tipoPremio = document.getElementById('rw-cfg-premio_tipo');
+    if (tipoPremio) {
+      const leer = (id) => (document.getElementById(id)?.value || '').trim();
+      datos.visitas_premio_tipo = tipoPremio.value;
+      datos.visitas_premio_porcentaje = leer('rw-cfg-premio_porcentaje') || null;
+      datos.visitas_premio_tope = leer('rw-cfg-premio_tope') || null;
+      datos.visitas_premio_producto = leer('rw-cfg-premio_producto') || null;
+      datos.visitas_premio_nombre = leer('rw-cfg-premio_nombre') || null;
+    }
   }
   // «Guardado» solo si el servidor devuelve la FILA PERSISTIDA. Antes bastaba
   // con un 200, y el backend respondía 200 aunque su UPDATE no hubiera tocado
@@ -16060,7 +16170,10 @@ async function rwActualizarEstimacion() {
   // Consultar bloques disponibles al backend (con el total actual)
   const telefono = rwClienteAsignado.telefono;
   try {
-    const r = await apiFetch(`/api/rewards/cliente/${encodeURIComponent(telefono)}/canje-disponible?total=${totalBruto}`);
+    // 187: los nombres del carrito, para un cupón de producto gratis (el
+    // precio lo pone el servidor desde el menú).
+    const productos = encodeURIComponent(JSON.stringify([...new Set(posCarrito.map(i => String(i.nombre || '')).filter(Boolean))].slice(0, 200)));
+    const r = await apiFetch(`/api/rewards/cliente/${encodeURIComponent(telefono)}/canje-disponible?total=${totalBruto}&productos=${productos}`);
     const d = await r.json();
     if (rwClienteAsignado?.telefono !== telefono) return; // llegó tarde
     if (d.modo === 'visitas') { rwModoSabido = 'visitas'; rwPintarVisitasCaja(d); rwPuntosBalance = d.puntos_balance; return; }
@@ -16107,27 +16220,47 @@ function rwPintarVisitasCaja(d) {
   const canjeWrap = document.getElementById('rw-canje-wrap');
   const canjeInfo = document.getElementById('rw-canje-disponible');
   const btn = document.getElementById('rw-btn-canjear');
+  // 187: un cupón de porcentaje o de producto (o con nombre propio) dice su
+  // nombre; el de pesos de siempre, igual que antes.
+  const pr = d.premio || {};
+  const clasico = pr.clasico !== false && (!pr.tipo || pr.tipo === 'pesos');
   // Un premio ya aplicado que dejó de caber (se quitó algo del carrito) se
   // retira: la caja no puede cobrar un descuento mayor que la compra.
-  if (rwCanjeAplicado?.tipo === 'premio' && !d.premio?.cabe) {
+  if (rwCanjeAplicado?.tipo === 'premio' && !pr.cabe) {
     rwQuitarCanje();
-    posAviso?.(`Se retiró el cupón: la compra debe ser de al menos ${rwPesos(d.premio?.monto)}.`);
+    posAviso?.(clasico
+      ? `Se retiró el cupón: la compra debe ser de al menos ${rwPesos(pr.monto)}.`
+      : `Se retiró el cupón «${pr.nombre}»: ${pr.motivo || 'ya no aplica a esta venta'}.`);
+    return;
+  }
+  // El porcentaje y el producto cambian con el carrito: el aplicado sigue al
+  // monto nuevo (el servidor lo vuelve a calcular al cobrar).
+  if (rwCanjeAplicado?.tipo === 'premio' && !clasico && Math.abs((Number(pr.monto) || 0) - rwCanjeAplicado.monto) > 0.009) {
+    rwCanjeAplicado.monto = Number(pr.monto) || 0;
+    const info = document.getElementById('rw-canje-aplicado-info');
+    if (info) info.textContent = `✓ Cupón aplicado («${pr.nombre}»): -${rwPesos(rwCanjeAplicado.monto)}`;
+    renderCarrito();
     return;
   }
   if (rwCanjeAplicado) return;
   document.getElementById('rw-btn-quitar-canje').style.display = 'none';
   document.getElementById('rw-canje-aplicado-info').style.display = 'none';
-  if (d.premio?.disponible) {
+  if (pr.disponible) {
     canjeWrap.style.display = '';
-    if (d.premio.cabe) {
-      canjeInfo.textContent = `🎉 ¡Cupón listo! ${rwPesos(d.premio.monto)} de descuento`;
+    if (pr.cabe) {
+      canjeInfo.textContent = clasico
+        ? `🎉 ¡Cupón listo! ${rwPesos(pr.monto)} de descuento`
+        : `🎉 ¡Cupón listo! ${pr.nombre} (-${rwPesos(pr.monto)})`;
       btn.textContent = 'Usar cupón';
       btn.style.display = '';
       canjeWrap.dataset.tipo = 'premio';
       canjeWrap.dataset.puntos = d.meta;
-      canjeWrap.dataset.monto = d.premio.monto;
+      canjeWrap.dataset.monto = pr.monto;
+      canjeWrap.dataset.nombre = clasico ? '' : (pr.nombre || '');
     } else {
-      canjeInfo.textContent = `🎉 Cupón listo (${rwPesos(d.premio.monto)}): la compra debe ser de al menos esa cantidad`;
+      canjeInfo.textContent = clasico
+        ? `🎉 Cupón listo (${rwPesos(pr.monto)}): la compra debe ser de al menos esa cantidad`
+        : `🎉 Cupón listo (${pr.nombre}): ${pr.motivo || 'no aplica a esta venta'}`;
       btn.style.display = 'none';
     }
   } else {
@@ -16140,16 +16273,21 @@ function rwAplicarCanje() {
   const puntos = parseInt(canjeWrap.dataset.puntos || 0);
   const monto  = parseFloat(canjeWrap.dataset.monto || 0);
   const tipo   = canjeWrap.dataset.tipo === 'premio' ? 'premio' : 'puntos';
+  const nombreCupon = tipo === 'premio' ? (canjeWrap.dataset.nombre || '') : '';
   if (!puntos || !monto) return;
   const pregunta = tipo === 'premio'
-    ? `¿Usar el cupón de ${rwPesos(monto)} de descuento? Se usan ${puntos} visitas de su tarjeta.`
+    ? (nombreCupon
+      ? `¿Usar el cupón «${nombreCupon}»? Son ${rwPesos(monto)} de descuento en esta venta. Se usan ${puntos} visitas de su tarjeta.`
+      : `¿Usar el cupón de ${rwPesos(monto)} de descuento? Se usan ${puntos} visitas de su tarjeta.`)
     : `¿Aplicar ${puntos} puntos = $${monto.toFixed(2)} de descuento?`;
   if (!confirm(pregunta)) return;
   rwCanjeAplicado = { puntos, monto, tipo };
   document.getElementById('rw-btn-canjear').style.display       = 'none';
   document.getElementById('rw-btn-quitar-canje').style.display  = '';
   const info = document.getElementById('rw-canje-aplicado-info');
-  info.textContent = tipo === 'premio' ? `✓ Cupón aplicado: -${rwPesos(monto)}` : `✓ Canje aplicado: -$${monto.toFixed(2)}`;
+  info.textContent = tipo === 'premio'
+    ? (nombreCupon ? `✓ Cupón aplicado («${nombreCupon}»): -${rwPesos(monto)}` : `✓ Cupón aplicado: -${rwPesos(monto)}`)
+    : `✓ Canje aplicado: -$${monto.toFixed(2)}`;
   info.style.display = '';
   renderCarrito(); // Actualiza el total en pantalla
 }

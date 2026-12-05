@@ -424,6 +424,14 @@ WhatsApp → IA → Pedido → Comanda → Impresión → Repartidor → Confirm
   `programaRewards(negocio)` para cuentas, config, tarjetas y mensajes, y deja
   en el negocio sus pedidos, su Lista, su WhatsApp y su módulo; cada
   movimiento nuevo lleva `sucursal_id`. Ver `docs/rewards-programa-compartido.md`
+- **Cupón a la medida (187, 5-dic-2026).** El premio de visitas puede ser en
+  pesos, un porcentaje con tope o un producto del menú gratis, con nombre
+  propio opcional. Todo texto o pase nuevo del cupón sale de
+  `premioVisitas(config)` (`estadoVisitas(...).premioInfo`), y con
+  `clasico` (pesos sin nombre) usa las frases de SIEMPRE: los pases de Apple
+  no cambian de huella. El monto lo calcula el servidor contra la venta
+  (`montoPremioEnVenta`); el de un producto, con el precio del menú de la
+  sucursal. Ver `docs/rewards-premio-tipos.md`
 - `pedido.total` NO significa lo mismo en todos los flujos: el POS clásico lo
   fija ANTES del canje (bruto) y el POS `por_cobrar` y la tienda lo fijan ya
   rebajado (neto). `datos.rewards_canje` es la señal que los distingue en

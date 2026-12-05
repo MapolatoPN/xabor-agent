@@ -456,6 +456,12 @@ const SCRIPTS = [
   // acumular, canjear y mostrar leen las dos. Va al final porque se publica
   // después de la 185; la 184 sigue apartada en otra rama.
   '186-rewards-programa-compartido',
+  // 187 (5-dic-2026): el premio de la tarjeta de visitas a la medida (pesos,
+  // porcentaje con tope o un producto gratis, y nombre del cupón). Aditiva:
+  // columnas que nacen en 'pesos' y vacías, así que nada cambia al publicar.
+  // Va antes del binario: la caja, la tarjeta y los pases leen esas columnas.
+  // Va al final porque se publica después de la 186.
+  '187-rewards-premio-tipos',
 ];
 
 for (const nombre of CHECKS) {

@@ -189,15 +189,26 @@ const pesosGoogle = (v) => `$${Number.isInteger(v) ? v.toLocaleString('es-MX') :
  * módulos dicen el cupón, lo que falta y las reglas. Google no tiene estilo
  * de cupón para esta clase: aquí el cupón es solo texto.
  */
+// 187: el cupón como lo configuró el negocio. Con 'pesos' y sin nombre
+// propio, las frases de siempre (el objeto de Google no cambia).
+function cuponGoogle(v) {
+  const info = v?.premioInfo;
+  if (!info || info.clasico) {
+    const premio = pesosGoogle(Number(v?.premio) || 0);
+    return { clasico: true, nombre: `${premio} de descuento`, saldo: `${premio} listo`, condicion: '' };
+  }
+  return { clasico: false, nombre: info.nombre, saldo: '¡Listo!', condicion: info.condicion ? ` ${info.condicion}` : '' };
+}
+
 function modulosDeVisitas(v) {
-  const premio = pesosGoogle(Number(v.premio) || 0);
+  const c = cuponGoogle(v);
   const minima = Number(v.compraMinima) || 0;
   const mods = [{
     id: 'premio',
     header: v.premios > 0 ? '¡Tu cupón está listo!' : 'Tu cupón',
     body: v.premios > 0
-      ? `${premio} de descuento: pídelo en caja en tu próxima compra.`
-      : `${premio} de descuento al juntar ${v.meta} visitas. Te ${v.faltan === 1 ? 'falta 1 visita' : `faltan ${v.faltan} visitas`}.`,
+      ? `${c.nombre}: pídelo en caja en tu próxima compra.${c.condicion}`
+      : `${c.nombre} al juntar ${v.meta} visitas. Te ${v.faltan === 1 ? 'falta 1 visita' : `faltan ${v.faltan} visitas`}.${c.condicion}`,
   }, {
     id: 'reglas', header: 'Cómo funciona',
     body: `${minima > 0 ? `Cada compra de ${pesosGoogle(minima)} o más` : 'Cada compra'} suma una visita (una por día). Muestra esta tarjeta en caja.`,
@@ -208,7 +219,7 @@ function modulosDeVisitas(v) {
 /** Lo que Google muestra grande: «4 de 10», o «$100 listo». */
 export function saldoGoogleDeVisitas(v) {
   return v.premios > 0
-    ? { label: 'Tu cupón', balance: { string: `${pesosGoogle(Number(v.premio) || 0)} listo` } }
+    ? { label: 'Tu cupón', balance: { string: cuponGoogle(v).saldo } }
     : { label: 'Visitas', balance: { string: `${v.sellos} de ${v.meta}` } };
 }
 
@@ -362,7 +373,7 @@ async function avisosDelPase(cred, r, neg, visitas, resumen) {
     const res = await agregarMensajeGoogle(cred, r.objeto_id, {
       id: `cupon-${Date.now()}`,
       header: '¡Tu cupón está listo!',
-      body: `${pesosGoogle(Number(v.premio) || 0)} de descuento: pídelo en caja en tu próxima compra.`,
+      body: `${cuponGoogle(v).nombre}: pídelo en caja en tu próxima compra.`,
     });
     if (res === 'error') resumen.errores++;
     else {

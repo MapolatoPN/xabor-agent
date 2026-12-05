@@ -119,15 +119,151 @@ export function estadoVisitas(visitasBalance, config) {
   const meta = Math.max(1, parseInt(config?.visitas_meta, 10) || 10);
   const visitas = Math.max(0, parseInt(visitasBalance, 10) || 0);
   const premios = Math.floor(visitas / meta);
+  const info = premioVisitas(config);
   return {
     visitas,
     meta,
     premios,
     sellos: Math.min(visitas, meta),
     faltan: premios > 0 ? 0 : meta - visitas,
-    premio: redondear2(config?.visitas_premio),
+    // El monto en pesos del cupón de tipo 'pesos' (183). Con otro tipo (187)
+    // no hay un monto fijo: lo dice `premioInfo` y se calcula en la venta.
+    premio: info.tipo === 'pesos' ? info.monto : 0,
+    premioInfo: info,
     compraMinima: redondear2(config?.visitas_compra_minima),
   };
+}
+
+// ─── El premio de la tarjeta, a la medida (migración 187) ────────────────────
+// Mario (4-dic): «deberíamos de ser capaces de editar los premios como
+// queramos». Además del descuento en pesos (183): un porcentaje con tope o un
+// producto del menú gratis, y un nombre propio para el cupón.
+//
+// Regla de oro: con 'pesos' y sin nombre propio (`clasico`), todo texto sale
+// IGUAL que antes de la 187: la tarjeta, los pases (ninguna huella cambia),
+// los WhatsApp y la caja. Solo cambia lo que el administrador cambie.
+export const TIPOS_PREMIO = ['pesos', 'porcentaje', 'producto'];
+export const PREMIO_NOMBRE_MAX = 40;
+
+const dineroPremio = (n) => {
+  const v = redondear2(n);
+  return `$${Number.isInteger(v) ? v : v.toFixed(2)}`;
+};
+const porcentajeTexto = (n) => `${redondear2(n)}%`;
+
+/** Mayúsculas, acentos y espacios fuera: «Café  Americano» = «cafe americano». */
+export function claveProducto(nombre) {
+  return String(nombre || '').normalize('NFD').replace(/\p{M}/gu, '')
+    .toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * El premio de la tarjeta de visitas tal como lo configuró el negocio:
+ *   tipo       'pesos' | 'porcentaje' | 'producto'
+ *   nombre     lo que ve el cliente («$100 de descuento», «15% de descuento»,
+ *              «Café americano gratis», o el nombre propio del cupón)
+ *   corto      lo que cabe en el último sello («$100», «15%», «GRATIS»)
+ *   clasico    'pesos' sin nombre propio: los textos de siempre
+ *   condicion  la letra chica: el tope del porcentaje o el producto
+ */
+export function premioVisitas(config) {
+  const tipo = TIPOS_PREMIO.includes(config?.visitas_premio_tipo) ? config.visitas_premio_tipo : 'pesos';
+  const monto = redondear2(config?.visitas_premio);
+  const porcentaje = redondear2(config?.visitas_premio_porcentaje);
+  const tope = redondear2(config?.visitas_premio_tope);
+  const producto = String(config?.visitas_premio_producto || '').trim();
+  const propio = String(config?.visitas_premio_nombre || '').trim().slice(0, PREMIO_NOMBRE_MAX);
+  let auto, corto, condicion = null;
+  if (tipo === 'porcentaje') {
+    auto = `${porcentajeTexto(porcentaje)} de descuento`;
+    corto = porcentajeTexto(porcentaje);
+    if (tope > 0) condicion = `Hasta ${dineroPremio(tope)} de descuento.`;
+  } else if (tipo === 'producto') {
+    auto = `${producto} gratis`;
+    corto = 'GRATIS';
+    condicion = `Pide ${producto} en caja y no se cobra.`;
+  } else {
+    auto = `${dineroPremio(monto)} de descuento`;
+    corto = dineroPremio(monto);
+  }
+  return {
+    tipo,
+    nombre: propio || auto,
+    corto,
+    clasico: tipo === 'pesos' && !propio,
+    condicion,
+    monto: tipo === 'pesos' ? monto : null,
+    porcentaje: tipo === 'porcentaje' ? porcentaje : null,
+    tope: tipo === 'porcentaje' ? tope : null,
+    producto: tipo === 'producto' ? producto : null,
+  };
+}
+
+/** «cupón de $100» (el de siempre) o «cupón «Café americano gratis»». */
+export function cuponDe(p) {
+  return p?.clasico ? `cupón de ${p.corto}` : `cupón «${p?.nombre || ''}»`;
+}
+
+/** «un cupón de $100 de descuento» (el de siempre) o «el cupón «…»». */
+export function unCuponDe(p) {
+  return p?.clasico ? `un cupón de ${p.corto} de descuento` : `el cupón «${p?.nombre || ''}»`;
+}
+
+/**
+ * Cuánto descuenta el premio en ESTA venta. `venta` = { total, items }, con
+ * los renglones como los guarda el servidor (nombre, cantidad,
+ * precio_unitario, precio_base). Devuelve { monto, cabe, motivo }.
+ *   pesos       el monto completo, o no se cobra (como desde la 183).
+ *   porcentaje  el % de la suma de los productos, sin pasar del tope ni de
+ *               la venta.
+ *   producto    el precio de menú de UNA pieza de ese producto (los extras
+ *               se cobran); si no está en la venta, no se cobra.
+ */
+export function montoPremioEnVenta(p, venta) {
+  const total = Math.max(0, Number(venta?.total) || 0);
+  const items = Array.isArray(venta?.items) ? venta.items : [];
+  if (p.tipo === 'porcentaje') {
+    const suma = items.reduce((s, it) =>
+      s + (Number(it?.precio_unitario) || 0) * Math.max(1, parseInt(it?.cantidad, 10) || 1), 0);
+    const base = items.length ? suma : total;
+    const monto = redondear2(Math.min(base * (Number(p.porcentaje) || 0) / 100, p.tope > 0 ? p.tope : Infinity, total));
+    return monto > 0 ? { monto, cabe: true } : { monto: 0, cabe: false, motivo: 'La venta está en $0' };
+  }
+  if (p.tipo === 'producto') {
+    const clave = claveProducto(p.producto);
+    let precio = 0;
+    for (const it of items) {
+      if (!clave || claveProducto(it?.nombre) !== clave) continue;
+      const base = Number(it?.precio_base);
+      const unitario = Number(it?.precio_unitario);
+      const v = Number.isFinite(base) && base > 0 ? base : (Number.isFinite(unitario) ? unitario : 0);
+      if (v > precio) precio = v;
+    }
+    if (!(precio > 0)) return { monto: 0, cabe: false, motivo: `Agrega ${p.producto} a la venta para usar el cupón` };
+    const monto = redondear2(Math.min(precio, total));
+    return monto > 0 ? { monto, cabe: true } : { monto: 0, cabe: false, motivo: 'La venta está en $0' };
+  }
+  const monto = redondear2(p.monto);
+  return total + 0.009 >= monto
+    ? { monto, cabe: true }
+    : { monto, cabe: false, motivo: `El cupón es de ${dineroPremio(monto)}: la compra debe ser de al menos esa cantidad` };
+}
+
+/** El precio de menú de un producto en una sucursal, por nombre (o null). */
+async function precioMenuPorNombre(negocioId, nombre) {
+  const clave = claveProducto(nombre);
+  if (!clave) return null;
+  const { rows } = await pool.query(
+    `SELECT nombre, precio, disponible FROM menu_productos WHERE negocio_id = $1`, [negocioId]);
+  let mejor = null;
+  for (const r of rows) {
+    if (claveProducto(r.nombre) !== clave) continue;
+    const precio = Number(r.precio);
+    if (!Number.isFinite(precio) || precio <= 0) continue;
+    // Un producto disponible gana sobre uno apagado con el mismo nombre.
+    if (!mejor || (r.disponible !== false && mejor.disponible === false)) mejor = { precio, disponible: r.disponible };
+  }
+  return mejor ? redondear2(mejor.precio) : null;
 }
 
 // ─── Identidad: inscrito e identificado (saneamiento, fase 3) ────────────────
@@ -374,7 +510,10 @@ export async function obtenerConfig(tenantId = DEFAULT_TENANT) {
   return normalizarFilaConfig(rows[0]) || null;
 }
 
-const CAMPOS_VISITAS = ['modo', 'visitas_meta', 'visitas_premio', 'visitas_compra_minima'];
+const CAMPOS_VISITAS = ['modo', 'visitas_meta', 'visitas_premio', 'visitas_compra_minima',
+  // 187: el premio a la medida.
+  'visitas_premio_tipo', 'visitas_premio_porcentaje', 'visitas_premio_tope',
+  'visitas_premio_producto', 'visitas_premio_nombre'];
 
 const CAMPOS_CONFIG_PERMITIDOS = [
   'nombre_programa','activo','monto_por_punto','puntos_por_peso',
@@ -408,6 +547,46 @@ export function normalizarConfigVisitas(datos) {
     const n = Number(d.visitas_compra_minima);
     if (!Number.isFinite(n) || n < 0 || n > 100000) throw new RewardsError('La compra mínima para contar una visita no es válida', 'VISITAS_MINIMA_INVALIDA');
     r.visitas_compra_minima = redondear2(n);
+  }
+  // 187: el tipo de premio. Lo que el tipo necesita viene en el MISMO
+  // guardado (el panel manda todo junto); la CHECK de la base lo respalda.
+  // Lo que un tipo no usa se guarda tal cual: regresar a ese tipo lo recupera.
+  const vacio = (v) => v === null || v === undefined || String(v).trim() === '';
+  if ('visitas_premio_porcentaje' in d) {
+    if (vacio(d.visitas_premio_porcentaje)) r.visitas_premio_porcentaje = null;
+    else {
+      const n = redondear2(d.visitas_premio_porcentaje);
+      if (!(n >= 1 && n <= 100)) throw new RewardsError('El porcentaje del cupón va de 1 a 100', 'PREMIO_PORCENTAJE_INVALIDO');
+      r.visitas_premio_porcentaje = n;
+    }
+  }
+  if ('visitas_premio_tope' in d) {
+    if (vacio(d.visitas_premio_tope)) r.visitas_premio_tope = null;
+    else {
+      const n = redondear2(d.visitas_premio_tope);
+      if (!(n > 0) || n > 100000) throw new RewardsError('El tope del cupón debe ser de más de $0', 'PREMIO_TOPE_INVALIDO');
+      r.visitas_premio_tope = n;
+    }
+  }
+  if ('visitas_premio_producto' in d) {
+    const t = vacio(d.visitas_premio_producto) ? null : String(d.visitas_premio_producto).trim().replace(/\s+/g, ' ');
+    if (t && t.length > 150) throw new RewardsError('El nombre del producto es demasiado largo', 'PREMIO_PRODUCTO_INVALIDO');
+    r.visitas_premio_producto = t;
+  }
+  if ('visitas_premio_nombre' in d) {
+    const t = vacio(d.visitas_premio_nombre) ? null : String(d.visitas_premio_nombre).trim().replace(/\s+/g, ' ');
+    if (t && t.length > PREMIO_NOMBRE_MAX) throw new RewardsError(`El nombre del cupón es de máximo ${PREMIO_NOMBRE_MAX} letras`, 'PREMIO_NOMBRE_INVALIDO');
+    r.visitas_premio_nombre = t;
+  }
+  if ('visitas_premio_tipo' in d) {
+    if (!TIPOS_PREMIO.includes(d.visitas_premio_tipo)) throw new RewardsError('El cupón es en pesos, en porcentaje o un producto gratis', 'PREMIO_TIPO_INVALIDO');
+    r.visitas_premio_tipo = d.visitas_premio_tipo;
+    if (d.visitas_premio_tipo === 'porcentaje' && (r.visitas_premio_porcentaje == null || r.visitas_premio_tope == null)) {
+      throw new RewardsError('Un cupón de porcentaje necesita el porcentaje y el tope en pesos', 'PREMIO_PORCENTAJE_INCOMPLETO');
+    }
+    if (d.visitas_premio_tipo === 'producto' && !r.visitas_premio_producto) {
+      throw new RewardsError('Elige el producto que sale gratis', 'PREMIO_PRODUCTO_FALTA');
+    }
   }
   return r;
 }
@@ -908,7 +1087,10 @@ async function visitaDeHoy(ejecutor, accountId) {
  * sumaría una visita. Es solo para pintar: lo que se cobra lo vuelven a
  * decidir registrarCanje y acumularPuntos.
  */
-export async function disponibleEnCaja(cuenta, totalVenta, config, tenantId = DEFAULT_TENANT) {
+// `opciones.productos` (187): los nombres de lo que lleva el carrito, para un
+// cupón de producto gratis. Su precio sale del menú de la sucursal, nunca de
+// la pantalla: es el mismo que la venta guardará como precio base.
+export async function disponibleEnCaja(cuenta, totalVenta, config, tenantId = DEFAULT_TENANT, opciones = {}) {
   const total = Math.max(0, Number(totalVenta) || 0);
   if (!esModoVisitas(config)) {
     const saldo = parseInt(cuenta?.puntos_balance, 10) || 0;
@@ -916,6 +1098,23 @@ export async function disponibleEnCaja(cuenta, totalVenta, config, tenantId = DE
   }
   const e = estadoVisitas(cuenta?.visitas_balance, config);
   const yaHoy = cuenta?.id ? await visitaDeHoy(pool, cuenta.id) : false;
+  const p = e.premioInfo;
+  const disponible = e.premios > 0;
+  let calculo = { monto: p.tipo === 'pesos' ? e.premio : 0, cabe: false };
+  if (disponible) {
+    if (p.tipo === 'producto') {
+      const enCarrito = (Array.isArray(opciones?.productos) ? opciones.productos : [])
+        .some((n) => claveProducto(n) === claveProducto(p.producto));
+      const precio = enCarrito ? await precioMenuPorNombre(String(tenantId), p.producto) : null;
+      calculo = !enCarrito
+        ? { monto: 0, cabe: false, motivo: `Agrega ${p.producto} a la venta para usar el cupón` }
+        : precio == null
+          ? { monto: 0, cabe: false, motivo: `${p.producto} no está en el menú de esta sucursal` }
+          : montoPremioEnVenta(p, { total, items: [{ nombre: p.producto, precio_base: precio, cantidad: 1 }] });
+    } else {
+      calculo = montoPremioEnVenta(p, { total, items: [] });
+    }
+  }
   return {
     puntos_balance: 0, bloques: 0, puntos: 0, valor: 0,
     modo: 'visitas',
@@ -924,7 +1123,11 @@ export async function disponibleEnCaja(cuenta, totalVenta, config, tenantId = DE
     sellos: e.sellos,
     faltan: e.faltan,
     premios: e.premios,
-    premio: { monto: e.premio, disponible: e.premios > 0, cabe: e.premios > 0 && total + 0.009 >= e.premio },
+    premio: {
+      monto: calculo.monto, disponible, cabe: disponible && !!calculo.cabe,
+      ...(calculo.motivo ? { motivo: calculo.motivo } : {}),
+      tipo: p.tipo, nombre: p.nombre, clasico: p.clasico, condicion: p.condicion,
+    },
     compra_minima: e.compraMinima,
     ya_visito_hoy: yaHoy,
     suma_visita: !yaHoy && total + 0.009 >= e.compraMinima,
@@ -939,10 +1142,16 @@ const pesos = (n) => {
 /** El texto del aviso de WhatsApp al sumar una visita. */
 export function textoVisitaSumada(config, e) {
   const programa = config?.nombre_programa || 'Rewards';
+  const p = e.premioInfo || premioVisitas(config);
   if (e.premios > 0) {
-    return `🎉 ¡Completaste tu tarjeta de ${programa}! Llevas *${e.sellos} de ${e.meta} visitas*.\n\nTu cupón de *${pesos(e.premio)}* está listo: pídelo en caja en tu próxima visita.`;
+    return `🎉 ¡Completaste tu tarjeta de ${programa}! Llevas *${e.sellos} de ${e.meta} visitas*.\n\nTu ${cuponEnNegritas(p)} está listo: pídelo en caja en tu próxima visita.`;
   }
-  return `🎉 ¡Sumaste una visita en ${programa}! Llevas *${e.sellos} de ${e.meta}*.\n\nTe ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu cupón de ${pesos(e.premio)}.`;
+  return `🎉 ¡Sumaste una visita en ${programa}! Llevas *${e.sellos} de ${e.meta}*.\n\nTe ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu ${cuponDe(p)}.`;
+}
+
+// «cupón de *$100*» (el de siempre) o «cupón *«Café americano gratis»*».
+function cuponEnNegritas(p) {
+  return p.clasico ? `cupón de *${p.corto}*` : `cupón *«${p.nombre}»*`;
 }
 
 // ─── Estadísticas generales (panel admin) ────────────────────────────────────
@@ -1385,11 +1594,15 @@ async function tipoCanjePendiente(folio, tenantId) {
 // regrese al modo puntos. Devuelve null si el folio ya tenía su premio.
 // 186: `tenantId` es la sucursal de la venta (su pedido) y `programa` el de
 // la cuenta y el movimiento.
+// 187: cuánto descuenta lo decide el tipo de premio contra la venta guardada
+// (montoPremioEnVenta): el de pesos igual que siempre; el porcentaje y el
+// producto, con los renglones que el servidor resolvió al crear la venta.
 async function registrarPremio(folio, telefono, usuario, tenantId, config, programa = String(tenantId)) {
   const e0 = estadoVisitas(0, config);
   const meta = e0.meta;
-  const monto = e0.premio;
-  if (!(monto > 0)) throw new Error('El premio de visitas no está configurado');
+  const info = e0.premioInfo;
+  let monto = info.tipo === 'pesos' ? e0.premio : null;
+  if (info.tipo === 'pesos' && !(monto > 0)) throw new Error('El premio de visitas no está configurado');
 
   const client = await pool.connect();
   try {
@@ -1418,8 +1631,16 @@ async function registrarPremio(folio, telefono, usuario, tenantId, config, progr
         WHERE folio = $1 AND negocio_id = $2 FOR UPDATE`,
       [folio, tenantId]);
     const totalVenta = Number(pedidoActivo?.datos?.total);
-    if (pedidoActivo && pedidoActivo.datos?.rewards_canje == null && Number.isFinite(totalVenta) && totalVenta + 0.009 < monto) {
-      throw new Error(`El premio es de ${pesos(monto)}: la compra debe ser de al menos esa cantidad`);
+    if (info.tipo === 'pesos') {
+      if (pedidoActivo && pedidoActivo.datos?.rewards_canje == null && Number.isFinite(totalVenta) && totalVenta + 0.009 < monto) {
+        throw new Error(`El premio es de ${pesos(monto)}: la compra debe ser de al menos esa cantidad`);
+      }
+    } else {
+      // Sin la venta no hay con qué calcular un porcentaje ni un producto.
+      if (!pedidoActivo) throw new Error('No se encontró la venta para calcular el cupón');
+      const r = montoPremioEnVenta(info, { total: totalVenta, items: pedidoActivo.datos?.items });
+      if (!r.cabe) throw new Error(r.motivo || 'El cupón no se puede usar en esta venta');
+      monto = r.monto;
     }
 
     const posterior = anterior - meta;
@@ -1431,7 +1652,16 @@ async function registrarPremio(folio, telefono, usuario, tenantId, config, progr
        ON CONFLICT (tenant_id, folio_venta, tipo)
          WHERE tipo IN ('visita', 'premio') DO NOTHING`,
       [cuenta.id, programa, -meta, anterior, posterior, folio, usuario || 'operador',
-        JSON.stringify({ monto_descuento: monto, visitas: meta, unidad: 'visitas' }), String(tenantId)]);
+        JSON.stringify({
+          monto_descuento: monto, visitas: meta, unidad: 'visitas',
+          // 187: qué cupón se cobró, para el historial y la caja (el de
+          // pesos sin nombre propio queda como siempre).
+          ...(info.clasico ? {} : {
+            premio_tipo: info.tipo, premio: info.nombre,
+            ...(info.tipo === 'porcentaje' ? { porcentaje: info.porcentaje, tope: info.tope } : {}),
+            ...(info.tipo === 'producto' ? { producto: info.producto } : {}),
+          }),
+        }), String(tenantId)]);
     if (mov.rowCount === 0) {
       await client.query('ROLLBACK');
       console.log(`[Rewards] Premio duplicado ignorado — ${folio}`);
@@ -1444,11 +1674,11 @@ async function registrarPremio(folio, telefono, usuario, tenantId, config, progr
       [posterior, cuenta.id]);
     await estamparCanjeEnPedido(client, folio, tenantId, {
       monto, puntos: 0, pedidoActivo: pedidoActivo || null,
-      snapshot: { tipo: 'premio', visitas: meta, puntos: 0, monto, usuario },
+      snapshot: { tipo: 'premio', visitas: meta, puntos: 0, monto, usuario, ...(info.clasico ? {} : { premio: info.nombre }) },
     });
     await client.query('COMMIT');
     console.log(`[Rewards] Premio: ${folio} — ${telefono} -${meta} visitas (${pesos(monto)} desc)`);
-    return { tipo: 'premio', puntos: 0, visitas: meta, monto, balancePosterior: posterior };
+    return { tipo: 'premio', puntos: 0, visitas: meta, monto, balancePosterior: posterior, ...(info.clasico ? {} : { premio: info.nombre }) };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     if (e.code === '23505') {
@@ -1485,6 +1715,7 @@ export async function obtenerCanjeDeFolio(folio, tenantId = DEFAULT_TENANT) {
       visitas: Math.abs(parseInt(rows[0].puntos, 10) || 0),
       monto: parseFloat(meta.monto_descuento) || 0,
       usuario: rows[0].usuario || null,
+      ...(meta.premio ? { premio: String(meta.premio) } : {}),
     };
   }
   return {
@@ -1800,7 +2031,7 @@ function textoVisitasWhatsApp(config, programa, cuenta, donde) {
   }
   const e = estadoVisitas(cuenta.visitas_balance, config);
   const estado = e.premios > 0
-    ? `¡Tu cupón de *${pesos(e.premio)}* está listo! Pídelo en caja.`
-    : `Te ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu cupón de ${pesos(e.premio)}.`;
+    ? `¡Tu ${cuponEnNegritas(e.premioInfo)} está listo! Pídelo en caja.`
+    : `Te ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu ${cuponDe(e.premioInfo)}.`;
   return `🏆 Tu tarjeta de ${programa}:\n\n*${e.sellos} de ${e.meta} visitas*\n${estado}`;
 }

@@ -192,11 +192,17 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
     if (v) {
       var meta = Number(v.meta) || 10, sellos = Math.min(Number(v.sellos) || 0, meta);
       var listo = Number(v.premios) > 0, premio = dinero(v.premio);
+      // 187: el cupón a la medida (porcentaje, producto o nombre propio). Sin
+      // él, o con el de pesos de siempre, las frases de siempre.
+      var pi = v.premioInfo && !v.premioInfo.clasico ? v.premioInfo : null;
+      var nombreCupon = pi ? pi.nombre : premio + ' de descuento';
+      var cuponDe = pi ? 'cupón «' + pi.nombre + '»' : 'cupón de ' + premio;
+      var ultimoSello = pi ? (pi.corto || '') : premio;
       if (listo) {
         document.documentElement.style.setProperty('--marca', '#15803d');
         var tcl = document.querySelector('meta[name="theme-color"]'); if (tcl) tcl.setAttribute('content', '#15803d');
         zona = '<div class="cupon-zona"><div class="cupon-listo"><div class="t1">¡CUPÓN LISTO!</div>'
-          + '<div class="t2">' + esc(premio) + ' de descuento</div><div class="t3">PÍDELO EN CAJA</div></div></div>';
+          + '<div class="t2">' + esc(nombreCupon) + '</div><div class="t3">PÍDELO EN CAJA</div></div></div>';
         resumen = '<div class="falta">¡Felicidades! Juntaste tus <b>' + esc(meta) + ' visitas</b>.</div>';
       } else {
         var dibujo;
@@ -208,18 +214,22 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
           for (var i = 0; i < meta; i++) {
             circulos += i < sellos
               ? '<span class="sello lleno">' + palomita + '</span>'
-              : '<span class="sello">' + (i === meta - 1 && porFila <= 8 ? esc(premio) : '') + '</span>';
+              // 187: «GRATIS» o «15%» en el último sello; uno largo va más
+              // chico y solo con 5 o menos por fila, para que quepa en el círculo.
+              : '<span class="sello"' + (pi && i === meta - 1 && String(ultimoSello).length > 4 ? ' style="font-size:10px"' : '') + '>'
+                + (i === meta - 1 && porFila <= 8 && (!pi || String(ultimoSello).length <= 4 || (String(ultimoSello).length <= 6 && porFila <= 5)) ? esc(ultimoSello) : '') + '</span>';
           }
           dibujo = '<div class="rejilla" aria-hidden="true" style="grid-template-columns:repeat(' + porFila + ',1fr)">' + circulos + '</div>';
         }
         zona = '<div class="cupon-zona"><div class="cupon-cuenta">Visitas <b>' + esc(sellos) + ' de ' + esc(meta) + '</b></div>'
-          + dibujo + '<div class="cupon-regla">' + esc(meta) + ' visitas = ' + esc(premio) + ' de descuento</div></div>';
+          + dibujo + '<div class="cupon-regla">' + esc(meta) + ' visitas = ' + esc(nombreCupon) + '</div></div>';
         resumen = '<div class="falta">Te ' + (Number(v.faltan) === 1 ? 'falta <b>1 visita</b>' : 'faltan <b>' + esc(v.faltan) + ' visitas</b>')
-          + ' para tu cupón de ' + esc(premio) + '.</div>';
+          + ' para tu ' + esc(cuponDe) + '.</div>';
       }
       instr = listo ? 'Muestra este código en caja para usar tu cupón.' : 'Muestra este código en caja para sumar tu visita.';
       regla = '<div class="regla">Cada compra de ' + esc(dinero(v.compraMinima)) + ' o más suma una visita (una por día). Con '
-        + esc(meta) + ' visitas ganas un cupón de ' + esc(premio) + ' de descuento.</div>';
+        + esc(meta) + ' visitas ganas ' + esc(pi ? 'el cupón «' + pi.nombre + '»' : 'un cupón de ' + premio + ' de descuento') + '.'
+        + (pi && pi.condicion ? ' ' + esc(pi.condicion) : '') + '</div>';
     } else {
       resumen = '<div class="saldo"><b>' + esc((Number(t.puntos) || 0).toLocaleString('es-MX')) + '</b><span>puntos</span></div>'
         + '<div class="nivel">' + nivelTxt + '</div>';

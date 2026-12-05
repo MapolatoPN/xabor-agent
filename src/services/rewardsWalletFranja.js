@@ -156,7 +156,7 @@ export function medidasSellos(meta) {
 
 const altoSellos = (md) => (md.tipo === 'barra' ? md.alto : md.filas * md.d + (md.filas - 1) * md.sep);
 
-function sellosSvg(W, H, { llenos, meta }, top, s, tinta, fondo, premio) {
+function sellosSvg(W, H, { llenos, meta }, top, s, tinta, fondo, premio, ajustar = false) {
   const md = medidasSellos(meta);
   const m = Math.max(1, parseInt(meta, 10) || 1);
   const n = Math.max(0, Math.min(m, parseInt(llenos, 10) || 0));
@@ -183,7 +183,9 @@ function sellosSvg(W, H, { llenos, meta }, top, s, tinta, fondo, premio) {
         figuras.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${((d - borde) / 2).toFixed(1)}" fill="none" stroke="${tinta}" stroke-opacity="0.55" stroke-width="${borde.toFixed(1)}" stroke-dasharray="${(d * 0.12).toFixed(1)} ${(d * 0.07).toFixed(1)}"/>`);
         // El último sello vacío dice cuánto vale el cupón.
         if (i === m - 1 && premio && premio.length <= 6 && md.d >= 30) {
-          const tam = d * 0.27;
+          // 187: el de un cupón a la medida («GRATIS») se achica para caber
+          // en el círculo; el de pesos de siempre queda igual.
+          const tam = ajustar ? Math.min(d * 0.27, (d * 0.74) / (premio.length * 0.68)) : d * 0.27;
           figuras.push(`<text x="${cx.toFixed(1)}" y="${(cy + tam * 0.36).toFixed(1)}" text-anchor="middle" font-family="${FUENTE}" font-weight="700" font-size="${tam.toFixed(1)}" fill="${tinta}" fill-opacity="0.85">${xml(premio)}</text>`);
         }
       }
@@ -231,34 +233,47 @@ async function dibujar(silueta, diseno, s) {
     .composite(capas).png().toBuffer();
 }
 
+// 187: el nombre de un cupón a la medida puede ser largo («Hamburguesa
+// clásica gratis»). Si no cabe a su tamaño, se achica lo justo. Un cálculo
+// aproximado (0.62 em por letra en mayúsculas más la separación) basta: el
+// del cupón de pesos de siempre nunca llega al límite y queda igual.
+function tamQueCabe(texto, tam, sepEm, anchoMax) {
+  const ancho = String(texto).length * (0.62 + sepEm) * tam;
+  return ancho > anchoMax ? anchoMax / (String(texto).length * (0.62 + sepEm)) : tam;
+}
+
 async function dibujarVisitas(silueta, { fondo, tinta, sellos, cupon = {} }, s) {
   const W = FRANJA.ancho * s;
   const H = FRANJA.alto * s;
   const meta = parseInt(sellos.meta, 10) || 1;
   const listo = (parseInt(sellos.llenos, 10) || 0) >= meta;
   const premio = String(cupon.premio || '');
+  // Con nombre (187), la frase del cupón es su nombre; sin él, la de siempre.
+  const nombre = cupon.nombre ? String(cupon.nombre).toUpperCase() : null;
   if (listo) {
     // ¡CUPÓN LISTO! · $100 DE DESCUENTO · PÍDELO EN CAJA
-    const t1 = 34 * s, t2 = 20 * s, t3 = 12 * s, e1 = 12 * s, e2 = 10 * s;
+    const t1 = 34 * s, t3 = 12 * s, e1 = 12 * s, e2 = 10 * s;
+    const linea2 = nombre || (premio ? `${premio} DE DESCUENTO` : 'DE DESCUENTO');
+    const t2 = nombre ? tamQueCabe(linea2, 20 * s, 0.08, W * 0.9) : 20 * s;
     const alto = t1 * 0.72 + e1 + t2 * 0.72 + e2 + t3 * 0.72;
     const arriba = (H - alto) / 2;
     const lineas = [
       { texto: '¡CUPÓN LISTO!', tam: t1, base: arriba + t1 * 0.72, separacion: t1 * 0.04, color: tinta },
-      { texto: premio ? `${premio} DE DESCUENTO` : 'DE DESCUENTO', tam: t2, base: arriba + t1 * 0.72 + e1 + t2 * 0.72, separacion: t2 * 0.08, color: tinta },
+      { texto: linea2, tam: t2, base: arriba + t1 * 0.72 + e1 + t2 * 0.72, separacion: t2 * 0.08, color: tinta },
       { texto: 'PÍDELO EN CAJA', tam: t3, base: arriba + alto, separacion: t3 * 0.3, opacidad: 0.9, color: tinta },
     ];
     return sharp({ create: { width: W, height: H, channels: 3, background: rgb(fondo) } })
       .composite([{ input: textoSvg(W, H, lineas), left: 0, top: 0 }]).png().toBuffer();
   }
-  const tamRegla = 11 * s;
+  const regla = nombre ? `${meta} VISITAS = ${nombre}` : premio ? `${meta} VISITAS = ${premio} DE DESCUENTO` : `${meta} VISITAS`;
+  const tamRegla = nombre ? tamQueCabe(regla, 11 * s, 0.25, W * 0.92) : 11 * s;
   const altoRegla = tamRegla * 0.72;
   const sepRegla = 10 * s;
   const altoBloque = altoSellos(medidasSellos(meta)) * s;
   const arriba = Math.round((H - (altoBloque + sepRegla + altoRegla)) / 2);
-  const regla = premio ? `${meta} VISITAS = ${premio} DE DESCUENTO` : `${meta} VISITAS`;
   return sharp({ create: { width: W, height: H, channels: 3, background: rgb(fondo) } })
     .composite([
-      { input: sellosSvg(W, H, sellos, arriba, s, tinta, fondo, premio), left: 0, top: 0 },
+      { input: sellosSvg(W, H, sellos, arriba, s, tinta, fondo, premio, nombre != null), left: 0, top: 0 },
       { input: textoSvg(W, H, [{ texto: regla, tam: tamRegla, base: arriba + altoBloque + sepRegla + altoRegla, separacion: tamRegla * 0.25, opacidad: 0.92, color: tinta }]), left: 0, top: 0 },
     ]).png().toBuffer();
 }

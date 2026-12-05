@@ -311,9 +311,28 @@ export function disenoDelPase(datos) {
   // pases no cambia).
   if (v) {
     diseno.sellos = { llenos: v.sellos, meta: v.meta };
-    diseno.cupon = { premio: dinero(Number(v.premio) || 0) };
+    // 187: el cupón de pesos de siempre deja el diseño (y la huella) igual;
+    // otro tipo o un nombre propio llevan su nombre a la franja.
+    const t = textosCupon(v);
+    diseno.cupon = t.clasico ? { premio: t.corto } : { premio: t.corto, nombre: t.nombre };
   }
   return diseno;
+}
+
+/**
+ * Las frases del cupón en el pase (187). Con 'pesos' y sin nombre propio,
+ * las de siempre, con el mismo formato de pesos (ninguna huella cambia).
+ */
+export function textosCupon(v) {
+  const info = v?.premioInfo;
+  if (!info || info.clasico) {
+    const premio = dinero(Number(v?.premio) || 0);
+    return { clasico: true, corto: premio, nombre: `${premio} de descuento`,
+      cuponDe: `cupón de ${premio}`, unCupon: `un cupón de ${premio} de descuento`, condicion: '' };
+  }
+  return { clasico: false, corto: info.corto, nombre: info.nombre,
+    cuponDe: `cupón «${info.nombre}»`, unCupon: `el cupón «${info.nombre}»`,
+    condicion: info.condicion ? ` ${info.condicion}` : '' };
 }
 
 // Los colores del pase: los del negocio; en visitas, con el cupón listo, el
@@ -433,10 +452,12 @@ export function campoMensaje(datos) {
  * vuelta sin cambios, no.
  */
 export function novedadDeVisitas(v) {
-  const premio = dinero(Number(v.premio) || 0);
-  if (v.premios > 0) return `¡Tu cupón de ${premio} está listo! Pídelo en caja en tu próxima compra.`;
-  if (v.sellos > 0) return `Llevas ${v.sellos} de ${v.meta} visitas: te ${v.faltan === 1 ? 'falta 1' : `faltan ${v.faltan}`} para tu cupón de ${premio}.`;
-  return `Junta ${v.meta} visitas y gana un cupón de ${premio} de descuento.`;
+  const t = textosCupon(v);
+  if (v.premios > 0) return `¡Tu ${t.cuponDe} está listo! Pídelo en caja en tu próxima compra.`;
+  if (v.sellos > 0) return `Llevas ${v.sellos} de ${v.meta} visitas: te ${v.faltan === 1 ? 'falta 1' : `faltan ${v.faltan}`} para tu ${t.cuponDe}.`;
+  return t.clasico
+    ? `Junta ${v.meta} visitas y gana ${t.unCupon}.`
+    : `Junta ${v.meta} visitas y gana tu cupón: ${t.nombre}.`;
 }
 
 /**
@@ -448,7 +469,7 @@ export function novedadDeVisitas(v) {
  * el campo «novedad» del reverso (uno por cambio, no dos).
  */
 function paseDeVisitas(base, datos, v) {
-  const premio = dinero(Number(v.premio) || 0);
+  const t = textosCupon(v);
   const minima = Number(v.compraMinima) || 0;
   const listo = v.premios > 0;
   const reverso = [
@@ -456,7 +477,7 @@ function paseDeVisitas(base, datos, v) {
     { key: 'novedad', label: 'Tu tarjeta', value: novedadDeVisitas(v), changeMessage: '%@' },
     {
       key: 'reglas', label: 'Cómo funciona',
-      value: `${minima > 0 ? `Cada compra de ${dinero(minima)} o más` : 'Cada compra'} suma una visita (una por día). Al juntar ${v.meta} visitas ganas un cupón de ${premio} de descuento. Muestra este pase en caja para sumar tu visita o usar tu cupón.`,
+      value: `${minima > 0 ? `Cada compra de ${dinero(minima)} o más` : 'Cada compra'} suma una visita (una por día). Al juntar ${v.meta} visitas ganas ${t.unCupon}.${t.condicion} Muestra este pase en caja para sumar tu visita o usar tu cupón.`,
     },
     { key: 'tarjeta', label: 'Tarjeta', value: agrupar(datos.codigo) },
     { key: 'saldo', label: 'Visitas', value: 'Se ponen al día solas, unos minutos después de cada compra. En caja siempre cuenta lo real.' },
@@ -475,7 +496,7 @@ function paseDeVisitas(base, datos, v) {
       primaryFields: [],
       secondaryFields: [
         { key: 'nombre', label: 'NOMBRE', value: corto(datos.nombre, 40) || 'Cliente' },
-        { key: 'premio', label: 'CUPÓN', value: `${premio} de descuento` },
+        { key: 'premio', label: 'CUPÓN', value: t.nombre },
       ],
       auxiliaryFields: [listo
         ? { key: 'estado', label: 'TU CUPÓN', value: '¡Listo! Pídelo en caja' }

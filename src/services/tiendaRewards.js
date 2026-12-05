@@ -123,6 +123,8 @@ export async function saldoParaTienda(negocioId, telefono, totalCarrito = 0) {
     Object.assign(base, {
       canjeMinimo: 0, valorPunto: 0,
       modo: 'visitas', visitas: 0, visitasMeta: e.meta, premio: e.premio, compraMinima: e.compraMinima,
+      // 187: el cupón como lo configuró el negocio (pesos, porcentaje o producto).
+      premioInfo: e.premioInfo,
       sumaVisita: (Number(totalCarrito) || 0) + 0.009 >= e.compraMinima,
     });
   }
