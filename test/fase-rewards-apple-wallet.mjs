@@ -449,7 +449,7 @@ try {
     // a la tarjeta), la 186 (tarjeta compartida) y la 187 (tipos de premio),
     // publicadas después.
     const detras = [...runner.slice(i181 + 5, runner.indexOf('];', i181)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map(m => m[1]);
-    assert.deepStrictEqual(detras, ['183-rewards-visitas', '185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos'], 'algo inesperado quedó después de la 181');
+    assert.deepStrictEqual(detras, ['183-rewards-visitas', '185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos', '188-rewards-escalera-premios'], 'algo inesperado quedó después de la 181');
     const sql = leer('migrations', '181_rewards_wallet_apple.sql').replace(/--[^\n]*/g, '').replace(/ON DELETE CASCADE/g, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/i.test(sql), 'la 181 no es aditiva');
     for (const a of sql.match(/ALTER TABLE[^;]*;/g) || []) assert.ok(/ADD COLUMN IF NOT EXISTS/.test(a), `ALTER que no agrega: ${a}`);

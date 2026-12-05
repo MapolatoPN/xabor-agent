@@ -40,9 +40,9 @@ import forge from 'node-forge';
 import AdmZip from 'adm-zip';
 import sharp from 'sharp';
 import { pool } from './database.js';
-import { sqlCuentaVigente, calcularNivel, esModoVisitas } from './rewardsService.js';
+import { sqlCuentaVigente, calcularNivel, esModoVisitas, conEscalera, siguientePremioDe, cuponDe } from './rewardsService.js';
 import { esEntornoProductivo } from './entornoProductivo.js';
-import { leerBandera, datosNegocioTarjeta, datosTarjetaVigente, visitasDeTarjeta } from './rewardsTarjeta.js';
+import { leerBandera, datosNegocioTarjeta, datosTarjetaVigente, visitasDeTarjeta, SQL_CUPONES_DE_PER } from './rewardsTarjeta.js';
 import { VERSION_DISENO, VERDE_CUPON, nombresDelPase, siluetaDe, franjaPng } from './rewardsWalletFranja.js';
 
 export const CLAVE_WALLET_APPLE = 'rewards_wallet_apple_v1';
@@ -315,6 +315,11 @@ export function disenoDelPase(datos) {
     // otro tipo o un nombre propio llevan su nombre a la franja.
     const t = textosCupon(v);
     diseno.cupon = t.clasico ? { premio: t.corto } : { premio: t.corto, nombre: t.nombre };
+    // 188: con escalera, los sellos de cada escalón llevan su premio. Sin
+    // escalera el diseño no cambia (ni la huella).
+    if (v.escalera) {
+      diseno.sellos.marcas = v.escalones.filter((s) => !s.final).map((s) => ({ en: s.visitas, premio: s.premio.corto }));
+    }
   }
   return diseno;
 }
@@ -452,6 +457,7 @@ export function campoMensaje(datos) {
  * vuelta sin cambios, no.
  */
 export function novedadDeVisitas(v) {
+  if (conEscalera(v)) return novedadDeEscalera(v);
   const t = textosCupon(v);
   if (v.premios > 0) return `¡Tu ${t.cuponDe} está listo! Pídelo en caja en tu próxima compra.`;
   if (v.sellos > 0) return `Llevas ${v.sellos} de ${v.meta} visitas: te ${v.faltan === 1 ? 'falta 1' : `faltan ${v.faltan}`} para tu ${t.cuponDe}.`;
@@ -468,7 +474,73 @@ export function novedadDeVisitas(v) {
  * y la franja dice «¡CUPÓN LISTO!». El aviso a la pantalla bloqueada lo da
  * el campo «novedad» del reverso (uno por cambio, no dos).
  */
+// 188: la novedad con escalera. Lleva los sellos de la vuelta, así cada visita
+// cambia la frase (y avisa) aunque haya cupones esperando.
+function novedadDeEscalera(v) {
+  const listos = v.cupones || [];
+  const sig = siguientePremioDe(v);
+  const vuelta = `Llevas ${v.sellos} de ${v.meta} visitas`;
+  if (listos.length === 1) return `¡Tu ${cuponDe(listos[0].premio)} está listo! Pídelo en caja. ${vuelta}.`;
+  if (listos.length > 1) return `¡Tienes ${listos.length} cupones listos! Pídelos en caja, uno por compra. ${vuelta}.`;
+  if (v.sellos > 0 && sig) return `${vuelta}: te ${sig.faltan === 1 ? 'falta 1' : `faltan ${sig.faltan}`} para tu cupón «${sig.nombre}».`;
+  return sig ? `Junta ${unaOVarias(sig.faltan, 'visita', 'visitas')} y gana tu cupón: ${sig.nombre}.` : `${vuelta}.`;
+}
+
+/** «5 visitas: Café gratis · 10 visitas: $100 de descuento». */
+function textoEscalera(v) {
+  return v.escalones.map((s) => `${unaOVarias(s.visitas, 'visita', 'visitas')}: ${s.premio.nombre}`).join(' · ');
+}
+
+// 188: el pase con escalera. Arriba los sellos de la vuelta; abajo los
+// cupones listos (o el siguiente premio) y lo que falta. Verde con un cupón
+// listo, como siempre.
+function paseDeEscalera(base, datos, v) {
+  const minima = Number(v.compraMinima) || 0;
+  const listos = v.cupones || [];
+  const sig = siguientePremioDe(v);
+  const reverso = [
+    ...campoMensaje(datos),
+    { key: 'novedad', label: 'Tu tarjeta', value: novedadDeVisitas(v), changeMessage: '%@' },
+    ...(listos.length ? [{
+      key: 'cupones', label: listos.length === 1 ? 'Tu cupón listo' : 'Tus cupones listos',
+      value: `${listos.map((c) => c.premio.nombre).join(' · ')}. Se usa uno por compra.`,
+    }] : []),
+    {
+      key: 'reglas', label: 'Cómo funciona',
+      value: `${minima > 0 ? `Cada compra de ${dinero(minima)} o más` : 'Cada compra'} suma una visita (una por día). Premios: ${v.escalera ? textoEscalera(v) : `${unaOVarias(v.meta, 'visita', 'visitas')}: ${v.premioInfo.nombre}`}. Después del último, tu tarjeta vuelve a empezar. Muestra este pase en caja para sumar tu visita o usar tu cupón.`,
+    },
+    { key: 'tarjeta', label: 'Tarjeta', value: agrupar(datos.codigo) },
+    { key: 'saldo', label: 'Visitas', value: 'Se ponen al día solas, unos minutos después de cada compra. En caja siempre cuenta lo real.' },
+  ];
+  const premio = listos.length
+    ? { key: 'premio', label: listos.length === 1 ? 'CUPÓN LISTO' : 'CUPONES LISTOS', value: listos.length === 1 ? listos[0].premio.nombre : `${listos.length}: pídelos en caja` }
+    : { key: 'premio', label: 'SIGUIENTE PREMIO', value: sig ? sig.nombre : v.premioInfo.nombre };
+  const estado = !sig
+    ? { key: 'estado', label: 'TU CUPÓN', value: '¡Listo! Pídelo en caja' }
+    : listos.length
+      ? { key: 'estado', label: 'SIGUIENTE PREMIO', value: `${sig.nombre} en ${unaOVarias(sig.faltan, 'visita', 'visitas')}` }
+      : { key: 'estado', label: 'TE FALTAN', value: unaOVarias(sig.faltan, 'visita', 'visitas') };
+  return {
+    ...base,
+    ...coloresDelPase(datos?.negocio, v),
+    description: `Cupón de visitas de ${base.organizationName}`,
+    logoText: disenoDelPase(datos).nombre,
+    barcodes: [{ format: 'PKBarcodeFormatQR', message: datos.codigo, messageEncoding: 'iso-8859-1', altText: agrupar(datos.codigo) }],
+    coupon: {
+      headerFields: [{ key: 'visitas', label: 'VISITAS', value: `${v.sellos} de ${v.meta}` }],
+      primaryFields: [],
+      secondaryFields: [
+        { key: 'nombre', label: 'NOMBRE', value: corto(datos.nombre, 40) || 'Cliente' },
+        premio,
+      ],
+      auxiliaryFields: [estado],
+      backFields: reverso,
+    },
+  };
+}
+
 function paseDeVisitas(base, datos, v) {
+  if (conEscalera(v)) return paseDeEscalera(base, datos, v);
   const t = textosCupon(v);
   const minima = Number(v.compraMinima) || 0;
   const listo = v.premios > 0;
@@ -831,11 +903,12 @@ const SQL_PASES = `
   SELECT p.id, p.objeto_id, p.token_apple, p.huella, p.estado_enviado, p.aviso_pendiente,
          t.id::text AS tarjeta_id, t.codigo, t.negocio_id::text AS negocio_id, t.revocada_at,
          per.nombre, per.puntos_balance, per.puntos_acumulados_total, per.visitas_balance,
+         cup.cupones,
          (SELECT count(*) FROM rewards_wallet_apple_registros rg WHERE rg.pase_id = p.id)::int AS registros
     FROM rewards_wallet_pases p
     JOIN rewards_tarjetas t ON t.id = p.tarjeta_id
     LEFT JOIN LATERAL (
-      SELECT COALESCE(a.nombre, cl.nombre) AS nombre, a.puntos_balance, a.puntos_acumulados_total, a.visitas_balance
+      SELECT a.id AS account_id, COALESCE(a.nombre, cl.nombre) AS nombre, a.puntos_balance, a.puntos_acumulados_total, a.visitas_balance
         FROM rewards_accounts a
         LEFT JOIN clientes_negocio cl ON cl.negocio_id::text = a.tenant_id AND cl.telefono = right(a.telefono, 10)
        WHERE a.tenant_id = t.negocio_id::text AND right(a.telefono, 10) = t.telefono
@@ -843,6 +916,7 @@ const SQL_PASES = `
          AND ${sqlCuentaVigente('a')}
        ORDER BY (a.telefono = t.telefono) DESC, a.created_at, a.id
        LIMIT 1) per ON TRUE
+    ${SQL_CUPONES_DE_PER}
    WHERE p.proveedor = 'apple'
      AND NOT (t.revocada_at IS NOT NULL AND p.estado_enviado = 'EXPIRED' AND NOT p.aviso_pendiente)
      AND (p.intentos_fallidos < ${FALLOS_ANTES_DE_ESPACIAR} OR p.sincronizado_at IS NULL
@@ -895,6 +969,7 @@ export async function sincronizarPasesApple({ maximo = 200 } = {}) {
             ...neg, codigo: r.codigo, nombre: nombreDePila(r.nombre),
             puntos: parseInt(r.puntos_balance, 10) || 0,
             visitas: parseInt(r.visitas_balance, 10) || 0,
+            cupones: r.cupones || [],
             nivel: { nombre: nivel.nombre, emoji: nivel.emoji, siguiente: nivel.siguiente, falta: nivel.falta },
           };
           const huella = huellaPase(paseDeseado(cred, { serial: r.objeto_id, token: r.token_apple, datos }),

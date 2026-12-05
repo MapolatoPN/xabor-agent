@@ -295,7 +295,7 @@ try {
     const runner = leer('scripts', 'predeploy-run-032-033.mjs');
     const inicio = runner.indexOf('const SCRIPTS = [');
     const nombres = [...runner.slice(inicio, runner.indexOf('];', inicio)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map((m) => m[1]);
-    assert.deepStrictEqual(nombres.slice(-3), ['185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos'], `el final es ${nombres.slice(-3).join(', ')}`);
+    assert.deepStrictEqual(nombres.slice(-4), ['185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos', '188-rewards-escalera-premios'], `el final es ${nombres.slice(-4).join(', ')}`);
     assert.ok(!nombres.includes('184-rewards-mensajes'), 'la 184 es de otra rama');
     assert.ok(leer('scripts', 'predeploy-185-rewards-mensajes.mjs').includes('185_rewards_mensajes.sql'));
     for (let i = 0; i < 2; i++) {

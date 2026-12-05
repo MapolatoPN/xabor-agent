@@ -345,7 +345,7 @@ try {
     // la 183 (lealtad por visita), la 185 (mensajes a la tarjeta), la 186
     // (tarjeta compartida entre sucursales) y la 187 (tipos de premio).
     const detras = [...runner.slice(i180 + 5, runner.indexOf('];', i180)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map(m => m[1]);
-    assert.deepStrictEqual(detras, ['182-xecador-semana-enlace', '181-rewards-wallet-apple', '183-rewards-visitas', '185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos'], 'algo inesperado quedó después de la 180');
+    assert.deepStrictEqual(detras, ['182-xecador-semana-enlace', '181-rewards-wallet-apple', '183-rewards-visitas', '185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos', '188-rewards-escalera-premios'], 'algo inesperado quedó después de la 180');
     const sql = leer('migrations', '180_rewards_wallet.sql').replace(/--[^\n]*/g, '').replace(/ON DELETE CASCADE/g, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE|ALTER)\b/i.test(sql), 'la 180 no es aditiva');
     assert.ok(/UNIQUE \(tarjeta_id, proveedor\)/.test(sql), 'falta un pase por tarjeta y proveedor');

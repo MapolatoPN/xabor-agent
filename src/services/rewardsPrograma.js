@@ -127,6 +127,10 @@ export async function unirSucursal({ negocioId, programaNegocioId, superadminId 
       personas.add(tel10);
       const visitas = parseInt(acc.visitas_balance, 10) || 0;
       const puntos = parseInt(acc.puntos_balance, 10) || 0;
+      // 188: los cupones de escalón que la persona tiene guardados.
+      const { rows: [{ n: cupones }] } = await client.query(
+        `SELECT count(*)::int AS n FROM rewards_cupones
+          WHERE account_id = $1 AND canjeado_at IS NULL AND revocado_at IS NULL`, [acc.id]);
       const { rows: [previa] } = await client.query(
         `SELECT * FROM rewards_accounts
           WHERE tenant_id = $1 AND activo AND telefono ~ '^[0-9]{10,13}$' AND right(telefono, 10) = $2
@@ -134,7 +138,7 @@ export async function unirSucursal({ negocioId, programaNegocioId, superadminId 
           LIMIT 1 FOR UPDATE`, [duena, tel10]);
       let destino = previa || null;
       if (!destino) {
-        if (!acc.inscrito_at && !visitas && !puntos) { resumen.sinNada++; continue; }
+        if (!acc.inscrito_at && !visitas && !puntos && !cupones) { resumen.sinNada++; continue; }
         const { rows: [creada] } = await client.query(
           `INSERT INTO rewards_accounts (telefono, tenant_id, nombre, inscrito_at, inscripcion_origen, inscrito_por)
            VALUES ($1, $2, $3, $4, $5, $6)
@@ -191,6 +195,15 @@ export async function unirSucursal({ negocioId, programaNegocioId, superadminId 
         });
         await client.query('UPDATE rewards_accounts SET puntos_balance = 0, updated_at = NOW() WHERE id = $1', [acc.id]);
         resumen.puntos += puntos;
+      }
+      if (cupones > 0) {
+        // 188: el cupón viaja tal cual (su foto, cuándo y dónde se ganó). Al
+        // separar se queda con la dueña, como las visitas.
+        await client.query(
+          `UPDATE rewards_cupones SET account_id = $2, tenant_id = $3
+            WHERE account_id = $1 AND canjeado_at IS NULL AND revocado_at IS NULL`,
+          [acc.id, destino.id, duena]);
+        resumen.cupones = (resumen.cupones || 0) + cupones;
       }
     }
     resumen.personas = personas.size;

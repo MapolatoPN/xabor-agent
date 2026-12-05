@@ -115,23 +115,159 @@ const redondear2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
  * ya tiene premio y cuántas le faltan. `sellos` es lo que se pinta (nunca más
  * que la meta: con 12 visitas la tarjeta está llena y tiene un premio).
  */
-export function estadoVisitas(visitasBalance, config) {
+//
+// 188 (escalera): `filas` son los cupones de escalón guardados y vigentes de
+// la persona (rewards_cupones). El premio final se sigue sacando del saldo:
+// uno por vuelta completa. Sin escalones y sin cupones guardados, todo sale
+// como antes de la 188 (mismos campos y valores); lo nuevo va en `escalera`,
+// `escalones`, `siguiente` y `cupones`.
+//   · Sin escalones: la tarjeta de siempre (llena mientras el premio espera).
+//   · Con escalones: `sellos` es la posición en la vuelta (saldo % meta): la
+//     tarjeta vuelve a 0 aunque el premio final siga en la lista de cupones.
+export function estadoVisitas(visitasBalance, config, filas = []) {
   const meta = Math.max(1, parseInt(config?.visitas_meta, 10) || 10);
   const visitas = Math.max(0, parseInt(visitasBalance, 10) || 0);
-  const premios = Math.floor(visitas / meta);
+  const finales = Math.floor(visitas / meta);
   const info = premioVisitas(config);
+  const intermedios = escalonesDe(config, meta);
+  const guardados = (Array.isArray(filas) ? filas : []).map(cuponDeFila);
+  const escalera = intermedios.length > 0;
+  let sellos = Math.min(visitas, meta);
+  let faltan = finales > 0 ? 0 : meta - visitas;
+  let siguiente = null;
+  if (escalera) {
+    const posicion = visitas % meta;
+    const prox = intermedios.find((s) => s.visitas > posicion) || { visitas: meta, premio: info, final: true };
+    sellos = posicion;
+    faltan = prox.visitas - posicion;
+    siguiente = { visitas: prox.visitas, faltan, premio: prox.premio, final: !!prox.final };
+  }
   return {
     visitas,
     meta,
-    premios,
-    sellos: Math.min(visitas, meta),
-    faltan: premios > 0 ? 0 : meta - visitas,
+    premios: finales + guardados.length,
+    sellos,
+    faltan,
     // El monto en pesos del cupón de tipo 'pesos' (183). Con otro tipo (187)
     // no hay un monto fijo: lo dice `premioInfo` y se calcula en la venta.
     premio: info.tipo === 'pesos' ? info.monto : 0,
     premioInfo: info,
     compraMinima: redondear2(config?.visitas_compra_minima),
+    escalera,
+    escalones: [
+      ...intermedios.map((s) => ({ escalon: s.escalon, visitas: s.visitas, premio: s.premio })),
+      { escalon: 'final', visitas: meta, premio: info, final: true },
+    ],
+    siguiente,
+    // Primero los finales (el que se cobra si nadie elige), luego los de
+    // escalón, del más viejo al más nuevo.
+    cupones: [
+      ...Array.from({ length: finales }, () => ({ id: 'final', visitas: meta, premio: info, final: true })),
+      ...guardados,
+    ],
   };
+}
+
+// ─── Escalera de premios (migración 188) ─────────────────────────────────────
+// Hasta 3 escalones ANTES del premio final. Cada uno: { visitas, tipo, monto,
+// porcentaje, tope, productos, nombre }. El final sigue en las columnas de
+// siempre (183/187). Ver docs/rewards-escalera-premios.md.
+export const ESCALONES_MAX = 3;
+export const PRODUCTOS_POR_CUPON_MAX = 5;
+
+/**
+ * ¿La tarjeta se muestra con escalera? Con escalones, o con un cupón de
+ * escalón guardado aunque el negocio ya los haya quitado. Sin eso, la tarjeta
+ * (y los pases) de siempre. `v` = estadoVisitas.
+ */
+export function conEscalera(v) {
+  return !!v && (!!v.escalera || (Array.isArray(v.cupones) && v.cupones.some((c) => !c.final)));
+}
+
+/** El siguiente premio { nombre, faltan, condicion }, o null con la tarjeta llena. */
+export function siguientePremioDe(v) {
+  if (v?.siguiente) return { nombre: v.siguiente.premio.nombre, faltan: v.siguiente.faltan, condicion: v.siguiente.premio.condicion || null };
+  if (v?.faltan > 0) return { nombre: v.premioInfo?.nombre || '', faltan: v.faltan, condicion: v.premioInfo?.condicion || null };
+  return null;
+}
+
+/** Los escalones válidos de la configuración, ordenados por visitas. */
+export function escalonesDe(config, meta = Math.max(1, parseInt(config?.visitas_meta, 10) || 10)) {
+  const crudos = Array.isArray(config?.visitas_escalones) ? config.visitas_escalones : [];
+  return crudos
+    .map((s) => ({ visitas: parseInt(s?.visitas, 10), crudo: s }))
+    .filter((s) => Number.isInteger(s.visitas) && s.visitas >= 1 && s.visitas < meta)
+    .sort((a, b) => a.visitas - b.visitas)
+    .slice(0, ESCALONES_MAX)
+    .map((s, i) => ({ escalon: i + 1, visitas: s.visitas, premio: armarPremio(s.crudo), crudo: s.crudo }));
+}
+
+/** Un cupón de escalón guardado, con su premio armado desde su foto. */
+function cuponDeFila(f) {
+  return {
+    id: Number(f.id),
+    escalon: Number(f.escalon),
+    visitas: Number(f.visitas),
+    premio: armarPremio(f.premio || {}),
+    ganado_at: f.ganado_at || null,
+    final: false,
+  };
+}
+
+/** Los cupones de escalón vigentes (ni cobrados ni revocados) de una cuenta. */
+export async function cuponesVigentes(ejecutor, accountId) {
+  if (!accountId) return [];
+  const { rows } = await (ejecutor || pool).query(
+    `SELECT id, escalon, visitas, premio, ganado_at FROM rewards_cupones
+      WHERE account_id = $1 AND canjeado_at IS NULL AND revocado_at IS NULL
+      ORDER BY ganado_at, id`, [accountId]);
+  return rows;
+}
+
+/** estadoVisitas de una cuenta, con sus cupones de escalón guardados. */
+export async function estadoVisitasDeCuenta(cuenta, config, ejecutor = pool) {
+  const filas = cuenta?.id ? await cuponesVigentes(ejecutor, cuenta.id) : [];
+  return estadoVisitas(cuenta?.visitas_balance, config, filas);
+}
+
+/**
+ * Da los cupones de los escalones que cruza el saldo al pasar de `anterior`
+ * a `posterior` (una visita o un ajuste a mano). Cada cupón guarda la foto de
+ * su premio. Devuelve los cupones creados (armados).
+ */
+async function darCuponesDeEscalon(client, { config, cuenta, programa, anterior, posterior, folio = null, movimientoId = null, sucursal = null }) {
+  if (!config || !esModoVisitas(config)) return [];
+  const meta = Math.max(1, parseInt(config?.visitas_meta, 10) || 10);
+  const intermedios = escalonesDe(config, meta);
+  if (!intermedios.length || !(posterior > anterior)) return [];
+  const creados = [];
+  for (let v = anterior + 1; v <= posterior; v++) {
+    const posicion = v % meta;
+    for (const s of intermedios) {
+      if (s.visitas !== posicion) continue;
+      const foto = fotoDeEscalon(s.crudo);
+      const { rows: [fila] } = await client.query(
+        `INSERT INTO rewards_cupones
+           (tenant_id, account_id, escalon, visitas, premio, ganado_folio, ganado_movimiento_id, ganado_sucursal)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         RETURNING id, escalon, visitas, premio, ganado_at`,
+        [String(programa), cuenta.id, s.escalon, s.visitas, JSON.stringify(foto), folio, movimientoId, sucursal ? String(sucursal) : null]);
+      creados.push(cuponDeFila(fila));
+    }
+  }
+  return creados;
+}
+
+/** Solo lo que el tipo usa: es la foto que conserva el cupón. */
+function fotoDeEscalon(s) {
+  const tipo = TIPOS_PREMIO.includes(s?.tipo) ? s.tipo : 'pesos';
+  const foto = { visitas: parseInt(s?.visitas, 10), tipo };
+  if (tipo === 'pesos') foto.monto = redondear2(s?.monto);
+  if (tipo === 'porcentaje') { foto.porcentaje = redondear2(s?.porcentaje); foto.tope = redondear2(s?.tope); }
+  if (tipo === 'producto') foto.productos = (Array.isArray(s?.productos) ? s.productos : []).map((x) => String(x || '').trim()).filter(Boolean);
+  const nombre = String(s?.nombre || '').trim();
+  if (nombre) foto.nombre = nombre;
+  return foto;
 }
 
 // ─── El premio de la tarjeta, a la medida (migración 187) ────────────────────
@@ -167,12 +303,46 @@ export function claveProducto(nombre) {
  *   condicion  la letra chica: el tope del porcentaje o el producto
  */
 export function premioVisitas(config) {
-  const tipo = TIPOS_PREMIO.includes(config?.visitas_premio_tipo) ? config.visitas_premio_tipo : 'pesos';
-  const monto = redondear2(config?.visitas_premio);
-  const porcentaje = redondear2(config?.visitas_premio_porcentaje);
-  const tope = redondear2(config?.visitas_premio_tope);
-  const producto = String(config?.visitas_premio_producto || '').trim();
-  const propio = String(config?.visitas_premio_nombre || '').trim().slice(0, PREMIO_NOMBRE_MAX);
+  return armarPremio({
+    tipo: config?.visitas_premio_tipo,
+    monto: config?.visitas_premio,
+    porcentaje: config?.visitas_premio_porcentaje,
+    tope: config?.visitas_premio_tope,
+    // 188: el premio final puede valer por varios platillos.
+    productos: productosDelPremio(config?.visitas_premio_productos, config?.visitas_premio_producto),
+    nombre: config?.visitas_premio_nombre,
+  });
+}
+
+/** Los platillos de un premio: la lista (188) si trae 2 o más, si no el de la 187. */
+function productosDelPremio(lista, uno) {
+  const limpios = (Array.isArray(lista) ? lista : []).map((x) => String(x || '').trim()).filter(Boolean);
+  if (limpios.length >= 2) return limpios;
+  const u = String(uno || limpios[0] || '').trim();
+  return u ? [u] : [];
+}
+
+/** «A», «A o B», «A, B o C». */
+function listaO(nombres) {
+  if (nombres.length <= 1) return nombres[0] || '';
+  return `${nombres.slice(0, -1).join(', ')} o ${nombres[nombres.length - 1]}`;
+}
+
+/**
+ * Un premio (el final o el de un escalón) a partir de sus datos crudos:
+ * { tipo, monto, porcentaje, tope, productos, nombre }. Con un solo platillo
+ * sale exactamente como el premio de la 187; con varios, `producto` es la
+ * lista legible («Chilaquiles Sencillos o Chilaquiles Mixtos») y `productos`
+ * el arreglo para emparejar con la venta.
+ */
+export function armarPremio(datos) {
+  const tipo = TIPOS_PREMIO.includes(datos?.tipo) ? datos.tipo : 'pesos';
+  const monto = redondear2(datos?.monto);
+  const porcentaje = redondear2(datos?.porcentaje);
+  const tope = redondear2(datos?.tope);
+  const lista = (Array.isArray(datos?.productos) ? datos.productos : []).map((x) => String(x || '').trim()).filter(Boolean);
+  const producto = listaO(lista);
+  const propio = String(datos?.nombre || '').trim().slice(0, PREMIO_NOMBRE_MAX);
   let auto, corto, condicion = null;
   if (tipo === 'porcentaje') {
     auto = `${porcentajeTexto(porcentaje)} de descuento`;
@@ -196,7 +366,15 @@ export function premioVisitas(config) {
     porcentaje: tipo === 'porcentaje' ? porcentaje : null,
     tope: tipo === 'porcentaje' ? tope : null,
     producto: tipo === 'producto' ? producto : null,
+    // 188: solo con varios platillos (con uno, el objeto es el de la 187).
+    ...(tipo === 'producto' && lista.length > 1 ? { productos: lista } : {}),
   };
+}
+
+/** Los platillos con los que se empareja un cupón de producto. */
+export function productosDeCupon(p) {
+  if (Array.isArray(p?.productos) && p.productos.length) return p.productos;
+  return p?.producto ? [p.producto] : [];
 }
 
 /** «cupón de $100» (el de siempre) o «cupón «Café americano gratis»». */
@@ -230,15 +408,20 @@ export function montoPremioEnVenta(p, venta) {
     return monto > 0 ? { monto, cabe: true } : { monto: 0, cabe: false, motivo: 'La venta está en $0' };
   }
   if (p.tipo === 'producto') {
-    const clave = claveProducto(p.producto);
-    let precio = 0;
+    // Por platillo, el precio de una pieza (el mayor de sus renglones, como
+    // desde la 187). Con varios platillos en la venta (188), el más barato.
+    const claves = new Set(productosDeCupon(p).map(claveProducto).filter(Boolean));
+    const porPlatillo = new Map();
     for (const it of items) {
-      if (!clave || claveProducto(it?.nombre) !== clave) continue;
+      const clave = claveProducto(it?.nombre);
+      if (!clave || !claves.has(clave)) continue;
       const base = Number(it?.precio_base);
       const unitario = Number(it?.precio_unitario);
       const v = Number.isFinite(base) && base > 0 ? base : (Number.isFinite(unitario) ? unitario : 0);
-      if (v > precio) precio = v;
+      if (v > (porPlatillo.get(clave) || 0)) porPlatillo.set(clave, v);
     }
+    const validos = [...porPlatillo.values()].filter((v) => v > 0);
+    const precio = validos.length ? Math.min(...validos) : 0;
     if (!(precio > 0)) return { monto: 0, cabe: false, motivo: `Agrega ${p.producto} a la venta para usar el cupón` };
     const monto = redondear2(Math.min(precio, total));
     return monto > 0 ? { monto, cabe: true } : { monto: 0, cabe: false, motivo: 'La venta está en $0' };
@@ -250,20 +433,38 @@ export function montoPremioEnVenta(p, venta) {
 }
 
 /** El precio de menú de un producto en una sucursal, por nombre (o null). */
-async function precioMenuPorNombre(negocioId, nombre) {
-  const clave = claveProducto(nombre);
-  if (!clave) return null;
+/** Los precios de menú de una sucursal, por clave de producto (una lectura). */
+async function preciosMenuPorClave(negocioId) {
   const { rows } = await pool.query(
     `SELECT nombre, precio, disponible FROM menu_productos WHERE negocio_id = $1`, [negocioId]);
-  let mejor = null;
+  const mejores = new Map();
   for (const r of rows) {
-    if (claveProducto(r.nombre) !== clave) continue;
+    const clave = claveProducto(r.nombre);
+    if (!clave) continue;
     const precio = Number(r.precio);
     if (!Number.isFinite(precio) || precio <= 0) continue;
     // Un producto disponible gana sobre uno apagado con el mismo nombre.
-    if (!mejor || (r.disponible !== false && mejor.disponible === false)) mejor = { precio, disponible: r.disponible };
+    const mejor = mejores.get(clave);
+    if (!mejor || (r.disponible !== false && mejor.disponible === false)) mejores.set(clave, { precio, disponible: r.disponible });
   }
-  return mejor ? redondear2(mejor.precio) : null;
+  return new Map([...mejores].map(([k, v]) => [k, redondear2(v.precio)]));
+}
+
+/**
+ * Cuánto descuenta un cupón en la caja, ANTES de que exista la venta: con los
+ * nombres del carrito y el precio de menú de la sucursal (nunca el de la
+ * pantalla). Con varios platillos del cupón en el carrito, el más barato.
+ */
+async function calculoCuponEnCaja(p, total, productosCarrito, precios) {
+  if (p.tipo !== 'producto') return montoPremioEnVenta(p, { total, items: [] });
+  const enCarrito = new Set((Array.isArray(productosCarrito) ? productosCarrito : []).map(claveProducto));
+  const presentes = productosDeCupon(p).filter((n) => enCarrito.has(claveProducto(n)));
+  if (!presentes.length) return { monto: 0, cabe: false, motivo: `Agrega ${p.producto} a la venta para usar el cupón` };
+  const items = presentes
+    .map((n) => ({ nombre: n, precio_base: precios.get(claveProducto(n)), cantidad: 1 }))
+    .filter((it) => it.precio_base != null);
+  if (!items.length) return { monto: 0, cabe: false, motivo: `${listaO(presentes)} no está en el menú de esta sucursal` };
+  return montoPremioEnVenta(p, { total, items });
 }
 
 // ─── Identidad: inscrito e identificado (saneamiento, fase 3) ────────────────
@@ -513,7 +714,9 @@ export async function obtenerConfig(tenantId = DEFAULT_TENANT) {
 const CAMPOS_VISITAS = ['modo', 'visitas_meta', 'visitas_premio', 'visitas_compra_minima',
   // 187: el premio a la medida.
   'visitas_premio_tipo', 'visitas_premio_porcentaje', 'visitas_premio_tope',
-  'visitas_premio_producto', 'visitas_premio_nombre'];
+  'visitas_premio_producto', 'visitas_premio_nombre',
+  // 188: la escalera y los varios platillos del premio final.
+  'visitas_escalones', 'visitas_premio_productos'];
 
 const CAMPOS_CONFIG_PERMITIDOS = [
   'nombre_programa','activo','monto_por_punto','puntos_por_peso',
@@ -578,6 +781,21 @@ export function normalizarConfigVisitas(datos) {
     if (t && t.length > PREMIO_NOMBRE_MAX) throw new RewardsError(`El nombre del cupón es de máximo ${PREMIO_NOMBRE_MAX} letras`, 'PREMIO_NOMBRE_INVALIDO');
     r.visitas_premio_nombre = t;
   }
+  // 188: varios platillos en el premio final. Con uno solo se guarda como
+  // siempre (visitas_premio_producto) y la lista queda vacía: así un negocio
+  // con un platillo sigue idéntico. Con 2 a 5, la lista, y el primero también
+  // en visitas_premio_producto (lo pide la CHECK de la 187).
+  if ('visitas_premio_productos' in d) {
+    const lista = normalizarListaProductos(d.visitas_premio_productos, 'PREMIO_PRODUCTOS_INVALIDOS');
+    if (lista.length >= 2) {
+      r.visitas_premio_productos = lista;
+      r.visitas_premio_producto = lista[0];
+    } else {
+      r.visitas_premio_productos = null;
+      if (lista.length === 1) r.visitas_premio_producto = lista[0];
+    }
+  }
+  if ('visitas_escalones' in d) r.visitas_escalones = normalizarEscalones(d.visitas_escalones);
   if ('visitas_premio_tipo' in d) {
     if (!TIPOS_PREMIO.includes(d.visitas_premio_tipo)) throw new RewardsError('El cupón es en pesos, en porcentaje o un producto gratis', 'PREMIO_TIPO_INVALIDO');
     r.visitas_premio_tipo = d.visitas_premio_tipo;
@@ -589,6 +807,81 @@ export function normalizarConfigVisitas(datos) {
     }
   }
   return r;
+}
+
+/** De 0 a 5 platillos, sin repetir (sin acentos ni mayúsculas). */
+function normalizarListaProductos(valor, codigo) {
+  if (valor === null || valor === undefined || valor === '') return [];
+  if (!Array.isArray(valor)) throw new RewardsError('Los platillos del cupón van en una lista', codigo);
+  const lista = [];
+  const vistos = new Set();
+  for (const x of valor) {
+    const t = String(x ?? '').trim().replace(/\s+/g, ' ');
+    if (!t) continue;
+    if (t.length > 150) throw new RewardsError('El nombre del platillo es demasiado largo', codigo);
+    const clave = claveProducto(t);
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    lista.push(t);
+  }
+  if (lista.length > PRODUCTOS_POR_CUPON_MAX) {
+    throw new RewardsError(`Un cupón vale por máximo ${PRODUCTOS_POR_CUPON_MAX} platillos`, codigo);
+  }
+  return lista;
+}
+
+/**
+ * Los escalones antes del premio final (188), ya validados: de 0 a 3, con
+ * visitas distintas y en orden. Que queden ANTES de la meta lo revisa
+ * actualizarConfig, que conoce la meta guardada. Devuelve null sin escalones.
+ */
+export function normalizarEscalones(valor) {
+  if (valor === null || valor === undefined || valor === '') return null;
+  if (!Array.isArray(valor)) throw new RewardsError('Los escalones van en una lista', 'ESCALONES_INVALIDOS');
+  if (valor.length > ESCALONES_MAX) {
+    throw new RewardsError(`Puedes poner hasta ${ESCALONES_MAX} premios antes del final`, 'ESCALONES_INVALIDOS');
+  }
+  const vacio = (v) => v === null || v === undefined || String(v).trim() === '';
+  const salida = valor.map((s, i) => {
+    const n = i + 1;
+    const visitas = Number(s?.visitas);
+    if (!Number.isInteger(visitas) || visitas < 1 || visitas > 49) {
+      throw new RewardsError(`Premio ${n}: las visitas van de 1 a 49`, 'ESCALON_VISITAS_INVALIDAS');
+    }
+    if (!TIPOS_PREMIO.includes(s?.tipo)) {
+      throw new RewardsError(`Premio ${n}: es en pesos, en porcentaje o un platillo gratis`, 'ESCALON_TIPO_INVALIDO');
+    }
+    const e = { visitas, tipo: s.tipo };
+    if (s.tipo === 'pesos') {
+      const m = redondear2(s.monto);
+      if (!(m > 0) || m > 100000) throw new RewardsError(`Premio ${n}: el descuento debe ser de más de $0`, 'ESCALON_MONTO_INVALIDO');
+      e.monto = m;
+    } else if (s.tipo === 'porcentaje') {
+      const p = redondear2(s.porcentaje);
+      if (!(p >= 1 && p <= 100)) throw new RewardsError(`Premio ${n}: el porcentaje va de 1 a 100`, 'ESCALON_PORCENTAJE_INVALIDO');
+      const t = redondear2(s.tope);
+      if (vacio(s.tope) || !(t > 0) || t > 100000) throw new RewardsError(`Premio ${n}: el porcentaje necesita su tope en pesos`, 'ESCALON_TOPE_INVALIDO');
+      e.porcentaje = p;
+      e.tope = t;
+    } else {
+      const lista = normalizarListaProductos(s.productos, 'ESCALON_PRODUCTO_INVALIDO');
+      if (!lista.length) throw new RewardsError(`Premio ${n}: elige el platillo que sale gratis`, 'ESCALON_PRODUCTO_FALTA');
+      e.productos = lista;
+    }
+    if (!vacio(s.nombre)) {
+      const t = String(s.nombre).trim().replace(/\s+/g, ' ');
+      if (t.length > PREMIO_NOMBRE_MAX) throw new RewardsError(`Premio ${n}: el nombre es de máximo ${PREMIO_NOMBRE_MAX} letras`, 'ESCALON_NOMBRE_INVALIDO');
+      e.nombre = t;
+    }
+    return e;
+  });
+  salida.sort((a, b) => a.visitas - b.visitas);
+  for (let i = 1; i < salida.length; i++) {
+    if (salida[i].visitas === salida[i - 1].visitas) {
+      throw new RewardsError('Dos premios no pueden caer en la misma visita', 'ESCALON_VISITAS_REPETIDAS');
+    }
+  }
+  return salida.length ? salida : null;
 }
 
 /**
@@ -658,6 +951,17 @@ export async function actualizarConfig(negocioId = DEFAULT_TENANT, datos) {
   Object.assign(limpio, normalizarConfigVisitas(
     Object.fromEntries(campos.filter((c) => CAMPOS_VISITAS.includes(c)).map((c) => [c, datos[c]]))));
 
+  // jsonb (188): pg mandaría un arreglo de JS como arreglo de Postgres.
+  for (const c of ['visitas_escalones', 'visitas_premio_productos']) {
+    if (campos.includes(c)) limpio[c] = limpio[c] == null ? null : JSON.stringify(limpio[c]);
+  }
+  // Lo que normalizarConfigVisitas derivó (el primer platillo de la lista)
+  // también se guarda aunque no viniera en `datos`.
+  if (campos.includes('visitas_premio_productos') && !campos.includes('visitas_premio_producto')
+      && limpio.visitas_premio_producto !== undefined) {
+    campos.push('visitas_premio_producto');
+  }
+
   const valores = campos.map(c => limpio[c]);
   const columnas = ['tenant_id', ...campos].join(', ');
   const marcadores = ['$1', ...campos.map((_, i) => `$${i + 2}`)].join(', ');
@@ -667,7 +971,19 @@ export async function actualizarConfig(negocioId = DEFAULT_TENANT, datos) {
   try {
     await client.query('BEGIN');
     const { rows: [previa] } = await client.query(
-      'SELECT activo, vigencia_dias, vigencia_desde FROM rewards_config WHERE tenant_id = $1 FOR UPDATE', [tenantId]);
+      'SELECT activo, vigencia_dias, vigencia_desde, visitas_meta, visitas_escalones FROM rewards_config WHERE tenant_id = $1 FOR UPDATE', [tenantId]);
+    // 188: cada escalón va ANTES del premio final. Se revisa con la meta y
+    // los escalones que quedarían guardados (los nuevos o los de antes).
+    if (campos.includes('visitas_escalones') || campos.includes('visitas_meta')) {
+      const meta = campos.includes('visitas_meta') ? limpio.visitas_meta : (parseInt(previa?.visitas_meta, 10) || 10);
+      const escalones = campos.includes('visitas_escalones')
+        ? (limpio.visitas_escalones == null ? [] : JSON.parse(limpio.visitas_escalones))
+        : (Array.isArray(previa?.visitas_escalones) ? previa.visitas_escalones : []);
+      const fuera = escalones.find((s) => !(parseInt(s?.visitas, 10) < meta));
+      if (fuera) {
+        throw new RewardsError(`El premio de la visita ${fuera.visitas} debe ir antes del premio final (visita ${meta})`, 'ESCALON_FUERA_DE_META');
+      }
+    }
     const { rows: [guardada] } = await client.query(
       `INSERT INTO rewards_config (${columnas})
        VALUES (${marcadores})
@@ -1019,7 +1335,8 @@ async function acumularVisita({ folio, pedido, tenantId, sucursal = tenantId, co
           folio_venta, usuario, motivo, metadata, sucursal_id)
        VALUES ($1, $2, 'visita', 1, $3, $4, $5, 'sistema', 'Visita por compra', $6, $7)
        ON CONFLICT (tenant_id, folio_venta, tipo)
-         WHERE tipo IN ('visita', 'premio') DO NOTHING`,
+         WHERE tipo IN ('visita', 'premio') DO NOTHING
+       RETURNING id`,
       [cuenta.id, tenantId, anterior, posterior, folio,
         JSON.stringify({ total_venta: pedido.total, canal, cliente: cuenta.telefono, unidad: 'visitas' }),
         String(sucursal)]);
@@ -1033,10 +1350,16 @@ async function acumularVisita({ folio, pedido, tenantId, sucursal = tenantId, co
           SET visitas_balance = $1, visitas_total = visitas_total + 1, updated_at = NOW()
         WHERE id = $2`,
       [posterior, cuenta.id]);
+    // 188: si esta visita deja la tarjeta en un escalón, su cupón se guarda
+    // en la misma transacción (si la visita no queda, el cupón tampoco).
+    const ganados = await darCuponesDeEscalon(client, {
+      config, cuenta, programa: tenantId, anterior, posterior,
+      folio, movimientoId: mov.rows[0]?.id || null, sucursal,
+    });
+    const e = estadoVisitas(posterior, config, await cuponesVigentes(client, cuenta.id));
     await client.query('COMMIT');
 
-    const e = estadoVisitas(posterior, config);
-    console.log(`[Rewards] ✅ ${folio} — ${telefono} +1 visita → ${e.sellos}/${e.meta}${e.premios ? ' (premio listo)' : ''}`);
+    console.log(`[Rewards] ✅ ${folio} — ${telefono} +1 visita → ${e.sellos}/${e.meta}${e.premios ? ' (premio listo)' : ''}${ganados.length ? ` (cupón de escalón: ${ganados.map((g) => g.premio.nombre).join(', ')})` : ''}`);
 
     // Aviso por WhatsApp con las credenciales PROPIAS del negocio, igual que
     // el de puntos (nunca el caché global del bot). Si no hay, se omite.
@@ -1048,10 +1371,11 @@ async function acumularVisita({ folio, pedido, tenantId, sucursal = tenantId, co
         return;
       }
       const { enviarMensaje } = await import('../channels/whatsapp-meta.js');
-      return enviarMensaje(telefono, textoVisitaSumada(config, e), credenciales);
+      return enviarMensaje(telefono, textoVisitaSumada(config, e, ganados), credenciales);
     })().catch(err => console.error(`[Rewards] Error enviando el aviso de visita (folio ${folio}):`, err.message));
 
-    return { visitas: 1, visitasBalance: posterior, telefono, premioListo: e.premios > 0 };
+    return { visitas: 1, visitasBalance: posterior, telefono, premioListo: e.premios > 0,
+      ...(ganados.length ? { cuponesGanados: ganados.map((g) => ({ id: g.id, nombre: g.premio.nombre })) } : {}) };
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     if (err.code === '23505') {
@@ -1096,26 +1420,24 @@ export async function disponibleEnCaja(cuenta, totalVenta, config, tenantId = DE
     const saldo = parseInt(cuenta?.puntos_balance, 10) || 0;
     return { puntos_balance: saldo, ...calcularBloquesDisponibles(saldo, total, config) };
   }
-  const e = estadoVisitas(cuenta?.visitas_balance, config);
+  // 188: los cupones de escalón guardados de la persona.
+  const filas = cuenta?.id ? await cuponesVigentes(pool, cuenta.id) : [];
+  const e = estadoVisitas(cuenta?.visitas_balance, config, filas);
   const yaHoy = cuenta?.id ? await visitaDeHoy(pool, cuenta.id) : false;
-  const p = e.premioInfo;
+  const sucursal = String(tenantId);
+  let precios = null;
+  const preciosDeSucursal = async () => (precios ||= await preciosMenuPorClave(sucursal));
+  const calcular = async (p) => calculoCuponEnCaja(p, total, opciones?.productos,
+    p.tipo === 'producto' && productosDeCupon(p).some((n) => (opciones?.productos || []).some((c) => claveProducto(c) === claveProducto(n)))
+      ? await preciosDeSucursal() : new Map());
+  // El cupón que se cobra si nadie elige: el final si hay, si no el de escalón
+  // más viejo (el primero de la lista). Sin cupones, el final de siempre.
+  const elegido = e.cupones[0] || null;
+  const p = elegido ? elegido.premio : e.premioInfo;
   const disponible = e.premios > 0;
-  let calculo = { monto: p.tipo === 'pesos' ? e.premio : 0, cabe: false };
-  if (disponible) {
-    if (p.tipo === 'producto') {
-      const enCarrito = (Array.isArray(opciones?.productos) ? opciones.productos : [])
-        .some((n) => claveProducto(n) === claveProducto(p.producto));
-      const precio = enCarrito ? await precioMenuPorNombre(String(tenantId), p.producto) : null;
-      calculo = !enCarrito
-        ? { monto: 0, cabe: false, motivo: `Agrega ${p.producto} a la venta para usar el cupón` }
-        : precio == null
-          ? { monto: 0, cabe: false, motivo: `${p.producto} no está en el menú de esta sucursal` }
-          : montoPremioEnVenta(p, { total, items: [{ nombre: p.producto, precio_base: precio, cantidad: 1 }] });
-    } else {
-      calculo = montoPremioEnVenta(p, { total, items: [] });
-    }
-  }
-  return {
+  let calculo = { monto: p.tipo === 'pesos' ? p.monto : 0, cabe: false };
+  if (disponible) calculo = await calcular(p);
+  const respuesta = {
     puntos_balance: 0, bloques: 0, puntos: 0, valor: 0,
     modo: 'visitas',
     visitas: e.visitas,
@@ -1132,6 +1454,37 @@ export async function disponibleEnCaja(cuenta, totalVenta, config, tenantId = DE
     ya_visito_hoy: yaHoy,
     suma_visita: !yaHoy && total + 0.009 >= e.compraMinima,
   };
+  // 188: con escalera o con cupones de escalón guardados, la lista para que
+  // la cajera elija cuál usar (uno por venta). Sin eso, la respuesta es la
+  // de siempre, campo por campo.
+  if (e.escalera || filas.length) {
+    const finales = e.cupones.filter((c) => c.final).length;
+    const unicos = [
+      ...(finales ? [e.cupones.find((c) => c.final)] : []),
+      ...e.cupones.filter((c) => !c.final),
+    ];
+    respuesta.premio.cupon = elegido ? String(elegido.id) : null;
+    respuesta.cupones = [];
+    for (const c of unicos) {
+      const r = await calcular(c.premio);
+      respuesta.cupones.push({
+        id: String(c.id),
+        final: !!c.final,
+        escalon: c.final ? 'final' : c.escalon,
+        visitas: c.visitas,
+        ...(c.final ? { cantidad: finales } : {}),
+        tipo: c.premio.tipo, nombre: c.premio.nombre, clasico: c.premio.clasico,
+        condicion: c.premio.condicion,
+        ...(c.premio.tipo === 'producto' ? { productos: productosDeCupon(c.premio) } : {}),
+        monto: r.monto, cabe: !!r.cabe, ...(r.motivo ? { motivo: r.motivo } : {}),
+      });
+    }
+    respuesta.escalera = e.escalera;
+    respuesta.siguiente = e.siguiente
+      ? { visitas: e.siguiente.visitas, faltan: e.siguiente.faltan, final: e.siguiente.final, nombre: e.siguiente.premio.nombre }
+      : null;
+  }
+  return respuesta;
 }
 
 const pesos = (n) => {
@@ -1140,10 +1493,12 @@ const pesos = (n) => {
 };
 
 /** El texto del aviso de WhatsApp al sumar una visita. */
-export function textoVisitaSumada(config, e) {
+export function textoVisitaSumada(config, e, ganados = []) {
   const programa = config?.nombre_programa || 'Rewards';
   const p = e.premioInfo || premioVisitas(config);
-  if (e.premios > 0) {
+  // 188: con escalera, la tarjeta dice el escalón que se ganó o el que sigue.
+  if (e.escalera) return textoVisitaEscalera(programa, e, ganados);
+  if ((e.cupones ? e.cupones.some((c) => c.final) : e.premios > 0)) {
     return `🎉 ¡Completaste tu tarjeta de ${programa}! Llevas *${e.sellos} de ${e.meta} visitas*.\n\nTu ${cuponEnNegritas(p)} está listo: pídelo en caja en tu próxima visita.`;
   }
   return `🎉 ¡Sumaste una visita en ${programa}! Llevas *${e.sellos} de ${e.meta}*.\n\nTe ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu ${cuponDe(p)}.`;
@@ -1152,6 +1507,24 @@ export function textoVisitaSumada(config, e) {
 // «cupón de *$100*» (el de siempre) o «cupón *«Café americano gratis»*».
 function cuponEnNegritas(p) {
   return p.clasico ? `cupón de *${p.corto}*` : `cupón *«${p.nombre}»*`;
+}
+
+const faltanVisitas = (n) => (n === 1 ? 'falta *1 visita*' : `faltan *${n} visitas*`);
+
+// 188: el aviso de una visita con escalera. `ganados`: los cupones de escalón
+// que dio esta visita. Si la visita cerró la vuelta, el premio final quedó
+// listo y la tarjeta vuelve a empezar.
+function textoVisitaEscalera(programa, e, ganados) {
+  const sig = e.siguiente;
+  const siguiente = sig ? `\n\nTe ${faltanVisitas(sig.faltan)} para tu ${cuponDe(sig.premio)}.` : '';
+  if (ganados?.length) {
+    const g = ganados[0].premio;
+    return `🎉 ¡Ganaste tu ${cuponEnNegritas(g)} en ${programa}! Llevas *${e.sellos} de ${e.meta} visitas*.\n\nPídelo en caja en tu próxima visita.${siguiente}`;
+  }
+  if (e.visitas > 0 && e.visitas % e.meta === 0) {
+    return `🎉 ¡Completaste tu tarjeta de ${programa}!\n\nTu ${cuponEnNegritas(e.premioInfo)} está listo: pídelo en caja en tu próxima visita. Tu tarjeta vuelve a empezar.`;
+  }
+  return `🎉 ¡Sumaste una visita en ${programa}! Llevas *${e.sellos} de ${e.meta}*.${siguiente}`;
 }
 
 // ─── Estadísticas generales (panel admin) ────────────────────────────────────
@@ -1220,9 +1593,13 @@ export async function obtenerResumenRewards(tenantId = DEFAULT_TENANT) {
   let premiosListos = 0;
   if (esModoVisitas(config)) {
     const { meta } = estadoVisitas(0, config);
+    // 188: también quien tiene un cupón de escalón guardado.
     const { rows: [l] } = await pool.query(
       `WITH p AS (${sqlPersonasRewards('$1')})
-       SELECT count(*) FILTER (WHERE inscrito AND visitas >= $2)::int AS listos FROM p`,
+       SELECT count(*) FILTER (WHERE inscrito AND (visitas >= $2 OR EXISTS (
+                SELECT 1 FROM rewards_cupones c JOIN rewards_accounts a2 ON a2.id = c.account_id
+                 WHERE a2.tenant_id = $1 AND ${SQL_TEL10('a2')} = p.tel10
+                   AND c.canjeado_at IS NULL AND c.revocado_at IS NULL)))::int AS listos FROM p`,
       [programa.programaId, meta]);
     premiosListos = l?.listos || 0;
   }
@@ -1461,8 +1838,12 @@ export async function registrarCanje(folio, telefono, puntosACanjear, usuario, t
   const sucursal = String(tenantId);
   const programa = await programaRewards(sucursal);
 
-  const tipo = opciones?.tipo != null ? opciones.tipo : await tipoCanjePendiente(folio, sucursal);
-  if (tipo === 'premio') return registrarPremio(folio, telefono, usuario, sucursal, config, programa);
+  // 188: `opciones.cupon` (o el que la caja reservó) dice qué cupón se cobra:
+  // 'final', el id de un cupón de escalón, o nada (el de siempre).
+  const pendiente = opciones?.tipo != null ? null : await canjePendiente(folio, sucursal);
+  const tipo = opciones?.tipo != null ? opciones.tipo : pendiente.tipo;
+  const cupon = opciones?.cupon != null ? opciones.cupon : (pendiente?.cupon ?? null);
+  if (tipo === 'premio') return registrarPremio(folio, telefono, usuario, sucursal, config, programa, cupon);
   if (tipo !== 'puntos') throw new Error('Tipo de canje inválido');
 
   // Modo visitas: no se canjean puntos (van separados; quedan guardados).
@@ -1576,13 +1957,25 @@ async function estamparCanjeEnPedido(client, folio, tenantId, { monto, puntos, s
     [folio, tenantId, JSON.stringify(parche)]);
 }
 
-// Lo que la caja reservó para un pedido por cobrar: 'premio' o 'puntos'.
-async function tipoCanjePendiente(folio, tenantId) {
+// Lo que la caja reservó para un pedido por cobrar: 'premio' o 'puntos', y
+// (188) qué cupón, si la cajera eligió uno.
+async function canjePendiente(folio, tenantId) {
   const { rows: [p] } = await pool.query(
-    `SELECT datos->'rewards_pendiente'->>'tipo' AS tipo FROM pedidos_activos
+    `SELECT datos->'rewards_pendiente'->>'tipo' AS tipo,
+            datos->'rewards_pendiente'->>'cupon' AS cupon
+       FROM pedidos_activos
       WHERE folio = $1 AND negocio_id = $2`,
     [folio, tenantId]);
-  return p?.tipo === 'premio' ? 'premio' : 'puntos';
+  return { tipo: p?.tipo === 'premio' ? 'premio' : 'puntos', cupon: p?.cupon || null };
+}
+
+/** 'final', el id de un cupón de escalón, o null (el de siempre). Lo demás es inválido. */
+export function normalizarCuponCanje(valor) {
+  if (valor == null || valor === '') return null;
+  const s = String(valor).trim();
+  if (s === 'final') return 'final';
+  if (/^[1-9]\d{0,17}$/.test(s)) return s;
+  throw new RewardsError('Cupón inválido', 'CUPON_INVALIDO');
 }
 
 // ─── Cobrar el premio de visitas (migración 183) ─────────────────────────────
@@ -1597,12 +1990,17 @@ async function tipoCanjePendiente(folio, tenantId) {
 // 187: cuánto descuenta lo decide el tipo de premio contra la venta guardada
 // (montoPremioEnVenta): el de pesos igual que siempre; el porcentaje y el
 // producto, con los renglones que el servidor resolvió al crear la venta.
-async function registrarPremio(folio, telefono, usuario, tenantId, config, programa = String(tenantId)) {
+// 188: `cupon` = 'final' (el de siempre: descuenta `visitas_meta` visitas),
+// el id de un cupón de escalón guardado (no descuenta visitas: el cupón se
+// marca cobrado) o null: el final si hay, si no el de escalón más viejo.
+async function registrarPremio(folio, telefono, usuario, tenantId, config, programa = String(tenantId), cupon = null) {
+  const pedido = normalizarCuponCanje(cupon);
   const e0 = estadoVisitas(0, config);
   const meta = e0.meta;
-  const info = e0.premioInfo;
+  let info = e0.premioInfo;
   let monto = info.tipo === 'pesos' ? e0.premio : null;
-  if (info.tipo === 'pesos' && !(monto > 0)) throw new Error('El premio de visitas no está configurado');
+  if (pedido !== null && pedido !== 'final') monto = null;
+  else if (info.tipo === 'pesos' && !(monto > 0)) throw new Error('El premio de visitas no está configurado');
 
   const client = await pool.connect();
   try {
@@ -1622,6 +2020,25 @@ async function registrarPremio(folio, telefono, usuario, tenantId, config, progr
     }
 
     const anterior = parseInt(cuenta.visitas_balance, 10) || 0;
+    // 188: ¿cuál cupón? El de escalón se bloquea para que dos cajas no lo
+    // cobren a la vez.
+    let fila = null;
+    if (pedido !== 'final' && !(pedido === null && anterior >= meta)) {
+      const { rows: [f] } = await client.query(
+        `SELECT id, escalon, visitas, premio FROM rewards_cupones
+          WHERE account_id = $1 AND canjeado_at IS NULL AND revocado_at IS NULL
+            ${pedido === null ? '' : 'AND id = $2'}
+          ORDER BY ganado_at, id LIMIT 1 FOR UPDATE`,
+        pedido === null ? [cuenta.id] : [cuenta.id, pedido]);
+      if (!f && pedido !== null) throw new RewardsError('Ese cupón ya no está disponible', 'CUPON_NO_DISPONIBLE', 409);
+      fila = f || null;
+    }
+    if (fila) {
+      info = armarPremio(fila.premio || {});
+      monto = info.tipo === 'pesos' ? info.monto : null;
+      if (info.tipo === 'pesos' && !(monto > 0)) throw new Error('El cupón no tiene monto');
+      return await cobrarCuponDeEscalon(client, { folio, telefono, usuario, tenantId, programa, cuenta, fila, info, monto, anterior });
+    }
     if (anterior < meta) {
       throw new Error(`Le ${meta - anterior === 1 ? 'falta 1 visita' : `faltan ${meta - anterior} visitas`} para el premio`);
     }
@@ -1691,6 +2108,68 @@ async function registrarPremio(folio, telefono, usuario, tenantId, config, progr
   }
 }
 
+// 188: cobrar un cupón de escalón ya bloqueado (`fila`), dentro de la
+// transacción de registrarPremio. No mueve visitas: el cupón queda cobrado
+// con la venta y el movimiento que lo usaron. Mismas reglas de monto que el
+// final, contra la venta guardada. El premio por folio sigue siendo uno solo
+// (mismo índice único): una venta usa un cupón.
+async function cobrarCuponDeEscalon(client, { folio, telefono, usuario, tenantId, programa, cuenta, fila, info, monto, anterior }) {
+  const { rows: [pedidoActivo] } = await client.query(
+    `SELECT datos FROM pedidos_activos
+      WHERE folio = $1 AND negocio_id = $2 FOR UPDATE`,
+    [folio, tenantId]);
+  const totalVenta = Number(pedidoActivo?.datos?.total);
+  if (info.tipo === 'pesos') {
+    if (pedidoActivo && pedidoActivo.datos?.rewards_canje == null && Number.isFinite(totalVenta) && totalVenta + 0.009 < monto) {
+      throw new Error(`El cupón es de ${pesos(monto)}: la compra debe ser de al menos esa cantidad`);
+    }
+  } else {
+    if (!pedidoActivo) throw new Error('No se encontró la venta para calcular el cupón');
+    const r = montoPremioEnVenta(info, { total: totalVenta, items: pedidoActivo.datos?.items });
+    if (!r.cabe) throw new Error(r.motivo || 'El cupón no se puede usar en esta venta');
+    monto = r.monto;
+  }
+  const cupon = { id: Number(fila.id), escalon: Number(fila.escalon) };
+  const mov = await client.query(
+    `INSERT INTO rewards_movements
+       (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
+        folio_venta, usuario, motivo, metadata, sucursal_id)
+     VALUES ($1, $2, 'premio', 0, $3, $3, $4, $5, 'Cupón de escalón', $6, $7)
+     ON CONFLICT (tenant_id, folio_venta, tipo)
+       WHERE tipo IN ('visita', 'premio') DO NOTHING
+     RETURNING id`,
+    [cuenta.id, programa, anterior, folio, usuario || 'operador',
+      JSON.stringify({
+        monto_descuento: monto, visitas: 0, unidad: 'visitas',
+        cupon_id: String(cupon.id), escalon: cupon.escalon, escalon_visitas: Number(fila.visitas),
+        premio_tipo: info.tipo, premio: info.nombre,
+        ...(info.tipo === 'porcentaje' ? { porcentaje: info.porcentaje, tope: info.tope } : {}),
+        ...(info.tipo === 'producto' ? { producto: info.producto } : {}),
+      }), String(tenantId)]);
+  if (mov.rowCount === 0) {
+    await client.query('ROLLBACK');
+    console.log(`[Rewards] Premio duplicado ignorado — ${folio}`);
+    return null;
+  }
+  await client.query(
+    `UPDATE rewards_cupones
+        SET canjeado_at = NOW(), canjeado_folio = $2, canjeado_movimiento_id = $3, canjeado_sucursal = $4
+      WHERE id = $1`,
+    [cupon.id, folio, mov.rows[0].id, String(tenantId)]);
+  await client.query(
+    `UPDATE rewards_accounts
+        SET premios_canjeados_total = premios_canjeados_total + 1, updated_at = NOW()
+      WHERE id = $1`,
+    [cuenta.id]);
+  await estamparCanjeEnPedido(client, folio, tenantId, {
+    monto, puntos: 0, pedidoActivo: pedidoActivo || null,
+    snapshot: { tipo: 'premio', visitas: 0, puntos: 0, monto, usuario, premio: info.nombre, cupon },
+  });
+  await client.query('COMMIT');
+  console.log(`[Rewards] Cupón de escalón: ${folio} — ${telefono} cupón ${cupon.id} «${info.nombre}» (${pesos(monto)} desc)`);
+  return { tipo: 'premio', puntos: 0, visitas: 0, monto, balancePosterior: anterior, premio: info.nombre, cupon };
+}
+
 // ─── Consultar el canje ya registrado de un folio ────────────────────────────
 // Para cobros reintentados (reingeniería UX): registrarCanje es idempotente
 // por folio (idx_rewards_movements_no_dup) y devuelve null en el duplicado;
@@ -1716,6 +2195,8 @@ export async function obtenerCanjeDeFolio(folio, tenantId = DEFAULT_TENANT) {
       monto: parseFloat(meta.monto_descuento) || 0,
       usuario: rows[0].usuario || null,
       ...(meta.premio ? { premio: String(meta.premio) } : {}),
+      // 188: un cupón de escalón (no descontó visitas).
+      ...(meta.cupon_id ? { cupon: { id: Number(meta.cupon_id), escalon: Number(meta.escalon) || null } } : {}),
     };
   }
   return {
@@ -1795,6 +2276,7 @@ export async function revertirMovimientosFolio(folio, tenantId = DEFAULT_TENANT)
                   updated_at = NOW()
             WHERE id = $2`,
           [visPosterior, cuenta.id, mov.tipo === 'visita' ? 1 : 0, mov.tipo === 'premio' ? 1 : 0]);
+        await revertirCuponesDelMovimiento(client, mov, folio);
         continue;
       }
 
@@ -1853,6 +2335,37 @@ export async function revertirMovimientosFolio(folio, tenantId = DEFAULT_TENANT)
     throw e;
   } finally {
     client.release();
+  }
+}
+
+// 188: lo que una venta cancelada les hace a los cupones de escalón.
+//   · La visita que ganó un cupón que nadie usó: el cupón se revoca. Si ya se
+//     usó en otra venta, se queda usado (igual que una visita gastada en un
+//     premio no se cobra de vuelta).
+//   · El premio que usó un cupón: el cupón regresa a la persona, salvo que la
+//     visita que lo ganó también se haya cancelado (entonces queda revocado).
+async function revertirCuponesDelMovimiento(client, mov, folio) {
+  if (mov.tipo === 'visita') {
+    await client.query(
+      `UPDATE rewards_cupones
+          SET revocado_at = NOW(), revocado_motivo = $2
+        WHERE ganado_movimiento_id = $1 AND canjeado_at IS NULL AND revocado_at IS NULL`,
+      [mov.id, `Venta cancelada (${folio})`]);
+    return;
+  }
+  if (mov.tipo === 'premio') {
+    await client.query(
+      `UPDATE rewards_cupones c
+          SET canjeado_at = NULL, canjeado_folio = NULL, canjeado_movimiento_id = NULL, canjeado_sucursal = NULL,
+              revocado_at = CASE WHEN g.cancelada THEN NOW() END,
+              revocado_motivo = CASE WHEN g.cancelada THEN $2 END
+         FROM (SELECT c2.id, EXISTS (
+                 SELECT 1 FROM rewards_movements r
+                  WHERE r.tipo = 'visita_reverso'
+                    AND r.metadata->>'movimiento_original_id' = c2.ganado_movimiento_id::text) AS cancelada
+                 FROM rewards_cupones c2 WHERE c2.canjeado_movimiento_id = $1) g
+        WHERE c.id = g.id`,
+      [mov.id, `Se canceló la venta que lo ganó (cupón devuelto por ${folio})`]);
   }
 }
 
@@ -1940,19 +2453,30 @@ export async function ajustarVisitasManual(telefono, visitas, tipo, motivo, usua
 
     const anterior = parseInt(cuenta.visitas_balance, 10) || 0;
     const posterior = Math.max(0, anterior + (tipo === 'ajuste_positivo' ? n : -n));
-    await client.query(
+    const mov = await client.query(
       `INSERT INTO rewards_movements
          (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
           folio_venta, usuario, motivo, metadata, sucursal_id)
-       VALUES ($1, $2, 'visita_ajuste', $3, $4, $5, NULL, $6, $7, $8, $9)`,
+       VALUES ($1, $2, 'visita_ajuste', $3, $4, $5, NULL, $6, $7, $8, $9)
+       RETURNING id`,
       [cuenta.id, programa, posterior - anterior, anterior, posterior, usuario, motivo.trim(),
         JSON.stringify({ unidad: 'visitas', tipo_ajuste: tipo }), String(tenantId)]);
     await client.query(
       'UPDATE rewards_accounts SET visitas_balance = $1, updated_at = NOW() WHERE id = $2',
       [posterior, cuenta.id]);
+    // 188: un sello que la caja olvidó también da el cupón del escalón que
+    // cruza. Quitar sellos no quita cupones ya ganados (eso lo decide quien
+    // ajusta, cobrándolo o no).
+    const ganados = posterior > anterior
+      ? await darCuponesDeEscalon(client, {
+        config: await obtenerConfig(tenantId), cuenta, programa, anterior, posterior,
+        movimientoId: mov.rows[0]?.id || null, sucursal: tenantId,
+      })
+      : [];
     await client.query('COMMIT');
-    console.log(`[Rewards] Ajuste manual de visitas: ${telefono} ${tipo} ${n} (${motivo}) por ${usuario}`);
-    return { balanceAnterior: anterior, balancePosterior: posterior, unidad: 'visitas' };
+    console.log(`[Rewards] Ajuste manual de visitas: ${telefono} ${tipo} ${n} (${motivo}) por ${usuario}${ganados.length ? ` — cupones de escalón: ${ganados.length}` : ''}`);
+    return { balanceAnterior: anterior, balancePosterior: posterior, unidad: 'visitas',
+      ...(ganados.length ? { cuponesGanados: ganados.map((g) => ({ id: g.id, nombre: g.premio.nombre })) } : {}) };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
     throw e;
@@ -2010,7 +2534,10 @@ export async function textoPuntosWhatsApp(negocioId, telefono) {
     : 'en caja con tu nombre y teléfono';
 
   const cuenta = await obtenerCuentaPorTelefono(telefono, negocioId);
-  if (esModoVisitas(config)) return textoVisitasWhatsApp(config, programa, cuenta, donde);
+  if (esModoVisitas(config)) {
+    const filas = cuenta?.inscrito_at ? await cuponesVigentes(pool, cuenta.id) : [];
+    return textoVisitasWhatsApp(config, programa, cuenta, donde, filas);
+  }
   if (cuenta?.inscrito_at) {
     const nivel = calcularNivel(cuenta.puntos_acumulados_total);
     const msgNivel = nivel.siguiente
@@ -2025,13 +2552,24 @@ export async function textoPuntosWhatsApp(negocioId, telefono) {
 }
 
 // «¿Cuántos puntos tengo?» en modo visitas: solo la tarjeta de sellos.
-function textoVisitasWhatsApp(config, programa, cuenta, donde) {
+function textoVisitasWhatsApp(config, programa, cuenta, donde, filas = []) {
   if (!cuenta?.inscrito_at) {
     return `Todavía no estás inscrito en ${programa}. Inscríbete gratis ${donde}: así cada visita cuenta para tu cupón.`;
   }
-  const e = estadoVisitas(cuenta.visitas_balance, config);
+  const e = estadoVisitas(cuenta.visitas_balance, config, filas);
+  if (e.escalera) {
+    // 188: los cupones guardados y lo que falta para el siguiente premio.
+    const listos = e.cupones.length === 1
+      ? `Tu ${cuponEnNegritas(e.cupones[0].premio)} está listo. Pídelo en caja.\n`
+      : e.cupones.length > 1
+        ? `Tienes ${e.cupones.length} cupones listos: ${e.cupones.map((c) => `*«${c.premio.nombre}»*`).join(', ')}. Pide uno en cada visita.\n`
+        : '';
+    return `🏆 Tu tarjeta de ${programa}:\n\n*${e.sellos} de ${e.meta} visitas*\n${listos}Te ${faltanVisitas(e.siguiente.faltan)} para tu ${cuponDe(e.siguiente.premio)}.`;
+  }
+  // Sin escalera, el texto de siempre. Un cupón de escalón que quedó
+  // guardado de antes cuenta como listo (es el primero de la lista).
   const estado = e.premios > 0
-    ? `¡Tu ${cuponEnNegritas(e.premioInfo)} está listo! Pídelo en caja.`
+    ? `¡Tu ${cuponEnNegritas(e.cupones[0]?.premio || e.premioInfo)} está listo! Pídelo en caja.`
     : `Te ${e.faltan === 1 ? 'falta *1 visita*' : `faltan *${e.faltan} visitas*`} para tu ${cuponDe(e.premioInfo)}.`;
   return `🏆 Tu tarjeta de ${programa}:\n\n*${e.sellos} de ${e.meta} visitas*\n${estado}`;
 }

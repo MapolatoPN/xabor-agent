@@ -1456,6 +1456,10 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
 <!-- Asistente del restaurante (Fase 2): su tarjeta en Configuración. Huella =
      sha256 del archivo; fase-asistente-f2-panel la exige. -->
 <script src="/asistente-config.js?v=4fe8e27e"></script>
+<!-- Escalera de premios de Rewards (188): su editor en Rewards › Config y la
+     lista de cupones de la caja. Huella = sha256 del archivo;
+     fase-rewards-escalera-premios la exige. -->
+<script src="/rewards-escalera.js?v=cce3c95d"></script>
   <!-- Marca Xabor: assets canonicos en /public/brand (fuente unica, ver
        docs/branding.md). El ?v= existe porque el favicon se cachea con
        fuerza: al cambiar la version el navegador vuelve a pedirlo. -->
@@ -8195,6 +8199,8 @@ async function confirmarPresencial() {
       rewards_nombre:       rwClienteAsignado?.nombre   || null,
       rewards_canje_puntos: rwCanjeAplicado?.puntos     || 0,
       rewards_canje_tipo:   rwCanjeAplicado?.tipo       || null,
+      // 188: el cupón que eligió la cajera (solo con escalera).
+      ...(rwCanjeAplicado?.cupon ? { rewards_canje_cupon: rwCanjeAplicado.cupon } : {}),
     };
     const contenido = JSON.stringify(body);
     const cabeceras = {};
@@ -15820,6 +15826,8 @@ async function cargarConfigRewardsForm() {
     // El cupón (187): la vista previa y, si es de producto, el menú para elegir.
     rwCfgPremioVista();
     if (cfg.visitas_premio_tipo === 'producto') rwCfgPremioLlenarMenu();
+    // 188: los premios antes del final (rewards-escalera.js).
+    if (typeof rwEscPintar === 'function') rwEscPintar();
   } catch(e) {}
 }
 
@@ -15845,6 +15853,7 @@ function rwCfgBloqueModo(cfg) {
               <input id="rw-cfg-visitas_meta" type="number" min="2" max="50" step="1" value="${num(cfg.visitas_meta, 10)}" style="width:120px;${campo}">
             </div>
             ${rwCfgBloquePremio(cfg, campo, etq, num)}
+            ${typeof rwEscBloqueConfig === 'function' ? rwEscBloqueConfig(cfg) : ''}
             <div>
               <label for="rw-cfg-visitas_compra_minima" style="${etq}">Compra mínima para sumar una visita (pesos)</label>
               <input id="rw-cfg-visitas_compra_minima" type="number" min="0" step="1" value="${num(cfg.visitas_compra_minima, 100)}" style="width:120px;${campo}">
@@ -15890,6 +15899,7 @@ function rwCfgBloquePremio(cfg, campo, etq, num) {
               <label for="rw-cfg-premio_producto" style="${etq}">Producto que sale gratis</label>
               <input id="rw-cfg-premio_producto" type="text" maxlength="150" list="rw-cfg-premio-menu" value="${val(cfg.visitas_premio_producto)}" oninput="rwCfgPremioVista()" placeholder="Escribe o elige del menú" style="width:100%;max-width:320px;box-sizing:border-box;${campo}">
               <datalist id="rw-cfg-premio-menu"></datalist>
+              ${typeof rwEscPlatillosExtra === 'function' ? rwEscPlatillosExtra(cfg) : ''}
               <div style="font-size:0.74rem;color:#888;margin-top:4px;line-height:1.45;">En caja se descuenta el precio de menú de una pieza; los extras se cobran. El producto tiene que ir en la venta. Si las sucursales comparten la tarjeta, cada una lo busca por nombre en su propio menú.</div>
             </div>
             <div>
@@ -15908,8 +15918,11 @@ function rwCfgPremioNombreAuto() {
     return Number.isFinite(p) && p > 0 ? `${Math.round(p * 100) / 100}% de descuento` : '';
   }
   if (tipo === 'producto') {
-    const prod = (document.getElementById('rw-cfg-premio_producto')?.value || '').trim();
-    return prod ? `${prod} gratis` : '';
+    // 188: con varios platillos, «A o B gratis» (como el servidor).
+    const prods = typeof rwEscPlatillosFinal === 'function'
+      ? rwEscPlatillosFinal()
+      : [(document.getElementById('rw-cfg-premio_producto')?.value || '').trim()].filter(Boolean);
+    return prods.length ? `${typeof rwEscListaO === 'function' ? rwEscListaO(prods) : prods[0]} gratis` : '';
   }
   return `${rwPesos(document.getElementById('rw-cfg-visitas_premio')?.value)} de descuento`;
 }
@@ -16003,6 +16016,8 @@ async function guardarConfigRewards() {
       datos.visitas_premio_tope = leer('rw-cfg-premio_tope') || null;
       datos.visitas_premio_producto = leer('rw-cfg-premio_producto') || null;
       datos.visitas_premio_nombre = leer('rw-cfg-premio_nombre') || null;
+      // 188: la escalera y los varios platillos (rewards-escalera.js).
+      if (typeof rwEscLeerConfig === 'function') Object.assign(datos, rwEscLeerConfig());
     }
   }
   // «Guardado» solo si el servidor devuelve la FILA PERSISTIDA. Antes bastaba
@@ -16211,6 +16226,9 @@ async function rwActualizarEstimacion() {
 // Modo visitas: «Visitas 4 de 10 · esta compra suma 1», y el botón del premio.
 // Nada de puntos (4-dic): en visitas no se canjean.
 function rwPintarVisitasCaja(d) {
+  // 188: con escalera (o cupones de escalón guardados) la cajera elige el
+  // cupón (rewards-escalera.js). Sin eso, lo de siempre.
+  if (Array.isArray(d.cupones) && typeof rwEscPintarCuponesCaja === 'function') return rwEscPintarCuponesCaja(d);
   const el = document.getElementById('rw-pos-puntos');
   const partes = [`Visitas ${d.sellos} de ${d.meta}`];
   if (d.ya_visito_hoy) partes.push('ya sumó la de hoy');
@@ -16270,6 +16288,7 @@ function rwPintarVisitasCaja(d) {
 
 function rwAplicarCanje() {
   const canjeWrap = document.getElementById('rw-canje-wrap');
+  if (canjeWrap.dataset.tipo === 'cupones' && typeof rwEscAplicarCupon === 'function') return rwEscAplicarCupon();
   const puntos = parseInt(canjeWrap.dataset.puntos || 0);
   const monto  = parseFloat(canjeWrap.dataset.monto || 0);
   const tipo   = canjeWrap.dataset.tipo === 'premio' ? 'premio' : 'puntos';

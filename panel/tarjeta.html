@@ -67,6 +67,12 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
 .cupon-listo .t1{font-size:32px;font-weight:800;letter-spacing:.01em;line-height:1.1}
 .cupon-listo .t2{font-size:19px;font-weight:800;margin-top:6px}
 .cupon-listo .t3{font-size:12px;letter-spacing:.22em;font-weight:700;opacity:.9;margin-top:8px}
+/* 188: escalera de premios. El sello de un escalón lleva su premio y un
+   borde sólido; los cupones listos van en una caja verde bajo los sellos. */
+.rejilla .sello.escalon{border-style:solid;border-color:rgba(255,255,255,.9)}
+.listos{margin:14px 0 4px;padding:12px 14px;border-radius:12px;background:#dcfce7;color:#14532d;font-size:15px}
+.listos b{display:block;font-size:16px;margin-bottom:2px}
+.listos ul{margin:6px 0 0;padding-left:20px}
 .falta{font-size:15px;color:var(--texto-2);margin-top:2px}
 .falta b{color:var(--texto)}
 .aviso{margin-top:16px;padding:12px 14px;background:var(--aviso-bg);color:var(--aviso);border-radius:12px;font-size:14px}
@@ -198,7 +204,14 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
       var nombreCupon = pi ? pi.nombre : premio + ' de descuento';
       var cuponDe = pi ? 'cupón «' + pi.nombre + '»' : 'cupón de ' + premio;
       var ultimoSello = pi ? (pi.corto || '') : premio;
-      if (listo) {
+      // 188: con escalera (o con un cupón de escalón guardado), los sellos de
+      // la vuelta con el premio de cada escalón, los cupones listos y el
+      // siguiente premio. Sin eso, la tarjeta de siempre.
+      var cupones = Array.isArray(v.cupones) ? v.cupones : [];
+      var escalera = !!v.escalera || cupones.some(function (c) { return !c.final; });
+      if (escalera) {
+        pintarEscalera(v, meta, cupones, pi, ultimoSello);
+      } else if (listo) {
         document.documentElement.style.setProperty('--marca', '#15803d');
         var tcl = document.querySelector('meta[name="theme-color"]'); if (tcl) tcl.setAttribute('content', '#15803d');
         zona = '<div class="cupon-zona"><div class="cupon-listo"><div class="t1">¡CUPÓN LISTO!</div>'
@@ -226,10 +239,12 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
         resumen = '<div class="falta">Te ' + (Number(v.faltan) === 1 ? 'falta <b>1 visita</b>' : 'faltan <b>' + esc(v.faltan) + ' visitas</b>')
           + ' para tu ' + esc(cuponDe) + '.</div>';
       }
-      instr = listo ? 'Muestra este código en caja para usar tu cupón.' : 'Muestra este código en caja para sumar tu visita.';
-      regla = '<div class="regla">Cada compra de ' + esc(dinero(v.compraMinima)) + ' o más suma una visita (una por día). Con '
-        + esc(meta) + ' visitas ganas ' + esc(pi ? 'el cupón «' + pi.nombre + '»' : 'un cupón de ' + premio + ' de descuento') + '.'
-        + (pi && pi.condicion ? ' ' + esc(pi.condicion) : '') + '</div>';
+      if (!escalera) {
+        instr = listo ? 'Muestra este código en caja para usar tu cupón.' : 'Muestra este código en caja para sumar tu visita.';
+        regla = '<div class="regla">Cada compra de ' + esc(dinero(v.compraMinima)) + ' o más suma una visita (una por día). Con '
+          + esc(meta) + ' visitas ganas ' + esc(pi ? 'el cupón «' + pi.nombre + '»' : 'un cupón de ' + premio + ' de descuento') + '.'
+          + (pi && pi.condicion ? ' ' + esc(pi.condicion) : '') + '</div>';
+      }
     } else {
       resumen = '<div class="saldo"><b>' + esc((Number(t.puntos) || 0).toLocaleString('es-MX')) + '</b><span>puntos</span></div>'
         + '<div class="nivel">' + nivelTxt + '</div>';
@@ -248,6 +263,62 @@ a.gwallet{box-sizing:border-box;text-align:center;text-decoration:none}
         : 'Guarda esta página: en el menú del navegador elige «Agregar a pantalla de inicio».') + '</div>';
     var boton = document.getElementById('gwallet');
     if (boton) boton.addEventListener('click', function () { agregarGoogle(boton, t.codigo || ''); });
+
+    // 188: la tarjeta con escalera. Deja listos zona, resumen, instr y regla.
+    function pintarEscalera(v, meta, cupones, pi, ultimoSello) {
+      var sellos = Math.max(0, Math.min(Number(v.sellos) || 0, meta));
+      var escalones = Array.isArray(v.escalones) ? v.escalones : [];
+      var enEscalon = {};
+      escalones.forEach(function (s) { if (!s.final) enEscalon[Number(s.visitas) - 1] = (s.premio && s.premio.corto) || ''; });
+      if (cupones.length) {
+        document.documentElement.style.setProperty('--marca', '#15803d');
+        var tcl = document.querySelector('meta[name="theme-color"]'); if (tcl) tcl.setAttribute('content', '#15803d');
+      }
+      var dibujo;
+      if (meta > 30) {
+        dibujo = '<div class="barra-sellos" aria-hidden="true"><span style="width:' + Math.round(sellos / meta * 100) + '%"></span></div>';
+      } else {
+        var porFila = meta <= 5 ? meta : meta <= 16 ? Math.ceil(meta / 2) : Math.ceil(meta / 3), circulos = '';
+        var palomita = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+        for (var i = 0; i < meta; i++) {
+          var esEscalon = Object.prototype.hasOwnProperty.call(enEscalon, i);
+          var texto = i === meta - 1 ? String(ultimoSello || '') : esEscalon ? String(enEscalon[i] || '') : '';
+          if (texto.length > 6) texto = '★';
+          var chico = texto.length > 4 ? ' style="font-size:10px"' : '';
+          circulos += i < sellos
+            ? '<span class="sello lleno">' + palomita + '</span>'
+            : '<span class="sello' + (esEscalon || i === meta - 1 ? ' escalon' : '') + '"' + chico + '>'
+              + (porFila <= 8 && (texto.length <= 4 || porFila <= 5) ? esc(texto) : '') + '</span>';
+        }
+        dibujo = '<div class="rejilla" aria-hidden="true" style="grid-template-columns:repeat(' + porFila + ',1fr)">' + circulos + '</div>';
+      }
+      var marcas = escalones.map(function (s) { return Number(s.visitas); });
+      var reglaCorta = marcas.length > 1
+        ? 'Premios en ' + marcas.slice(0, -1).join(', ') + ' y ' + marcas[marcas.length - 1] + ' visitas'
+        : meta + ' visitas';
+      zona = '<div class="cupon-zona"><div class="cupon-cuenta">Visitas <b>' + esc(sellos) + ' de ' + esc(meta) + '</b></div>'
+        + dibujo + '<div class="cupon-regla">' + esc(reglaCorta) + '</div></div>';
+      var listos = '';
+      if (cupones.length) {
+        listos = '<div class="listos"><b>' + (cupones.length === 1 ? '¡Tu cupón está listo!' : '¡Tienes ' + esc(cupones.length) + ' cupones listos!') + '</b>'
+          + (cupones.length === 1
+            ? esc(cupones[0].premio && cupones[0].premio.nombre) + '. Pídelo en caja.'
+            : '<ul>' + cupones.map(function (c) { return '<li>' + esc(c.premio && c.premio.nombre) + '</li>'; }).join('') + '</ul>Pídelos en caja, uno por compra.')
+          + '</div>';
+      }
+      var sig = v.siguiente || (Number(v.faltan) > 0 ? { faltan: v.faltan, premio: v.premioInfo || {} } : null);
+      resumen = listos + (sig
+        ? '<div class="falta">Te ' + (Number(sig.faltan) === 1 ? 'falta <b>1 visita</b>' : 'faltan <b>' + esc(sig.faltan) + ' visitas</b>')
+          + ' para tu cupón «' + esc(sig.premio && sig.premio.nombre) + '».</div>'
+        : '');
+      instr = cupones.length ? 'Muestra este código en caja para usar tu cupón o sumar tu visita.' : 'Muestra este código en caja para sumar tu visita.';
+      var lista = escalones.map(function (s) {
+        return esc(s.visitas) + ' visitas: ' + esc(s.premio && s.premio.nombre);
+      }).join(' · ');
+      regla = '<div class="regla">Cada compra de ' + esc(dinero(v.compraMinima)) + ' o más suma una visita (una por día). Premios: '
+        + (lista || esc(meta) + ' visitas: ' + esc(pi ? pi.nombre : (v.premioInfo && v.premioInfo.nombre) || ''))
+        + '. Después del último, tu tarjeta vuelve a empezar.</div>';
+    }
   }
 })();
 </script>

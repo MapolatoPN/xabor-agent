@@ -4628,10 +4628,18 @@ app.post('/api/pedido-presencial', requireAuthSeguro, requireModulo('pos'), asyn
   }
   const { items, nombre, forma_pago, total, descuento, motivo_descuento, billete, cambio,
           mixto_efectivo, mixto_terminal, rewards_telefono, rewards_nombre,
-          rewards_canje_puntos, rewards_canje_tipo } = req.body;
+          rewards_canje_puntos, rewards_canje_tipo, rewards_canje_cupon } = req.body;
   // Lo que la caja canjea: puntos (siempre ha sido así) o el premio de la
   // tarjeta de visitas (migración 183). Cualquier otro valor es «puntos».
   const tipoCanjeRewards = rewards_canje_tipo === 'premio' ? 'premio' : 'puntos';
+  // 188: qué cupón eligió la cajera ('final' o el id de uno de escalón). Sin
+  // elegir, el de siempre. Uno que no tiene forma se rechaza antes de crear
+  // la venta.
+  let cuponCanjeRewards = null;
+  if (tipoCanjeRewards === 'premio' && rewards_canje_cupon != null && rewards_canje_cupon !== '') {
+    try { cuponCanjeRewards = normalizarCuponCanje(rewards_canje_cupon); }
+    catch { return res.status(400).json({ error: 'Cupón inválido' }); }
+  }
   if (!items || !items.length) return res.status(400).json({ error: 'Sin items' });
   // Items del MENU (producto_id): el servidor resuelve nombre, precio base y
   // modificadores desde la base del propio negocio -- el precio que mande el
@@ -4755,7 +4763,8 @@ app.post('/api/pedido-presencial', requireAuthSeguro, requireModulo('pos'), asyn
   // puntos. (En el flujo clásico el canje sigue consumiéndose al crear.)
   const puntosIntencion = parseInt(rewards_canje_puntos) || 0;
   if (esPorCobrar && puntosIntencion > 0 && rewards_telefono?.trim()) {
-    orden.rewards_pendiente = { telefono: rewards_telefono.trim(), nombre: rewards_nombre || null, puntos: puntosIntencion, tipo: tipoCanjeRewards };
+    orden.rewards_pendiente = { telefono: rewards_telefono.trim(), nombre: rewards_nombre || null, puntos: puntosIntencion, tipo: tipoCanjeRewards,
+      ...(cuponCanjeRewards ? { cupon: cuponCanjeRewards } : {}) };
   }
   let pedido;
   const clavePresencial=req.get('Idempotency-Key');
@@ -4813,7 +4822,8 @@ app.post('/api/pedido-presencial', requireAuthSeguro, requireModulo('pos'), asyn
   const puntosACanjear = esPorCobrar ? 0 : (parseInt(rewards_canje_puntos) || 0);
   if (puntosACanjear > 0 && rewards_telefono?.trim()) {
     try {
-      canjeInfo = await registrarCanje(pedido.id, rewards_telefono.trim(), puntosACanjear, 'operador', req.negocioId, { tipo: tipoCanjeRewards });
+      canjeInfo = await registrarCanje(pedido.id, rewards_telefono.trim(), puntosACanjear, 'operador', req.negocioId,
+        { tipo: tipoCanjeRewards, ...(cuponCanjeRewards ? { cupon: cuponCanjeRewards } : {}) });
       if (!canjeInfo) canjeInfo = await obtenerCanjeDeFolio(pedido.id, req.negocioId);
       if (canjeInfo) {
         // registrarCanje ya estampó la fila operativa dentro de su
@@ -4821,7 +4831,8 @@ app.post('/api/pedido-presencial', requireAuthSeguro, requireModulo('pos'), asyn
         // este proceso para que los tres lectores vean el mismo neto.
         const totalConCanje = Math.max(0, Math.round((Number(pedido.total || 0) - Number(canjeInfo.monto || 0)) * 100) / 100);
         const snapshotCanje = { puntos: canjeInfo.puntos, monto: canjeInfo.monto, usuario: canjeInfo.usuario || 'operador',
-          ...(canjeInfo.tipo === 'premio' ? { tipo: 'premio', visitas: canjeInfo.visitas, ...(canjeInfo.premio ? { premio: canjeInfo.premio } : {}) } : {}) };
+          ...(canjeInfo.tipo === 'premio' ? { tipo: 'premio', visitas: canjeInfo.visitas, ...(canjeInfo.premio ? { premio: canjeInfo.premio } : {}),
+            ...(canjeInfo.cupon ? { cupon: canjeInfo.cupon } : {}) } : {}) };
         await pool.query(
           `UPDATE pedidos SET total = $1 WHERE folio = $2 AND negocio_id = $3`,
           [totalConCanje, pedido.id, req.negocioId]);
@@ -10648,6 +10659,7 @@ import {
   calcularPuntos,
   calcularBloquesDisponibles,
   registrarCanje,
+  normalizarCuponCanje,
   obtenerCanjeDeFolio,
   revertirMovimientosFolio,
   ajustarPuntosManual,

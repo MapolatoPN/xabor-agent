@@ -2383,8 +2383,13 @@ const etiquetaMov = t => ({ acumulacion: 'Puntos ganados', canje: 'Canje', rever
 // Modo visitas (migración 183): la fila de sellos de la tarjeta.
 function sellosHtml(v) {
   const meta = Math.max(1, Number(v?.meta) || 10), llenos = Math.min(Number(v?.sellos) || 0, meta);
+  // 188: con escalera, el sello de cada escalón (y el último) lleva una
+  // estrella mientras está vacío. Sin escalera, la fila de siempre.
+  const marcas = new Set(v?.escalera && Array.isArray(v.escalones) ? v.escalones.map(x => Number(x.visitas) - 1) : []);
   let s = '';
-  for (let i = 0; i < meta; i++) s += `<span style="display:inline-block;width:26px;height:26px;border-radius:50%;border:2px solid var(--marca);${i < llenos ? 'background:var(--marca);' : ''}"></span>`;
+  for (let i = 0; i < meta; i++) s += marcas.has(i) && i >= llenos
+    ? `<span style="display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:50%;border:2px solid var(--marca);color:var(--marca);font-size:14px;line-height:1">★</span>`
+    : `<span style="display:inline-block;width:26px;height:26px;border-radius:50%;border:2px solid var(--marca);${i < llenos ? 'background:var(--marca);' : ''}"></span>`;
   return `<div style="display:flex;flex-wrap:wrap;gap:7px;margin:10px 0 6px" aria-hidden="true">${s}</div>`;
 }
 const faltanVisitas = n => Number(n) === 1 ? 'Te falta 1 visita' : `Te faltan ${Number(n) || 0} visitas`;
@@ -2760,20 +2765,39 @@ function vistaRewards() {
 
 // Modo visitas (migración 183): la tarjeta de sellos en lugar del saldo. El
 // premio se cobra en caja; aquí solo se ve. Sin nada de puntos (4-dic).
+// 188: ¿la tarjeta va con escalera? Con escalones, o con un cupón de escalón
+// guardado. Es la misma regla que el servidor (conEscalera).
+const conEscalera = v => !!v && (!!v.escalera || (Array.isArray(v.cupones) && v.cupones.some(c => !c.final)));
+// «5 visitas: Café gratis · 10 visitas: $100 de descuento».
+const textoEscalera = v => (v.escalones || []).map(s => `${Number(s.visitas)} visitas: ${esc(s.premio?.nombre || '')}`).join(' · ');
+function estadoEscalera(v) {
+  const cupones = Array.isArray(v.cupones) ? v.cupones : [];
+  const sig = v.siguiente || (Number(v.faltan) > 0 ? { faltan: v.faltan, premio: v.premioInfo || {} } : null);
+  const listos = cupones.length === 1
+    ? `¡Cupón listo! Pide tu <strong>${esc(cupones[0].premio?.nombre || '')}</strong> en caja.`
+    : cupones.length > 1
+      ? `¡Tienes ${cupones.length} cupones listos! ${cupones.map(c => `<strong>${esc(c.premio?.nombre || '')}</strong>`).join(', ')}. Pídelos en caja, uno por compra.`
+      : '';
+  const siguiente = sig ? `${faltanVisitas(sig.faltan)} para tu cupón «${esc(sig.premio?.nombre || '')}».` : '';
+  return [listos, siguiente].filter(Boolean).join('<br>');
+}
 function pintarVisitasRewards(w, movs) {
   const v = w.visitas || {};
   const listo = Number(v.premios) > 0;
   const f = frasesCupon(v);
+  const esc188 = conEscalera(v);
   $('cta-cuerpo').innerHTML = `<div style="padding:16px 0">
     <div class="saldo-caja">
       <div class="saldo-eti">Tu tarjeta</div>
       <div class="saldo-num">${Number(v.sellos) || 0} <span class="saldo-uni">de ${Number(v.meta) || 10} visitas</span></div>
       ${sellosHtml(v)}
-      <div class="nivel-txt">${listo ? f.listo : `${faltanVisitas(v.faltan)} para tu ${f.cuponDe}.`}</div>
+      <div class="nivel-txt">${esc188 ? estadoEscalera(v) : listo ? f.listo : `${faltanVisitas(v.faltan)} para tu ${f.cuponDe}.`}</div>
     </div>
     <div class="rw-reglas">
       <div class="rw-linea">Cada compra de ${dineroCorto(v.compraMinima)} o más suma una visita (una por día).</div>
-      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas ${f.ganas} Muestra tu tarjeta en caja para usarlo.</div>
+      <div class="rw-sub">${esc188 && v.escalera
+        ? `Premios: ${textoEscalera(v)}. Después del último, tu tarjeta vuelve a empezar. Muestra tu tarjeta en caja para usarlos.`
+        : `Con ${Number(v.meta) || 10} visitas ganas ${f.ganas} Muestra tu tarjeta en caja para usarlo.`}</div>
     </div>
     <div class="seccion-tit">Movimientos</div>
     ${movs || '<div class="vacio" style="padding:24px"><p>Aún no hay movimientos.</p></div>'}
@@ -2831,7 +2855,9 @@ function pintarInvitacionVisitas(w, nombre) {
     </div>
     <div class="rw-reglas">
       <div class="rw-linea">Cada compra de ${dineroCorto(v.compraMinima)} o más suma una visita (una por día).</div>
-      <div class="rw-sub">Con ${Number(v.meta) || 10} visitas ganas ${frasesCupon(v).ganas} Comprar sin estar inscrito no suma visitas.</div>
+      <div class="rw-sub">${v.escalera
+        ? `Premios: ${textoEscalera(v)}. Después del último, tu tarjeta vuelve a empezar.`
+        : `Con ${Number(v.meta) || 10} visitas ganas ${frasesCupon(v).ganas}`} Comprar sin estar inscrito no suma visitas.</div>
     </div>
     ${cajaError()}
   </div>`;

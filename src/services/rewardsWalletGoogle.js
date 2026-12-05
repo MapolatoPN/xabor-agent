@@ -30,11 +30,12 @@
 //     y el trabajo reintenta (después de 5 fallos seguidos, una vez por hora).
 import { createSign, createHash } from 'crypto';
 import { pool } from './database.js';
-import { sqlCuentaVigente, calcularNivel } from './rewardsService.js';
+import { sqlCuentaVigente, calcularNivel, conEscalera, siguientePremioDe } from './rewardsService.js';
 import { anotarResultadoGoogle } from './rewardsMensajes.js';
 import { esEntornoProductivo } from './entornoProductivo.js';
 import {
   CLAVE_TARJETA_QR, leerBandera, datosNegocioTarjeta, datosTarjetaVigente, visitasDeTarjeta,
+  SQL_CUPONES_DE_PER,
 } from './rewardsTarjeta.js';
 
 export const CLAVE_WALLET_GOOGLE = 'rewards_wallet_google_v1';
@@ -200,7 +201,45 @@ function cuponGoogle(v) {
   return { clasico: false, nombre: info.nombre, saldo: '¡Listo!', condicion: info.condicion ? ` ${info.condicion}` : '' };
 }
 
+// 188: la tarjeta con escalera (o con un cupón de escalón guardado) dice sus
+// cupones listos y el siguiente premio. Sin eso, el objeto de siempre.
+const enVisitas = (n) => (n === 1 ? '1 visita' : `${n} visitas`);
+
+function modulosDeEscalera(v) {
+  const minima = Number(v.compraMinima) || 0;
+  const listos = v.cupones || [];
+  const sig = siguientePremioDe(v);
+  const mods = [];
+  if (listos.length) {
+    mods.push({
+      id: 'premio',
+      header: listos.length === 1 ? '¡Tu cupón está listo!' : `¡Tienes ${listos.length} cupones listos!`,
+      body: listos.length === 1
+        ? `${listos[0].premio.nombre}: pídelo en caja en tu próxima compra.${listos[0].premio.condicion ? ` ${listos[0].premio.condicion}` : ''}`
+        : `${listos.map((c) => c.premio.nombre).join(' · ')}: pídelos en caja, uno por compra.`,
+    });
+  }
+  if (sig) {
+    mods.push({
+      id: 'siguiente', header: 'Siguiente premio',
+      body: `${sig.nombre} en ${enVisitas(sig.faltan)}.${sig.condicion ? ` ${sig.condicion}` : ''}`,
+    });
+  }
+  if (v.escalera) {
+    mods.push({
+      id: 'escalera', header: 'Premios de tu tarjeta',
+      body: v.escalones.map((s) => `${enVisitas(s.visitas)}: ${s.premio.nombre}`).join('\n'),
+    });
+  }
+  mods.push({
+    id: 'reglas', header: 'Cómo funciona',
+    body: `${minima > 0 ? `Cada compra de ${pesosGoogle(minima)} o más` : 'Cada compra'} suma una visita (una por día). Muestra esta tarjeta en caja.`,
+  });
+  return mods;
+}
+
 function modulosDeVisitas(v) {
+  if (conEscalera(v)) return modulosDeEscalera(v);
   const c = cuponGoogle(v);
   const minima = Number(v.compraMinima) || 0;
   const mods = [{
@@ -218,13 +257,16 @@ function modulosDeVisitas(v) {
 
 /** Lo que Google muestra grande: «4 de 10», o «$100 listo». */
 export function saldoGoogleDeVisitas(v) {
+  // 188: con escalera, lo grande son los sellos de la vuelta (la tarjeta
+  // vuelve a 0); los cupones van en el saldo secundario.
+  if (conEscalera(v)) return { label: 'Visitas', balance: { string: `${v.sellos} de ${v.meta}` } };
   return v.premios > 0
     ? { label: 'Tu cupón', balance: { string: cuponGoogle(v).saldo } }
     : { label: 'Visitas', balance: { string: `${v.sellos} de ${v.meta}` } };
 }
 
-export function objetoDeseado(cred, { negocioId, tarjetaId, codigo, nombre, puntos, nivel, programa, visitas }) {
-  const v = visitasDeTarjeta({ programa, puntos, visitas });
+export function objetoDeseado(cred, { negocioId, tarjetaId, codigo, nombre, puntos, nivel, programa, visitas, cupones }) {
+  const v = visitasDeTarjeta({ programa, puntos, visitas, cupones });
   if (v) {
     return {
       id: idObjeto(cred.issuerId, tarjetaId),
@@ -233,6 +275,10 @@ export function objetoDeseado(cred, { negocioId, tarjetaId, codigo, nombre, punt
       accountName: corto(nombre, 40) || 'Cliente',
       accountId: agrupar(codigo),
       loyaltyPoints: saldoGoogleDeVisitas(v),
+      // 188: cuántos cupones tiene listos (solo con escalera y si hay).
+      ...(conEscalera(v) && v.cupones.length
+        ? { secondaryLoyaltyPoints: { label: 'Cupones listos', balance: { int: v.cupones.length } } }
+        : {}),
       barcode: { type: 'QR_CODE', value: codigo, alternateText: agrupar(codigo) },
       textModulesData: modulosDeVisitas(v),
     };
@@ -367,13 +413,16 @@ export async function agregarMensajeGoogle(cred, objetoId, { id, header, body })
  */
 async function avisosDelPase(cred, r, neg, visitas, resumen) {
   let llamadas = 0;
-  const v = visitasDeTarjeta({ programa: neg.programa, visitas });
+  const v = visitasDeTarjeta({ programa: neg.programa, visitas, cupones: r.cupones || [] });
   if (v && v.premios > 0 && !r.cupon_avisado) {
     llamadas++;
+    // 188: con escalera, el nombre del cupón que está listo (el que se
+    // cobraría primero).
+    const nombreCupon = conEscalera(v) ? v.cupones[0].premio.nombre : cuponGoogle(v).nombre;
     const res = await agregarMensajeGoogle(cred, r.objeto_id, {
       id: `cupon-${Date.now()}`,
       header: '¡Tu cupón está listo!',
-      body: `${cuponGoogle(v).nombre}: pídelo en caja en tu próxima compra.`,
+      body: `${nombreCupon}: pídelo en caja en tu próxima compra.`,
     });
     if (res === 'error') resumen.errores++;
     else {
@@ -407,11 +456,12 @@ async function avisosDelPase(cred, r, neg, visitas, resumen) {
 const SQL_PASES = `
   SELECT p.id, p.objeto_id, p.huella, p.estado_enviado, p.mensaje_id, p.cupon_avisado, p.created_at AS creado,
          t.id::text AS tarjeta_id, t.codigo, t.negocio_id::text AS negocio_id, t.revocada_at,
-         per.nombre, per.puntos_balance, per.puntos_acumulados_total, per.visitas_balance
+         per.nombre, per.puntos_balance, per.puntos_acumulados_total, per.visitas_balance,
+         cup.cupones
     FROM rewards_wallet_pases p
     JOIN rewards_tarjetas t ON t.id = p.tarjeta_id
     LEFT JOIN LATERAL (
-      SELECT COALESCE(a.nombre, cl.nombre) AS nombre, a.puntos_balance, a.puntos_acumulados_total, a.visitas_balance
+      SELECT a.id AS account_id, COALESCE(a.nombre, cl.nombre) AS nombre, a.puntos_balance, a.puntos_acumulados_total, a.visitas_balance
         FROM rewards_accounts a
         LEFT JOIN clientes_negocio cl ON cl.negocio_id::text = a.tenant_id AND cl.telefono = right(a.telefono, 10)
        WHERE a.tenant_id = t.negocio_id::text AND right(a.telefono, 10) = t.telefono
@@ -419,6 +469,7 @@ const SQL_PASES = `
          AND ${sqlCuentaVigente('a')}
        ORDER BY (a.telefono = t.telefono) DESC, a.created_at, a.id
        LIMIT 1) per ON TRUE
+    ${SQL_CUPONES_DE_PER}
    WHERE p.proveedor = 'google'
      AND NOT (t.revocada_at IS NOT NULL AND p.estado_enviado = 'EXPIRED')
      AND (p.intentos_fallidos < ${FALLOS_ANTES_DE_ESPACIAR} OR p.sincronizado_at IS NULL
@@ -492,7 +543,7 @@ export async function sincronizarPasesGoogle({ maximo = 200 } = {}) {
           negocioId: r.negocio_id, tarjetaId: r.tarjeta_id, codigo: r.codigo, nombre: nombreDePila(r.nombre),
           puntos: parseInt(r.puntos_balance, 10) || 0,
           nivel: { nombre: nivel.nombre, emoji: nivel.emoji, siguiente: nivel.siguiente, falta: nivel.falta },
-          programa: neg.programa, visitas: parseInt(r.visitas_balance, 10) || 0,
+          programa: neg.programa, visitas: parseInt(r.visitas_balance, 10) || 0, cupones: r.cupones || [],
         });
         const huella = huellaDe(objeto);
         if (r.huella !== huella || r.estado_enviado !== 'ACTIVE') {

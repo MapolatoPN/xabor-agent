@@ -168,7 +168,7 @@ try {
     const runner = leer('scripts', 'predeploy-run-032-033.mjs');
     const inicio = runner.indexOf('const SCRIPTS = [');
     const nombres = [...runner.slice(inicio, runner.indexOf('];', inicio)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map((m) => m[1]);
-    assert.deepStrictEqual(nombres.slice(-3), ['185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos'], `el final es ${nombres.slice(-3).join(', ')}`);
+    assert.deepStrictEqual(nombres.slice(-4), ['185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos', '188-rewards-escalera-premios'], `el final es ${nombres.slice(-4).join(', ')}`);
     assert.ok(leer('scripts', 'predeploy-186-rewards-programa-compartido.mjs').includes('186_rewards_programa_compartido.sql'));
     const sql = leer('migrations', '186_rewards_programa_compartido.sql').replace(/--[^\n]*/g, '').replace(/ON DELETE CASCADE/g, '');
     assert.ok(!/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/i.test(sql.replace(/BEFORE INSERT OR UPDATE/g, '').replace(/DROP TRIGGER IF EXISTS[^;]*;/g, '')), 'la 186 no es aditiva');

@@ -27,7 +27,7 @@ import { randomInt } from 'crypto';
 import { pool, obtenerEstadoModulo } from './database.js';
 import {
   obtenerConfig, calcularNivel, telefonoRewards, sqlCuentaVigente,
-  esModoVisitas, estadoVisitas,
+  esModoVisitas, estadoVisitas, cuponesVigentes,
 } from './rewardsService.js';
 import { generarMatrizQr } from './autofacturaQr.js';
 import { programaRewards } from './rewardsProgramaDe.js';
@@ -323,9 +323,22 @@ export async function datosTarjetaVigente(texto) {
     nombre: nombreDePila(p.nombre),
     puntos: parseInt(p.puntos_balance, 10) || 0,
     visitas: parseInt(p.visitas_balance, 10) || 0,
+    // 188: los cupones de escalón guardados (solo en modo visitas).
+    cupones: esModoVisitas(neg.programa?.config) ? await cuponesVigentes(pool, p.account_id) : [],
     nivel: { nombre: nivel.nombre, emoji: nivel.emoji, siguiente: nivel.siguiente, falta: nivel.falta },
   };
 }
+
+/**
+ * 188: los cupones de escalón vigentes de `per` (la persona de un pase, con
+ * `per.account_id`), como arreglo JSON en `cup.cupones`. Para las consultas
+ * de sincronización de los pases: una sola lectura para todos.
+ */
+export const SQL_CUPONES_DE_PER = `LEFT JOIN LATERAL (
+      SELECT COALESCE(json_agg(json_build_object('id', c.id, 'escalon', c.escalon, 'visitas', c.visitas,
+               'premio', c.premio, 'ganado_at', c.ganado_at) ORDER BY c.ganado_at, c.id), '[]'::json) AS cupones
+        FROM rewards_cupones c
+       WHERE c.account_id = per.account_id AND c.canjeado_at IS NULL AND c.revocado_at IS NULL) cup ON TRUE`;
 
 /**
  * Modo visitas (migración 183): la tarjeta de sellos de una tarjeta vigente.
@@ -335,7 +348,7 @@ export async function datosTarjetaVigente(texto) {
 export function visitasDeTarjeta(d) {
   const config = d?.programa?.config;
   if (!esModoVisitas(config)) return null;
-  return { ...estadoVisitas(d.visitas, config) };
+  return { ...estadoVisitas(d.visitas, config, d.cupones || []) };
 }
 
 /**

@@ -432,6 +432,16 @@ WhatsApp → IA → Pedido → Comanda → Impresión → Repartidor → Confirm
   no cambian de huella. El monto lo calcula el servidor contra la venta
   (`montoPremioEnVenta`); el de un producto, con el precio del menú de la
   sucursal. Ver `docs/rewards-premio-tipos.md`
+- **Escalera de premios (188, 5-dic-2026).** Hasta 3 premios antes del
+  final (`visitas_escalones`) y hasta 5 platillos por cupón (se descuenta el
+  más barato que venga en la venta). El final sigue saliendo del saldo; cada
+  escalón ganado es una fila de `rewards_cupones` con la FOTO de su premio
+  (cambiar la escalera no toca lo ya ganado). Una venta usa UN cupón (el
+  mismo índice único de `premio` por folio) y la cajera elige cuál
+  (`rewards_canje_cupon`). Sin escalones ni cupones guardados, todo sale
+  igual que en la 187: lo nuevo se decide con `conEscalera(estado)` y las
+  llaves nuevas solo aparecen con escalera. Ver
+  `docs/rewards-escalera-premios.md`
 - `pedido.total` NO significa lo mismo en todos los flujos: el POS clásico lo
   fija ANTES del canje (bruto) y el POS `por_cobrar` y la tienda lo fijan ya
   rebajado (neto). `datos.rewards_canje` es la señal que los distingue en

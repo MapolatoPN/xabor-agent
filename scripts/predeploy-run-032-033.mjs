@@ -462,6 +462,12 @@ const SCRIPTS = [
   // Va antes del binario: la caja, la tarjeta y los pases leen esas columnas.
   // Va al final porque se publica después de la 186.
   '187-rewards-premio-tipos',
+  // 188 (5-dic-2026): escalera de premios en la tarjeta de visitas (hasta 3
+  // escalones antes del premio final, cupones guardados y varios platillos
+  // por cupón). Aditiva: dos columnas que nacen NULL y una tabla vacía, así
+  // que nada cambia al publicar. Va antes del binario: la caja, la tarjeta y
+  // los pases leen la tabla. Va al final porque se publica después de la 187.
+  '188-rewards-escalera-premios',
 ];
 
 for (const nombre of CHECKS) {

@@ -126,6 +126,10 @@ export async function saldoParaTienda(negocioId, telefono, totalCarrito = 0) {
       // 187: el cupón como lo configuró el negocio (pesos, porcentaje o producto).
       premioInfo: e.premioInfo,
       sumaVisita: (Number(totalCarrito) || 0) + 0.009 >= e.compraMinima,
+      // 188: la escalera (los premios antes del final), solo si la hay.
+      ...(e.escalera ? {
+        escalones: e.escalones.map((s) => ({ visitas: s.visitas, nombre: s.premio.nombre, final: !!s.final })),
+      } : {}),
     });
   }
 
@@ -141,6 +145,9 @@ export async function saldoParaTienda(negocioId, telefono, totalCarrito = 0) {
 
   if (esModoVisitas(config)) {
     const d = await disponibleEnCaja(cuenta, Number(totalCarrito) || 0, config, negocioId);
+    // 188: sin los nombres de sus cupones (esta respuesta también sale a un
+    // teléfono tecleado sin sesión); la tienda saca el siguiente premio de la
+    // escalera pública y de `visitas`.
     return { ...base, inscrito: true, visitas: d.sellos, premiosListos: d.premios, sumaVisita: d.suma_visita, yaVisitoHoy: d.ya_visito_hoy };
   }
   const saldo = parseInt(cuenta.puntos_balance, 10) || 0;

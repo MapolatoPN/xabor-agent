@@ -29,7 +29,7 @@ import { normalizarTelefonoMX } from '../utils/telefono.js';
 import { TiendaError } from './tiendaOnline.js';
 import {
   obtenerConfig, obtenerMovimientosCliente, calcularNivel, obtenerCuentaPorTelefono,
-  esModoVisitas, estadoVisitas, programaRewards,
+  esModoVisitas, estadoVisitas, programaRewards, cuponesVigentes,
 } from './rewardsService.js';
 
 const CONTROLES = new RegExp('[\\u0000-\\u001f\\u007f]', 'g');
@@ -214,8 +214,10 @@ export async function rewardsDelCliente(negocioId, cliente) {
         inscritoDesde: inscrito ? (cuentas.find(c => c.inscrito_at)?.inscrito_at || null) : null,
         nombrePrograma: config.nombre_programa || 'Rewards',
         modo: 'visitas',
-        // Los sellos de la cuenta principal (ahí se suman).
-        visitas: estadoVisitas(principal?.inscrito_at ? principal.visitas_balance : 0, config),
+        // Los sellos de la cuenta principal (ahí se suman), con sus cupones
+        // de escalón guardados (188).
+        visitas: estadoVisitas(principal?.inscrito_at ? principal.visitas_balance : 0, config,
+          principal?.inscrito_at ? await cuponesVigentes(pool, principal.id) : []),
         cuentas: cuentas.length,
         movimientos: movimientos.filter(m => m.unidad === 'visitas'),
       };

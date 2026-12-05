@@ -156,10 +156,13 @@ export function medidasSellos(meta) {
 
 const altoSellos = (md) => (md.tipo === 'barra' ? md.alto : md.filas * md.d + (md.filas - 1) * md.sep);
 
-function sellosSvg(W, H, { llenos, meta }, top, s, tinta, fondo, premio, ajustar = false) {
+function sellosSvg(W, H, { llenos, meta, marcas = null }, top, s, tinta, fondo, premio, ajustar = false) {
   const md = medidasSellos(meta);
   const m = Math.max(1, parseInt(meta, 10) || 1);
   const n = Math.max(0, Math.min(m, parseInt(llenos, 10) || 0));
+  // 188: el premio de cada escalón, en su sello (posición = visitas - 1).
+  const premioEn = new Map((Array.isArray(marcas) ? marcas : [])
+    .map((x) => [(parseInt(x?.en, 10) || 0) - 1, String(x?.premio || '')]));
   const figuras = [];
   if (md.tipo === 'barra') {
     const w = md.ancho * s, h = md.alto * s, x = (W - w) / 2;
@@ -187,6 +190,12 @@ function sellosSvg(W, H, { llenos, meta }, top, s, tinta, fondo, premio, ajustar
           // en el círculo; el de pesos de siempre queda igual.
           const tam = ajustar ? Math.min(d * 0.27, (d * 0.74) / (premio.length * 0.68)) : d * 0.27;
           figuras.push(`<text x="${cx.toFixed(1)}" y="${(cy + tam * 0.36).toFixed(1)}" text-anchor="middle" font-family="${FUENTE}" font-weight="700" font-size="${tam.toFixed(1)}" fill="${tinta}" fill-opacity="0.85">${xml(premio)}</text>`);
+        } else if (premioEn.has(i) && md.d >= 30) {
+          // 188: el sello de un escalón dice su premio («PREMIO» si no cabe).
+          const p = premioEn.get(i);
+          const texto = p && p.length <= 6 ? p : 'PREMIO';
+          const tam = Math.min(d * 0.27, (d * 0.74) / (texto.length * 0.68));
+          figuras.push(`<text x="${cx.toFixed(1)}" y="${(cy + tam * 0.36).toFixed(1)}" text-anchor="middle" font-family="${FUENTE}" font-weight="700" font-size="${tam.toFixed(1)}" fill="${tinta}" fill-opacity="0.85">${xml(texto)}</text>`);
         }
       }
     }
@@ -265,8 +274,13 @@ async function dibujarVisitas(silueta, { fondo, tinta, sellos, cupon = {} }, s) 
     return sharp({ create: { width: W, height: H, channels: 3, background: rgb(fondo) } })
       .composite([{ input: textoSvg(W, H, lineas), left: 0, top: 0 }]).png().toBuffer();
   }
-  const regla = nombre ? `${meta} VISITAS = ${nombre}` : premio ? `${meta} VISITAS = ${premio} DE DESCUENTO` : `${meta} VISITAS`;
-  const tamRegla = nombre ? tamQueCabe(regla, 11 * s, 0.25, W * 0.92) : 11 * s;
+  // 188: con escalera, en qué visitas hay premio («PREMIOS EN 5 Y 10 VISITAS»).
+  const enEscalones = Array.isArray(sellos.marcas) && sellos.marcas.length
+    ? [...sellos.marcas.map((x) => parseInt(x?.en, 10) || 0).filter((x) => x > 0), meta] : null;
+  const regla = enEscalones
+    ? `PREMIOS EN ${enEscalones.slice(0, -1).join(', ')} Y ${meta} VISITAS`
+    : nombre ? `${meta} VISITAS = ${nombre}` : premio ? `${meta} VISITAS = ${premio} DE DESCUENTO` : `${meta} VISITAS`;
+  const tamRegla = nombre || enEscalones ? tamQueCabe(regla, 11 * s, 0.25, W * 0.92) : 11 * s;
   const altoRegla = tamRegla * 0.72;
   const sepRegla = 10 * s;
   const altoBloque = altoSellos(medidasSellos(meta)) * s;

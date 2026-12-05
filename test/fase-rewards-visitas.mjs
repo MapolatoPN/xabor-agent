@@ -178,8 +178,8 @@ try {
     const inicio = runner.indexOf('const SCRIPTS = [');
     const lista = runner.slice(inicio, runner.indexOf('];', inicio));
     const nombres = [...lista.matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map((m) => m[1]);
-    assert.deepStrictEqual(nombres.slice(-5), ['181-rewards-wallet-apple', '183-rewards-visitas', '185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos'],
-      `el final del runner es ${nombres.slice(-5).join(', ')}`);
+    assert.deepStrictEqual(nombres.slice(-6), ['181-rewards-wallet-apple', '183-rewards-visitas', '185-rewards-mensajes', '186-rewards-programa-compartido', '187-rewards-premio-tipos', '188-rewards-escalera-premios'],
+      `el final del runner es ${nombres.slice(-6).join(', ')}`);
     assert.ok(leer('scripts', 'predeploy-183-rewards-visitas.mjs').includes('183_rewards_visitas.sql'));
   });
 
