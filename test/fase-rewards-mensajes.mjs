@@ -291,11 +291,11 @@ try {
   await pool.query(`DELETE FROM rewards_mensajes WHERE negocio_id = ANY($1::uuid[])`, [[NEG_A, NEG_B]]);
 
   // ── MIG ─────────────────────────────────────────────────────────────────
-  await t('MIG', 'la 185 va al final del runner y su predeploy corre dos veces', () => {
+  await t('MIG', 'la 185 va al final del runner (solo la 186 detrás) y su predeploy corre dos veces', () => {
     const runner = leer('scripts', 'predeploy-run-032-033.mjs');
     const inicio = runner.indexOf('const SCRIPTS = [');
     const nombres = [...runner.slice(inicio, runner.indexOf('];', inicio)).matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map((m) => m[1]);
-    assert.strictEqual(nombres.at(-1), '185-rewards-mensajes', `el último es ${nombres.at(-1)}`);
+    assert.deepStrictEqual(nombres.slice(-2), ['185-rewards-mensajes', '186-rewards-programa-compartido'], `el final es ${nombres.slice(-2).join(', ')}`);
     assert.ok(!nombres.includes('184-rewards-mensajes'), 'la 184 es de otra rama');
     assert.ok(leer('scripts', 'predeploy-185-rewards-mensajes.mjs').includes('185_rewards_mensajes.sql'));
     for (let i = 0; i < 2; i++) {

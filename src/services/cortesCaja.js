@@ -721,7 +721,7 @@ export async function calcularCorteVivo(negocioId, fecha = null) {
     consultaOpcional('Rewards para desglose financiero', pool.query(
       `SELECT m.id, m.folio_venta, m.puntos, m.metadata, m.usuario
          FROM rewards_movements m
-        WHERE m.tenant_id = $1::text AND m.tipo = 'canje'
+        WHERE (m.tenant_id = $1::text OR m.sucursal_id = $1::text) AND m.tipo = 'canje'
           AND m.folio_venta = ANY($2::text[])
           AND NOT EXISTS (
             SELECT 1 FROM rewards_movements r

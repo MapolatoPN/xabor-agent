@@ -418,6 +418,12 @@ WhatsApp → IA → Pedido → Comanda → Impresión → Repartidor → Confirm
 - `tienda_online` faltaba en ese mapa desde la 051. `undefined` es falsy, así
   que la tienda nunca dio un punto — en silencio y para todos los negocios.
   Corregido con la migración 079 (`canal_tienda`, DEFAULT FALSE).
+- **Programa compartido (186, 5-dic-2026).** El `tenant_id` de las tablas
+  `rewards_*` es el PROGRAMA, no siempre el negocio: una sucursal unida (desde
+  Superadmin) usa el de la dueña. Todo código nuevo de Rewards resuelve
+  `programaRewards(negocio)` para cuentas, config, tarjetas y mensajes, y deja
+  en el negocio sus pedidos, su Lista, su WhatsApp y su módulo; cada
+  movimiento nuevo lleva `sucursal_id`. Ver `docs/rewards-programa-compartido.md`
 - `pedido.total` NO significa lo mismo en todos los flujos: el POS clásico lo
   fija ANTES del canje (bruto) y el POS `por_cobrar` y la tienda lo fijan ya
   rebajado (neto). `datos.rewards_canje` es la señal que los distingue en

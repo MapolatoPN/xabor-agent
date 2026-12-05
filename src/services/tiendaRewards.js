@@ -236,7 +236,9 @@ export async function reconciliarCanjesDePedidosCancelados(limite = 50) {
       `SELECT p.negocio_id, p.folio
          FROM pedidos_activos p
          JOIN rewards_movements c
-           ON c.tenant_id = p.negocio_id::text AND c.folio_venta = p.folio AND c.tipo IN ('canje', 'premio')
+           -- La sucursal de la venta (186); sin ella, el programa (antes).
+           ON COALESCE(c.sucursal_id, c.tenant_id) = p.negocio_id::text
+          AND c.folio_venta = p.folio AND c.tipo IN ('canje', 'premio')
         WHERE p.estado = 'cancelado'
           AND p.updated_at > NOW() - INTERVAL '30 days'
           AND NOT EXISTS (

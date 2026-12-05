@@ -81,9 +81,9 @@ await t('A', 'el runner aplica la 177 después de la 176, una vez, y conserva la
   // (tarjeta de Rewards con QR, 1-dic), la 180 (esa tarjeta en Google Wallet,
   // 2-dic), la 182 (aceptar la semana por enlace, 4-dic), la 181 (la tarjeta
   // en Apple Wallet, publicada después de la 182), la 183 (lealtad por visita)
-  // y la 185 (mensajes a la tarjeta).
+  // la 185 (mensajes a la tarjeta) y la 186 (tarjeta compartida entre sucursales).
   const despues = [...resto.matchAll(/'(\d{3}-[a-z][a-z0-9-]*)'/g)].map((m) => m[1]);
-  assert.deepStrictEqual(despues, ['174-xecador-foto-motivo', '178-personal-incapacidades', '179-rewards-tarjetas', '180-rewards-wallet', '182-xecador-semana-enlace', '181-rewards-wallet-apple', '183-rewards-visitas', '185-rewards-mensajes'], 'después de la 177 solo van la 174, la 178, la 179, la 180, la 182, la 181, la 183 y la 185, que se publicaron después');
+  assert.deepStrictEqual(despues, ['174-xecador-foto-motivo', '178-personal-incapacidades', '179-rewards-tarjetas', '180-rewards-wallet', '182-xecador-semana-enlace', '181-rewards-wallet-apple', '183-rewards-visitas', '185-rewards-mensajes', '186-rewards-programa-compartido'], 'después de la 177 solo van la 174, la 178, la 179, la 180, la 182, la 181, la 183, la 185 y la 186, que se publicaron después');
   assert.ok(existsSync(raiz('scripts/predeploy-177-aparatos-pin.mjs')), 'falta el script de la 177');
 });
 

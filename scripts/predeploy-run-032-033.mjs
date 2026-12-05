@@ -450,6 +450,12 @@ const SCRIPTS = [
   // Depende de la 180 y la 181; va al final porque se publica después de la
   // 183. La 184 la tiene apartada otra rama.
   '185-rewards-mensajes',
+  // 186 (5-dic-2026): una sola tarjeta de Rewards para varias sucursales.
+  // Aditiva: una tabla nueva que nace vacía (ninguna sucursal unida) y una
+  // columna que nace en NULL en rewards_movements. Va antes del binario:
+  // acumular, canjear y mostrar leen las dos. Va al final porque se publica
+  // después de la 185; la 184 sigue apartada en otra rama.
+  '186-rewards-programa-compartido',
 ];
 
 for (const nombre of CHECKS) {

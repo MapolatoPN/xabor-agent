@@ -311,6 +311,12 @@
       </div>
 
       <div class="card seccion-detalle">
+        <h2>Rewards — tarjeta compartida</h2>
+        <div id="dt-rewards-programa" class="empty">Cargando…</div>
+        <div class="feedback" id="dt-rewards-programa-feedback"></div>
+      </div>
+
+      <div class="card seccion-detalle">
         <h2>Terminales</h2>
         <div id="dt-terminales"></div>
       </div>
@@ -1235,6 +1241,7 @@ async function verDetalleNegocio(id) {
   cargarIntegracionesPago();
   cargarBotWhatsapp();
   cargarPlanComercial();
+  cargarProgramaRewards();
 
   document.getElementById('dt-auditoria').innerHTML = n.auditoriaReciente.length ? n.auditoriaReciente.map(a => `
     <div class="fila-lista"><span>${a.accion} — ${escaparHTML(actorAuditoria(a))}</span><span>${new Date(a.created_at).toLocaleString('es-MX')}</span></div>
@@ -1481,6 +1488,118 @@ async function cargarIntegracionWhatsapp() {
     <div id="dt-wa-plantilla-codigo"></div>
   `;
   cargarPlantillaCodigo();
+}
+
+// ── Rewards: una tarjeta para varias sucursales (migración 186, 5-dic-2026) ──
+// Unir hace que la sucursal use el programa de la dueña (configuración,
+// cuentas, visitas, tarjeta y pases). Antes de unir se ve la vista previa,
+// que el servidor calcula haciendo la unión y deshaciéndola.
+let programaRewardsActual = null;
+
+async function cargarProgramaRewards() {
+  const cont = document.getElementById('dt-rewards-programa');
+  const fb = document.getElementById('dt-rewards-programa-feedback');
+  if (!cont) return;
+  fb.className = 'feedback'; fb.textContent = '';
+  try {
+    const r = await api(`/api/superadmin/negocios/${negocioActualId}/rewards/programa`);
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j) throw new Error((j && j.error) || 'No se pudo leer el programa de Rewards');
+    programaRewardsActual = j;
+    pintarProgramaRewards(cont, j);
+  } catch (e) {
+    cont.className = '';
+    cont.innerHTML = `<div class="feedback err">${escaparHTML(e.message)}</div>`;
+  }
+}
+
+function pintarProgramaRewards(cont, j) {
+  cont.className = '';
+  const lista = (j.sucursales || []).map(s => `
+    <div class="fila-lista"><span>${escaparHTML(s.nombre)}</span><span>${s.duena ? 'dueña del programa' : 'usa la tarjeta de la dueña'}</span></div>`).join('');
+  if (j.unida) {
+    cont.innerHTML = `
+      <div class="feedback ok">Esta sucursal usa la tarjeta de <strong>${escaparHTML(j.duena?.nombre || '')}</strong>: mismas visitas, mismo premio y la misma tarjeta en todas.</div>
+      ${lista}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+        <button class="btn peligro" onclick="separarProgramaRewards()">Separar esta sucursal</button>
+      </div>`;
+    return;
+  }
+  if (j.compartido) {
+    cont.innerHTML = `
+      <div class="feedback ok">Esta sucursal es la <strong>dueña</strong> de la tarjeta compartida. Para separar una sucursal, ábrela a ella.</div>
+      ${lista}`;
+    return;
+  }
+  const opciones = (j.candidatas || []).map(c => `
+    <option value="${escaparHTML(c.id)}">${escaparHTML(c.nombre)} — ${escaparHTML(c.programa)} (${c.modo === 'visitas' ? 'por visitas' : 'por puntos'}${c.activo ? '' : ', en pausa'})</option>`).join('');
+  cont.innerHTML = `
+    <div class="fila-lista"><span>Tarjeta</span><span>propia${j.programaPropio ? ' — ' + escaparHTML(j.programaPropio.nombre_programa || 'Rewards') : ''}</span></div>
+    <div style="font-size:0.82rem;color:#666;margin:8px 0;">Unir esta sucursal a la tarjeta de otra: el cliente junta visitas y usa su premio en cualquiera de las dos, con la configuración de la dueña.</div>
+    ${opciones ? `
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <select id="dt-rewards-duena" style="padding:6px 8px;border:1px solid #ddd;border-radius:6px;">${opciones}</select>
+        <button class="btn secundario" onclick="vistaPreviaProgramaRewards()">Ver qué pasaría</button>
+      </div>
+      <div id="dt-rewards-vista"></div>` : '<div class="empty">No hay otra sucursal con programa de Rewards a la cual unirse.</div>'}`;
+}
+
+function textoResumenUnion(v) {
+  const r = v.resumen || {};
+  const n = (x) => Number(x || 0).toLocaleString('es-MX');
+  return `
+    <div style="margin-top:10px;padding:10px;border:1px solid #fde68a;background:#fffbeb;border-radius:8px;font-size:0.85rem;">
+      <div style="font-weight:600;margin-bottom:6px;">Si unes ${escaparHTML(v.sucursal?.nombre || '')} a la tarjeta de ${escaparHTML(v.duena?.nombre || '')}:</div>
+      <div>• Manda la configuración de ${escaparHTML(v.duena?.nombre || '')}: «${escaparHTML(v.duena?.programa || 'Rewards')}», ${v.duena?.modo === 'visitas' ? 'por visitas' : 'por puntos'}.</div>
+      <div>• ${n(r.personas)} persona(s) con cuenta aquí: ${n(r.nuevas)} pasan a la tarjeta compartida, ${n(r.inscritas)} ya tenían cuenta allá y quedan inscritas, ${n(r.yaEstaban)} ya estaban allá.</div>
+      <div>• Se llevan ${n(r.visitas)} visita(s) y ${n(r.puntos)} punto(s) a sus cuentas de la tarjeta compartida.</div>
+      <div>• ${n(r.tarjetasDadasDeBaja)} tarjeta(s) QR de esta sucursal se dan de baja (se vuelven a pedir en «Mi cuenta» o en caja).</div>
+      ${r.noSeTrajeron ? `<div>• ${n(r.noSeTrajeron)} cuenta(s) no se pueden traer (están dadas de baja allá): se quedan como están.</div>` : ''}
+      <div style="margin-top:6px;color:#92400e;">Se puede separar después: lo juntado en la tarjeta compartida se queda con la dueña.</div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+        <button class="btn" id="btn-unir-rewards" onclick="unirProgramaRewards('${escaparHTML(v.duena?.id || '')}')">Unir a la tarjeta de ${escaparHTML(v.duena?.nombre || '')}</button>
+      </div>
+    </div>`;
+}
+
+async function vistaPreviaProgramaRewards() {
+  const sel = document.getElementById('dt-rewards-duena');
+  const vista = document.getElementById('dt-rewards-vista');
+  if (!sel || !vista) return;
+  vista.innerHTML = '<div class="feedback" style="margin-top:8px;">Calculando…</div>';
+  const r = await api(`/api/superadmin/negocios/${negocioActualId}/rewards/programa/vista-previa`, {
+    method: 'POST', body: JSON.stringify({ programaNegocioId: sel.value }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { vista.innerHTML = `<div class="feedback err">${escaparHTML(j.error || 'No se pudo calcular')}</div>`; return; }
+  vista.innerHTML = textoResumenUnion(j);
+}
+
+async function unirProgramaRewards(duenaId) {
+  const fb = document.getElementById('dt-rewards-programa-feedback');
+  if (!confirm('Esta sucursal usará la tarjeta de Rewards de la otra: su configuración, sus visitas y su tarjeta. ¿Unir?')) return;
+  const btn = document.getElementById('btn-unir-rewards');
+  if (btn) btn.disabled = true;
+  const r = await api(`/api/superadmin/negocios/${negocioActualId}/rewards/programa/unir`, {
+    method: 'POST', body: JSON.stringify({ programaNegocioId: duenaId, confirmar: true }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { fb.className = 'feedback err'; fb.textContent = j.error || 'No se pudo unir'; if (btn) btn.disabled = false; return; }
+  fb.className = 'feedback ok'; fb.textContent = `✓ Unida a la tarjeta de ${j.duena?.nombre || ''}`;
+  cargarProgramaRewards();
+}
+
+async function separarProgramaRewards() {
+  const fb = document.getElementById('dt-rewards-programa-feedback');
+  if (!confirm('Esta sucursal vuelve a su tarjeta propia. Lo que se juntó en la tarjeta compartida se queda con la dueña y las tarjetas QR dadas estando unidas no sirven aquí. ¿Separar?')) return;
+  const r = await api(`/api/superadmin/negocios/${negocioActualId}/rewards/programa/separar`, {
+    method: 'POST', body: JSON.stringify({ confirmar: true }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) { fb.className = 'feedback err'; fb.textContent = j.error || 'No se pudo separar'; return; }
+  fb.className = 'feedback ok'; fb.textContent = '✓ Separada: vuelve a su tarjeta propia';
+  cargarProgramaRewards();
 }
 
 // ── Código de acceso de la tienda por WhatsApp (4-dic-2026) ─────────────────

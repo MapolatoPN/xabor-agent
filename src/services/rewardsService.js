@@ -22,6 +22,14 @@
 
 import { pool, obtenerEstadoModulo } from './database.js';
 import { construirDesgloseDescuentos } from './descuentos.js';
+import { programaRewards, sqlNegociosDelPrograma, infoProgramaRewards } from './rewardsProgramaDe.js';
+
+// Programa compartido entre sucursales (migración 186). Las funciones de este
+// archivo reciben el NEGOCIO donde pasa algo (`tenantId`, el nombre de
+// siempre) y resuelven aquí dentro su PROGRAMA: las tablas rewards_* van con
+// el programa; los pedidos, la Lista de Clientes, el WhatsApp que avisa y el
+// módulo contratado, con el negocio. Ver rewardsProgramaDe.js.
+export { programaRewards, infoProgramaRewards };
 
 const DEFAULT_TENANT = 'xabor-principal';
 
@@ -158,12 +166,16 @@ const SQL_TEL10 = (a) => `right(${a}.telefono, 10)`;
  * marcado como interno. Rewards (resumen, lista) y la Lista de Clientes la
  * usan las dos, así que no pueden dar cifras distintas.
  */
+// Con un programa compartido (186), el teléfono o el cliente interno de
+// CUALQUIER sucursal del grupo queda fuera: no solo los de la dueña.
 export function sqlCuentaVigente(a = 'a') {
   return `${a}.activo AND ${SQL_CUENTA_IDENTIFICABLE(a)}
     AND NOT EXISTS (SELECT 1 FROM negocio_telefonos_propios tp
-                     WHERE tp.negocio_id::text = ${a}.tenant_id AND tp.activo AND tp.telefono = ${SQL_TEL10(a)})
+                     WHERE tp.negocio_id::text IN ${sqlNegociosDelPrograma(`${a}.tenant_id`)}
+                       AND tp.activo AND tp.telefono = ${SQL_TEL10(a)})
     AND NOT EXISTS (SELECT 1 FROM clientes_negocio cn
-                     WHERE cn.negocio_id::text = ${a}.tenant_id AND cn.es_interno AND cn.telefono = ${SQL_TEL10(a)})`;
+                     WHERE cn.negocio_id::text IN ${sqlNegociosDelPrograma(`${a}.tenant_id`)}
+                       AND cn.es_interno AND cn.telefono = ${SQL_TEL10(a)})`;
 }
 
 /**
@@ -186,13 +198,14 @@ export function sqlPersonasRewards(param = '$1') {
 }
 
 // Por qué no puede acumular (ni inscribirse) un número: null si puede.
-async function motivoNoElegible(ejecutor, tenantId, tel10) {
+// `programa` es el tenant del programa: revisa todas sus sucursales.
+async function motivoNoElegible(ejecutor, programa, tel10) {
   const { rows: [r] } = await ejecutor.query(
     `SELECT EXISTS (SELECT 1 FROM negocio_telefonos_propios
-                     WHERE negocio_id::text = $1 AND telefono = $2 AND activo) AS propio,
+                     WHERE negocio_id::text IN ${sqlNegociosDelPrograma('$1::text')} AND telefono = $2 AND activo) AS propio,
             EXISTS (SELECT 1 FROM clientes_negocio
-                     WHERE negocio_id::text = $1 AND telefono = $2 AND es_interno) AS interno`,
-    [String(tenantId), tel10]);
+                     WHERE negocio_id::text IN ${sqlNegociosDelPrograma('$1::text')} AND telefono = $2 AND es_interno) AS interno`,
+    [String(programa), tel10]);
   if (r?.propio) return 'TELEFONO_DEL_NEGOCIO';
   if (r?.interno) return 'CLIENTE_INTERNO';
   return null;
@@ -238,13 +251,16 @@ export const ORIGENES_INSCRIPCION = ['caja', 'tienda', 'whatsapp', 'admin'];
  * Devuelve { cuenta, nueva, yaInscrito }.
  */
 export async function inscribirCliente({ negocioId, telefono, nombre, origen, usuario = null }) {
-  const tenantId = typeof negocioId === 'string' ? negocioId.trim() : '';
-  if (!tenantId) throw new RewardsError('Sin negocio', 'SIN_NEGOCIO', 401);
+  // `negocio` es la sucursal donde se inscribe (su Lista de Clientes);
+  // `tenantId` es el programa (186): ahí vive la cuenta.
+  const negocio = typeof negocioId === 'string' ? negocioId.trim() : '';
+  if (!negocio) throw new RewardsError('Sin negocio', 'SIN_NEGOCIO', 401);
   if (!ORIGENES_INSCRIPCION.includes(origen)) throw new RewardsError('Origen de inscripción inválido', 'ORIGEN_INVALIDO');
   const tel10 = telefonoRewards(telefono);
   if (!tel10) throw new RewardsError('El teléfono debe tener 10 dígitos', 'TELEFONO_INVALIDO');
   const nom = String(nombre == null ? '' : nombre).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
   if (nom.length < 2) throw new RewardsError('Escribe el nombre del cliente', 'NOMBRE_REQUERIDO');
+  const tenantId = await programaRewards(negocio);
 
   const client = await pool.connect();
   try {
@@ -263,9 +279,9 @@ export async function inscribirCliente({ negocioId, telefono, nombre, origen, us
     // en caja no pisa lo que el cliente escribió en la tienda.
     const { obtenerOCrearCliente } = await import('./clientesNegocio.js');
     const { rows: [enLista] } = await client.query(
-      'SELECT nombre FROM clientes_negocio WHERE negocio_id::text = $1 AND telefono = $2', [tenantId, tel10]);
+      'SELECT nombre FROM clientes_negocio WHERE negocio_id::text = $1 AND telefono = $2', [negocio, tel10]);
     const filaLista = await obtenerOCrearCliente({
-      negocioId: tenantId, telefono: tel10, nombre: enLista?.nombre ? null : nom, origen: 'rewards',
+      negocioId: negocio, telefono: tel10, nombre: enLista?.nombre ? null : nom, origen: 'rewards',
     }, client);
 
     let cuenta = await resolverCuenta(client, tenantId, tel10, { bloquear: true });
@@ -273,7 +289,7 @@ export async function inscribirCliente({ negocioId, telefono, nombre, origen, us
     if (!cuenta) {
       // La FK rewards_accounts.telefono -> clientes(telefono) exige la fila
       // en la tabla vieja de clientes (DO NOTHING: nunca mueve ni renombra).
-      await asegurarClienteParaRewards(client, tel10, nom, tenantId);
+      await asegurarClienteParaRewards(client, tel10, nom, negocio);
       const { rows: [creada] } = await client.query(
         `INSERT INTO rewards_accounts (telefono, tenant_id, nombre, cliente_id, inscrito_at, inscripcion_origen, inscrito_por)
          VALUES ($1, $2, $3, $4, NOW(), $5, $6)
@@ -284,7 +300,7 @@ export async function inscribirCliente({ negocioId, telefono, nombre, origen, us
         cuenta = creada; nueva = true;
         await anotarBitacora(client, {
           tenantId, accountId: creada.id, accion: 'inscripcion', usuario,
-          despues: { telefono: tel10, nombre: nom, origen, nueva: true },
+          despues: { telefono: tel10, nombre: nom, origen, nueva: true, ...(negocio !== tenantId ? { sucursal: negocio } : {}) },
         });
       } else {
         // O alguien la inscribió en este mismo instante (y ya se ve), o el
@@ -315,12 +331,12 @@ export async function inscribirCliente({ negocioId, telefono, nombre, origen, us
         cuenta = c;
         await anotarBitacora(client, {
           tenantId, accountId: c.id, accion: 'inscripcion', usuario, antes,
-          despues: { nombre: nom, origen, puntos_balance: c.puntos_balance, nueva: false },
+          despues: { nombre: nom, origen, puntos_balance: c.puntos_balance, nueva: false, ...(negocio !== tenantId ? { sucursal: negocio } : {}) },
         });
       }
     }
     await client.query('COMMIT');
-    if (!yaInscrito) console.log(`[Rewards] Inscripción (${origen}) cuenta ${cuenta.id} — negocio ${tenantId}`);
+    if (!yaInscrito) console.log(`[Rewards] Inscripción (${origen}) cuenta ${cuenta.id} — negocio ${negocio}${negocio !== tenantId ? ` (programa ${tenantId})` : ''}`);
     return { cuenta, nueva, yaInscrito };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
@@ -348,10 +364,12 @@ export function calcularPuntos(totalElegible, config) {
 }
 
 // ─── Configuración ────────────────────────────────────────────────────────────
+// La configuración del PROGRAMA del negocio (186): una sucursal unida lee la
+// de la dueña, y la suya queda guardada sin usarse.
 export async function obtenerConfig(tenantId = DEFAULT_TENANT) {
   const { rows } = await pool.query(
     'SELECT * FROM rewards_config WHERE tenant_id = $1',
-    [tenantId]
+    [await programaRewards(tenantId)]
   );
   return normalizarFilaConfig(rows[0]) || null;
 }
@@ -447,11 +465,14 @@ export function normalizarVigenciaDias(valor) {
   return n;
 }
 
-export async function actualizarConfig(tenantId = DEFAULT_TENANT, datos) {
+// Con un programa compartido (186), guardar desde cualquier sucursal cambia la
+// configuración de todas: es una sola. El panel lo avisa en Rewards › Config.
+export async function actualizarConfig(negocioId = DEFAULT_TENANT, datos) {
   const campos = Object.keys(datos || {}).filter(c => CAMPOS_CONFIG_PERMITIDOS.includes(c));
   // Sin ningún campo reconocible no se crea nada: un cuerpo vacío o con
   // basura no puede dar de alta una configuración por la puerta de atrás.
   if (!campos.length) return null;
+  const tenantId = await programaRewards(negocioId);
 
   const limpio = { ...datos };
   if (campos.includes('vigencia_dias')) limpio.vigencia_dias = normalizarVigenciaDias(datos.vigencia_dias);
@@ -549,14 +570,20 @@ export async function obtenerOCrearCuenta(telefono, nombre, tenantId = DEFAULT_T
 export async function obtenerCuentaPorTelefono(telefono, tenantId = DEFAULT_TENANT) {
   const tel10 = telefonoRewards(telefono);
   if (!tel10) return null;
-  return resolverCuenta(pool, tenantId, tel10);
+  return resolverCuenta(pool, await programaRewards(tenantId), tel10);
 }
 
 // ─── Acumulación automática ───────────────────────────────────────────────────
 // Llamada desde orderManager.js cuando estado = 'entregado'.
 // Se ejecuta en background (fire-and-forget con try/catch en orderManager).
 // Si falla aquí, la venta ya quedó archivada — nunca bloquea el flujo crítico.
+//
+// Programa compartido (186): `tenantId` es la sucursal de la venta. El módulo
+// contratado y el WhatsApp que avisa son los suyos; la cuenta y el movimiento
+// van al programa, con `sucursal_id` = la sucursal. Como la cuenta es una
+// sola, «una visita por día» vale en todo el grupo.
 export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
+  const sucursal = String(tenantId);
   // 0. Módulo Rewards contratado y disponible para este negocio -- defensa
   // en profundidad independiente de rewards_config.activo (que es un flag
   // heredado, previo a negocio_modulos, y puede quedar desincronizado). Se
@@ -571,8 +598,9 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
     return null;
   }
 
-  // 1. Configuración
-  const config = await obtenerConfig(tenantId);
+  // 1. Configuración (la del programa)
+  const programa = await programaRewards(sucursal);
+  const config = await obtenerConfig(sucursal);
   if (!config || !config.activo) {
     console.log(`[Rewards] Desactivado — sin puntos para ${folio}`);
     return null;
@@ -595,7 +623,7 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
     console.log(`[Rewards] Sin cliente identificado — sin puntos para ${folio}`);
     return null;
   }
-  const noElegible = await motivoNoElegible(pool, tenantId, tel10);
+  const noElegible = await motivoNoElegible(pool, programa, tel10);
   if (noElegible) {
     console.log(`[Rewards] ${noElegible === 'TELEFONO_DEL_NEGOCIO' ? 'Teléfono del negocio' : 'Cliente interno'} — sin puntos para ${folio}`);
     return null;
@@ -624,10 +652,12 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
   // pagó: se resta igual que un canje de puntos.
   let montoCanjeado = 0;
   try {
+    // Programa o sucursal: un canje hecho justo antes de unirse quedó en el
+    // programa propio de la sucursal.
     const { rows: canjesPrev } = await pool.query(
       `SELECT metadata FROM rewards_movements
-       WHERE folio_venta = $1 AND tipo IN ('canje', 'premio') AND tenant_id = $2`,
-      [folio, tenantId]
+       WHERE folio_venta = $1 AND tipo IN ('canje', 'premio') AND tenant_id = ANY($2::text[])`,
+      [folio, [...new Set([programa, sucursal])]]
     );
     for (const canjePrev of canjesPrev) {
       if (!canjePrev?.metadata) continue;
@@ -647,7 +677,7 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
   // Modo visitas: la compra suma una visita en vez de puntos. Mismos candados
   // de arriba (módulo, programa, canal, cliente identificado y elegible).
   if (esModoVisitas(config)) {
-    return acumularVisita({ folio, pedido, tenantId, config, tel10, telefono, canal, totalElegible });
+    return acumularVisita({ folio, pedido, tenantId: programa, sucursal, config, tel10, telefono, canal, totalElegible });
   }
 
   const puntos = calcularPuntos(totalElegible, config);
@@ -669,7 +699,7 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
     await client.query('BEGIN');
 
     // Lock de fila para evitar race conditions en lecturas concurrentes
-    const cuenta = await resolverCuenta(client, tenantId, tel10, { bloquear: true });
+    const cuenta = await resolverCuenta(client, programa, tel10, { bloquear: true });
     if (!cuenta || !cuenta.inscrito_at) {
       await client.query('ROLLBACK');
       console.log(`[Rewards] ${cuenta ? 'Cuenta sin inscribir' : 'Cliente no inscrito'} — comprar no inscribe: sin puntos para ${folio}`);
@@ -689,16 +719,17 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
     const movimiento = await client.query(
       `INSERT INTO rewards_movements
          (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
-          folio_venta, usuario, motivo, metadata)
+          folio_venta, usuario, motivo, metadata, sucursal_id)
        VALUES ($1, $2, 'acumulacion', $3, $4, $5, $6, 'sistema',
-               'Acumulación automática por venta', $7)
+               'Acumulación automática por venta', $7, $8)
        ON CONFLICT (tenant_id, folio_venta, tipo)
          WHERE tipo IN ('acumulacion','canje') DO NOTHING`,
       [
-        cuenta.id, tenantId, puntos,
+        cuenta.id, programa, puntos,
         balanceAnterior, balancePosterior,
         folio,
-        JSON.stringify({ total_venta: pedido.total, canal, cliente: cuenta.telefono })
+        JSON.stringify({ total_venta: pedido.total, canal, cliente: cuenta.telefono }),
+        sucursal,
       ]
     );
 
@@ -738,7 +769,8 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
     const nivelActual = calcularNivel((cuenta.puntos_acumulados_total || 0) + puntos);
     (async () => {
       const { obtenerCredencialesWhatsappNegocio } = await import('./database.js');
-      const credenciales = await obtenerCredencialesWhatsappNegocio(tenantId);
+      // El WhatsApp de la sucursal donde compró, no el de la dueña (186).
+      const credenciales = await obtenerCredencialesWhatsappNegocio(sucursal);
       if (!credenciales) {
         console.log(`[Rewards] Notificación de puntos omitida — sin integración de WhatsApp propia para este negocio (folio ${folio})`);
         return;
@@ -776,7 +808,8 @@ export async function acumularPuntos(folio, pedido, tenantId = DEFAULT_TENANT) {
 // persona: dos compras el mismo día son una visita. El día es el de la hora
 // del negocio. Idempotente por folio (índice único de la 183): el
 // reconciliador o un reintento no suman dos veces.
-async function acumularVisita({ folio, pedido, tenantId, config, tel10, telefono, canal, totalElegible }) {
+// `tenantId` es el programa y `sucursal` donde se compró (186).
+async function acumularVisita({ folio, pedido, tenantId, sucursal = tenantId, config, tel10, telefono, canal, totalElegible }) {
   const minima = redondear2(config.visitas_compra_minima);
   if (totalElegible + 0.009 < minima) {
     console.log(`[Rewards] $${totalElegible.toFixed(2)} no llega a la compra mínima de $${minima.toFixed(2)} — sin visita para ${folio}`);
@@ -804,12 +837,13 @@ async function acumularVisita({ folio, pedido, tenantId, config, tel10, telefono
     const mov = await client.query(
       `INSERT INTO rewards_movements
          (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
-          folio_venta, usuario, motivo, metadata)
-       VALUES ($1, $2, 'visita', 1, $3, $4, $5, 'sistema', 'Visita por compra', $6)
+          folio_venta, usuario, motivo, metadata, sucursal_id)
+       VALUES ($1, $2, 'visita', 1, $3, $4, $5, 'sistema', 'Visita por compra', $6, $7)
        ON CONFLICT (tenant_id, folio_venta, tipo)
          WHERE tipo IN ('visita', 'premio') DO NOTHING`,
       [cuenta.id, tenantId, anterior, posterior, folio,
-        JSON.stringify({ total_venta: pedido.total, canal, cliente: cuenta.telefono, unidad: 'visitas' })]);
+        JSON.stringify({ total_venta: pedido.total, canal, cliente: cuenta.telefono, unidad: 'visitas' }),
+        String(sucursal)]);
     if (mov.rowCount === 0) {
       await client.query('COMMIT');
       console.log(`[Rewards] ${folio} ya tenía su visita — no se suma de nuevo`);
@@ -829,7 +863,7 @@ async function acumularVisita({ folio, pedido, tenantId, config, tel10, telefono
     // el de puntos (nunca el caché global del bot). Si no hay, se omite.
     (async () => {
       const { obtenerCredencialesWhatsappNegocio } = await import('./database.js');
-      const credenciales = await obtenerCredencialesWhatsappNegocio(tenantId);
+      const credenciales = await obtenerCredencialesWhatsappNegocio(sucursal);
       if (!credenciales) {
         console.log(`[Rewards] Aviso de visita omitido — sin integración de WhatsApp propia para este negocio (folio ${folio})`);
         return;
@@ -845,7 +879,7 @@ async function acumularVisita({ folio, pedido, tenantId, config, tel10, telefono
       console.log(`[Rewards] Duplicado ignorado — ${folio} ya tenía su visita`);
       return null;
     }
-    console.error(`[Rewards] FALLO_VISITA folio=${folio} negocio=${tenantId} cliente=${telefono} code=${err.code || 'sin_code'} :: ${err.message}`);
+    console.error(`[Rewards] FALLO_VISITA folio=${folio} negocio=${sucursal} cliente=${telefono} code=${err.code || 'sin_code'} :: ${err.message}`);
     throw err;
   } finally {
     client.release();
@@ -933,7 +967,8 @@ export function textoVisitaSumada(config, e) {
  *     movimientos tal cual.
  */
 export async function cifrasRewards(tenantId) {
-  const tid = String(tenantId || '');
+  // Las del PROGRAMA (186): con un programa compartido, las de todo el grupo.
+  const tid = await programaRewards(String(tenantId || ''));
   const { rows: [r] } = await pool.query(`
     WITH p AS (${sqlPersonasRewards('$1')})
     SELECT
@@ -969,7 +1004,8 @@ export async function cifrasRewards(tenantId) {
 // La forma que el panel ya leía, construida de las cifras únicas.
 // `clientes_inscritos` y `saldo_total` son ahora los de los INSCRITOS.
 export async function obtenerResumenRewards(tenantId = DEFAULT_TENANT) {
-  const [c, config] = await Promise.all([cifrasRewards(tenantId), obtenerConfig(tenantId)]);
+  const [c, config, programa] = await Promise.all([
+    cifrasRewards(tenantId), obtenerConfig(tenantId), infoProgramaRewards(tenantId)]);
   // Modo visitas: cuántos inscritos tienen YA su premio para cobrar (la
   // misma meta que la caja, de estadoVisitas).
   let premiosListos = 0;
@@ -978,10 +1014,15 @@ export async function obtenerResumenRewards(tenantId = DEFAULT_TENANT) {
     const { rows: [l] } = await pool.query(
       `WITH p AS (${sqlPersonasRewards('$1')})
        SELECT count(*) FILTER (WHERE inscrito AND visitas >= $2)::int AS listos FROM p`,
-      [String(tenantId || ''), meta]);
+      [programa.programaId, meta]);
     premiosListos = l?.listos || 0;
   }
   return {
+    // Programa compartido (186): quién lo comparte y, por sucursal, cuántas
+    // visitas se sumaron y cuántos premios se cobraron en cada una.
+    programa: programa.compartido
+      ? { ...programa, por_sucursal: await actividadPorSucursal(programa) }
+      : { compartido: false },
     premios_listos:     premiosListos,
     modo:               config?.modo || 'puntos',
     clientes_inscritos: c.inscritos,
@@ -996,6 +1037,35 @@ export async function obtenerResumenRewards(tenantId = DEFAULT_TENANT) {
     visitas_emitidas:   c.visitasEmitidas,
     premios_canjeados:  c.premiosCanjeados,
   };
+}
+
+/**
+ * Programa compartido (186): lo que pasó en cada sucursal, del libro de
+ * movimientos (sin lo cancelado). Un movimiento sin `sucursal_id` (de antes
+ * de la 186) cuenta en la sucursal de su programa.
+ */
+export async function actividadPorSucursal(programa) {
+  const { rows } = await pool.query(
+    `SELECT COALESCE(m.sucursal_id, m.tenant_id) AS sucursal,
+            count(*) FILTER (WHERE m.tipo = 'visita')::int AS visitas,
+            count(*) FILTER (WHERE m.tipo = 'premio')::int AS premios,
+            COALESCE(sum((m.metadata->>'monto_descuento')::numeric) FILTER (WHERE m.tipo IN ('premio', 'canje')), 0)::float AS descuento,
+            COALESCE(sum(m.puntos) FILTER (WHERE m.tipo = 'acumulacion'), 0)::int AS puntos
+       FROM rewards_movements m
+      WHERE m.tenant_id = $1 AND m.tipo IN ('visita', 'premio', 'acumulacion', 'canje')
+        AND NOT EXISTS (SELECT 1 FROM rewards_movements r
+                         WHERE r.tenant_id = m.tenant_id AND r.tipo IN ('reverso', 'visita_reverso')
+                           AND r.metadata->>'movimiento_original_id' = m.id::text)
+      GROUP BY 1`, [String(programa.programaId)]);
+  const por = new Map(rows.map((r) => [r.sucursal, r]));
+  return (programa.sucursales || []).map((s) => {
+    const r = por.get(s.id) || {};
+    return {
+      id: s.id, nombre: s.nombre, duena: s.duena,
+      visitas: r.visitas || 0, premios: r.premios || 0,
+      descuento: redondear2(r.descuento || 0), puntos: r.puntos || 0,
+    };
+  });
 }
 
 // ─── Búsqueda de clientes ─────────────────────────────────────────────────────
@@ -1013,10 +1083,11 @@ export async function obtenerResumenRewards(tenantId = DEFAULT_TENANT) {
 // Rewards del administrador) incluye además a los «sin inscribir».
 export async function buscarClientesRewards(q, tenantId = DEFAULT_TENANT, { todos = false } = {}) {
   const buscar = `%${(q || '').trim()}%`;
+  // Cuentas del programa (186); la última visita, solo si es de este negocio.
   const { rows } = await pool.query(`
     SELECT
       a.telefono, a.nombre,
-      CASE WHEN c.negocio_id::text = $1 THEN c.ultima_visita ELSE NULL END AS ultima_visita,
+      CASE WHEN c.negocio_id::text = $3 THEN c.ultima_visita ELSE NULL END AS ultima_visita,
       a.id AS account_id, a.puntos_balance, a.puntos_acumulados_total,
       a.visitas_balance, a.visitas_total, a.premios_canjeados_total,
       a.activo AS rewards_activo, a.created_at AS rewards_desde,
@@ -1029,7 +1100,7 @@ export async function buscarClientesRewards(q, tenantId = DEFAULT_TENANT, { todo
       ${todos ? '' : 'AND a.inscrito_at IS NOT NULL'}
     ORDER BY a.updated_at DESC NULLS LAST
     LIMIT 20
-  `, [tenantId, buscar]);
+  `, [await programaRewards(tenantId), buscar, String(tenantId)]);
   return rows;
 }
 
@@ -1054,10 +1125,10 @@ export async function listarClientesRewards(tenantId = DEFAULT_TENANT) {
            p.inscrito, p.inscrito_at, p.cuentas
       FROM p
       JOIN principal pr ON pr.tel10 = p.tel10
-      LEFT JOIN clientes_negocio cn ON cn.negocio_id::text = $1 AND cn.telefono = p.tel10
+      LEFT JOIN clientes_negocio cn ON cn.negocio_id::text = $2 AND cn.telefono = p.tel10
      ORDER BY p.inscrito DESC, p.saldo DESC, p.tel10
      LIMIT 300
-  `, [String(tenantId)]);
+  `, [await programaRewards(tenantId), String(tenantId)]);
   return rows;
 }
 
@@ -1086,7 +1157,7 @@ export async function obtenerPerfilRewards(telefono, tenantId = DEFAULT_TENANT) 
       AND (a.telefono = $2 OR ($3::text IS NOT NULL AND ${SQL_CUENTA_IDENTIFICABLE('a')} AND ${SQL_TEL10('a')} = $3))
     ORDER BY (a.telefono = $2) DESC, a.activo DESC, (a.inscrito_at IS NOT NULL) DESC, a.created_at
     LIMIT 1
-  `, [tenantId, String(telefono == null ? '' : telefono), tel10]);
+  `, [await programaRewards(tenantId), String(telefono == null ? '' : telefono), tel10]);
   if (!perfil) return null;
   perfil.nivel = calcularNivel(perfil.puntos_acumulados_total);
   return perfil;
@@ -1098,17 +1169,21 @@ export async function obtenerPerfilRewards(telefono, tenantId = DEFAULT_TENANT) 
 // función vuelve a exigirlo explícitamente en su propio WHERE -- nunca
 // confía únicamente en que el account_id que le llegó ya fue validado
 // aguas arriba.
+// `sucursal` (186): el nombre del negocio donde pasó, para el programa
+// compartido; en uno solo es el propio negocio.
+const SQL_SUCURSAL_MOVIMIENTO = `(SELECT ns.nombre FROM negocios ns WHERE ns.id::text = COALESCE(m.sucursal_id, m.tenant_id)) AS sucursal`;
+
 export async function obtenerMovimientosCliente(accountId, tenantId = DEFAULT_TENANT, limit = 50, { soloVisitas = false } = {}) {
   const { rows } = await pool.query(`
     SELECT m.id, m.tipo, m.puntos, m.balance_anterior, m.balance_posterior,
-           m.folio_venta, m.usuario, m.motivo, m.created_at
+           m.folio_venta, m.usuario, m.motivo, m.created_at, ${SQL_SUCURSAL_MOVIMIENTO}
     FROM rewards_movements m
     JOIN rewards_accounts a ON a.id = m.account_id
     WHERE m.account_id = $1 AND m.tenant_id = $2 AND a.tenant_id = $2
       AND ($4::text[] IS NULL OR m.tipo = ANY($4::text[]))
     ORDER BY m.created_at DESC
     LIMIT $3
-  `, [accountId, tenantId, limit, soloVisitas ? TIPOS_MOVIMIENTO_VISITA : null]);
+  `, [accountId, await programaRewards(tenantId), limit, soloVisitas ? TIPOS_MOVIMIENTO_VISITA : null]);
   return rows;
 }
 
@@ -1123,14 +1198,14 @@ export async function obtenerMovimientosRecientes(tenantId = DEFAULT_TENANT, lim
     SELECT
       m.id, m.tipo, m.puntos, m.balance_posterior,
       m.folio_venta, m.created_at,
-      a.nombre, a.telefono
+      a.nombre, a.telefono, ${SQL_SUCURSAL_MOVIMIENTO}
     FROM rewards_movements m
     JOIN rewards_accounts a ON a.id = m.account_id
     WHERE m.tenant_id = $1
       AND ($3::text[] IS NULL OR m.tipo = ANY($3::text[]))
     ORDER BY m.created_at DESC
     LIMIT $2
-  `, [tenantId, limit, soloVisitas ? TIPOS_MOVIMIENTO_VISITA : null]);
+  `, [await programaRewards(tenantId), limit, soloVisitas ? TIPOS_MOVIMIENTO_VISITA : null]);
   return rows;
 }
 
@@ -1172,9 +1247,13 @@ export async function registrarCanje(folio, telefono, puntosACanjear, usuario, t
 
   const config = await obtenerConfig(tenantId);
   if (!config || !config.activo) throw new Error('Rewards desactivado');
+  // 186: `tenantId` es la sucursal de la venta (su pedido); la cuenta y el
+  // movimiento son del programa.
+  const sucursal = String(tenantId);
+  const programa = await programaRewards(sucursal);
 
-  const tipo = opciones?.tipo != null ? opciones.tipo : await tipoCanjePendiente(folio, tenantId);
-  if (tipo === 'premio') return registrarPremio(folio, telefono, usuario, tenantId, config);
+  const tipo = opciones?.tipo != null ? opciones.tipo : await tipoCanjePendiente(folio, sucursal);
+  if (tipo === 'premio') return registrarPremio(folio, telefono, usuario, sucursal, config, programa);
   if (tipo !== 'puntos') throw new Error('Tipo de canje inválido');
 
   // Modo visitas: no se canjean puntos (van separados; quedan guardados).
@@ -1196,7 +1275,7 @@ export async function registrarCanje(folio, telefono, puntosACanjear, usuario, t
     // una cuenta «sin inscribir» conserva su saldo pero no lo gasta hasta que
     // la persona se inscriba (decisión de Mario del 23-nov).
     const tel10 = telefonoRewards(telefono);
-    const cuenta = tel10 ? await resolverCuenta(client, tenantId, tel10, { bloquear: true }) : null;
+    const cuenta = tel10 ? await resolverCuenta(client, programa, tel10, { bloquear: true }) : null;
     if (!cuenta)                          throw new Error('Cuenta Rewards no encontrada');
     if (!cuenta.inscrito_at)              throw new Error('El cliente no está inscrito en Rewards');
     if (cuenta.puntos_balance < puntosACanjear) throw new Error('Saldo insuficiente');
@@ -1207,13 +1286,14 @@ export async function registrarCanje(folio, telefono, puntosACanjear, usuario, t
     await client.query(
       `INSERT INTO rewards_movements
          (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
-          folio_venta, usuario, motivo, metadata)
-       VALUES ($1, $2, 'canje', $3, $4, $5, $6, $7, 'Canje de puntos en venta', $8)`,
+          folio_venta, usuario, motivo, metadata, sucursal_id)
+       VALUES ($1, $2, 'canje', $3, $4, $5, $6, $7, 'Canje de puntos en venta', $8, $9)`,
       [
-        cuenta.id, tenantId, -puntosACanjear,
+        cuenta.id, programa, -puntosACanjear,
         balanceAnterior, balancePosterior,
         folio, usuario || 'operador',
-        JSON.stringify({ monto_descuento: montoCanje, puntos_canjeados: puntosACanjear })
+        JSON.stringify({ monto_descuento: montoCanje, puntos_canjeados: puntosACanjear }),
+        sucursal,
       ]
     );
 
@@ -1232,7 +1312,7 @@ export async function registrarCanje(folio, telefono, puntosACanjear, usuario, t
     // antes de consumir puntos. La tienda volverá a estampar los mismos datos
     // de forma idempotente; si el folio ya no está activo (histórico), no se
     // inventa una fila ni se bloquea el canje.
-    await estamparCanjeEnPedido(client, folio, tenantId, {
+    await estamparCanjeEnPedido(client, folio, sucursal, {
       monto: montoCanje, puntos: puntosACanjear, snapshot: { puntos: puntosACanjear, monto: montoCanje, usuario },
     });
 
@@ -1303,7 +1383,9 @@ async function tipoCanjePendiente(folio, tenantId) {
 // cabe completo o no se cobra: con una venta menor que el premio, la caja ni
 // lo ofrece y aquí se rechaza. Un premio ganado se respeta aunque el negocio
 // regrese al modo puntos. Devuelve null si el folio ya tenía su premio.
-async function registrarPremio(folio, telefono, usuario, tenantId, config) {
+// 186: `tenantId` es la sucursal de la venta (su pedido) y `programa` el de
+// la cuenta y el movimiento.
+async function registrarPremio(folio, telefono, usuario, tenantId, config, programa = String(tenantId)) {
   const e0 = estadoVisitas(0, config);
   const meta = e0.meta;
   const monto = e0.premio;
@@ -1313,13 +1395,13 @@ async function registrarPremio(folio, telefono, usuario, tenantId, config) {
   try {
     await client.query('BEGIN');
     const tel10 = telefonoRewards(telefono);
-    const cuenta = tel10 ? await resolverCuenta(client, tenantId, tel10, { bloquear: true }) : null;
+    const cuenta = tel10 ? await resolverCuenta(client, programa, tel10, { bloquear: true }) : null;
     if (!cuenta)             throw new Error('Cuenta Rewards no encontrada');
     if (!cuenta.inscrito_at) throw new Error('El cliente no está inscrito en Rewards');
 
     const { rows: [previo] } = await client.query(
       `SELECT 1 FROM rewards_movements WHERE tenant_id = $1 AND folio_venta = $2 AND tipo = 'premio'`,
-      [String(tenantId), folio]);
+      [programa, folio]);
     if (previo) {
       await client.query('ROLLBACK');
       console.log(`[Rewards] Premio duplicado ignorado — ${folio}`);
@@ -1344,12 +1426,12 @@ async function registrarPremio(folio, telefono, usuario, tenantId, config) {
     const mov = await client.query(
       `INSERT INTO rewards_movements
          (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
-          folio_venta, usuario, motivo, metadata)
-       VALUES ($1, $2, 'premio', $3, $4, $5, $6, $7, 'Premio por visitas', $8)
+          folio_venta, usuario, motivo, metadata, sucursal_id)
+       VALUES ($1, $2, 'premio', $3, $4, $5, $6, $7, 'Premio por visitas', $8, $9)
        ON CONFLICT (tenant_id, folio_venta, tipo)
          WHERE tipo IN ('visita', 'premio') DO NOTHING`,
-      [cuenta.id, tenantId, -meta, anterior, posterior, folio, usuario || 'operador',
-        JSON.stringify({ monto_descuento: monto, visitas: meta, unidad: 'visitas' })]);
+      [cuenta.id, programa, -meta, anterior, posterior, folio, usuario || 'operador',
+        JSON.stringify({ monto_descuento: monto, visitas: meta, unidad: 'visitas' }), String(tenantId)]);
     if (mov.rowCount === 0) {
       await client.query('ROLLBACK');
       console.log(`[Rewards] Premio duplicado ignorado — ${folio}`);
@@ -1386,12 +1468,13 @@ async function registrarPremio(folio, telefono, usuario, tenantId, config) {
 // saldo. Devuelve null si el folio no tiene canje. Un premio de visitas sale
 // con `tipo: 'premio'` y `puntos: 0` (lo que se descontó fueron visitas).
 export async function obtenerCanjeDeFolio(folio, tenantId = DEFAULT_TENANT) {
+  // En el programa (186) o, si se hizo antes de unirse, en el de la sucursal.
   const { rows } = await pool.query(
     `SELECT tipo, puntos, metadata, usuario FROM rewards_movements
-     WHERE folio_venta = $1 AND tenant_id = $2 AND tipo IN ('canje', 'premio')
+     WHERE folio_venta = $1 AND tenant_id = ANY($2::text[]) AND tipo IN ('canje', 'premio')
      ORDER BY id
      LIMIT 1`,
-    [folio, tenantId]
+    [folio, [...new Set([await programaRewards(tenantId), String(tenantId)])]]
   );
   if (!rows.length) return null;
   const meta = rows[0].metadata || {};
@@ -1415,14 +1498,17 @@ export async function obtenerCanjeDeFolio(folio, tenantId = DEFAULT_TENANT) {
 // Crea un movimiento tipo 'reverso' por cada movimiento original del folio.
 // Fire-and-forget desde el endpoint de cancelación — la cancelación siempre procede.
 // El saldo nunca queda en negativo (se recorta a 0).
+// 186: busca en el programa y en el de la sucursal (una venta de antes de
+// unirse quedó en el suyo). Cada reverso va al programa de su movimiento
+// original y a su sucursal.
 export async function revertirMovimientosFolio(folio, tenantId = DEFAULT_TENANT) {
   const { rows: movimientos } = await pool.query(
     `SELECT m.*, a.telefono
      FROM rewards_movements m
      JOIN rewards_accounts a ON a.id = m.account_id
-     WHERE m.folio_venta = $1 AND m.tenant_id = $2
+     WHERE m.folio_venta = $1 AND m.tenant_id = ANY($2::text[])
        AND m.tipo IN ('acumulacion','canje','visita','premio')`,
-    [folio, tenantId]
+    [folio, [...new Set([await programaRewards(tenantId), String(tenantId)])]]
   );
 
   if (!movimientos.length) {
@@ -1443,7 +1529,7 @@ export async function revertirMovimientosFolio(folio, tenantId = DEFAULT_TENANT)
         `SELECT id FROM rewards_movements
          WHERE tenant_id = $1 AND tipo = $3
            AND metadata->>'movimiento_original_id' = $2`,
-        [tenantId, String(mov.id), esVisita ? 'visita_reverso' : 'reverso']
+        [mov.tenant_id, String(mov.id), esVisita ? 'visita_reverso' : 'reverso']
       );
       if (existeReverso) {
         console.log(`[Rewards] Reverso ya existe para mov ${mov.id} — skip`);
@@ -1464,11 +1550,12 @@ export async function revertirMovimientosFolio(folio, tenantId = DEFAULT_TENANT)
         await client.query(
           `INSERT INTO rewards_movements
              (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
-              folio_venta, usuario, motivo, metadata)
-           VALUES ($1, $2, 'visita_reverso', $3, $4, $5, $6, 'sistema', $7, $8)`,
-          [cuenta.id, tenantId, visPosterior - visAnterior, visAnterior, visPosterior, folio,
+              folio_venta, usuario, motivo, metadata, sucursal_id)
+           VALUES ($1, $2, 'visita_reverso', $3, $4, $5, $6, 'sistema', $7, $8, $9)`,
+          [cuenta.id, mov.tenant_id, visPosterior - visAnterior, visAnterior, visPosterior, folio,
             `Reverso por cancelación de venta ${folio}`,
-            JSON.stringify({ movimiento_original_id: String(mov.id), tipo_original: mov.tipo, unidad: 'visitas' })]);
+            JSON.stringify({ movimiento_original_id: String(mov.id), tipo_original: mov.tipo, unidad: 'visitas' }),
+            mov.sucursal_id || String(tenantId)]);
         await client.query(
           `UPDATE rewards_accounts
               SET visitas_balance = $1,
@@ -1489,14 +1576,15 @@ export async function revertirMovimientosFolio(folio, tenantId = DEFAULT_TENANT)
       await client.query(
         `INSERT INTO rewards_movements
            (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
-            folio_venta, usuario, motivo, metadata)
-         VALUES ($1, $2, 'reverso', $3, $4, $5, $6, 'sistema', $7, $8)`,
+            folio_venta, usuario, motivo, metadata, sucursal_id)
+         VALUES ($1, $2, 'reverso', $3, $4, $5, $6, 'sistema', $7, $8, $9)`,
         [
-          cuenta.id, tenantId, puntosEfectivos,
+          cuenta.id, mov.tenant_id, puntosEfectivos,
           balAnterior, balPosterior,
           folio,
           `Reverso por cancelación de venta ${folio}`,
-          JSON.stringify({ movimiento_original_id: String(mov.id), tipo_original: mov.tipo })
+          JSON.stringify({ movimiento_original_id: String(mov.id), tipo_original: mov.tipo }),
+          mov.sucursal_id || String(tenantId),
         ]
       );
 
@@ -1553,6 +1641,9 @@ export async function ajustarPuntosManual(telefono, puntos, tipo, motivo, usuari
     throw new Error('Este programa es por visitas: los puntos no se ajustan');
   }
 
+  // 186: la cuenta es del programa; el movimiento guarda la sucursal desde
+  // donde se ajustó.
+  const programa = await programaRewards(tenantId);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -1562,7 +1653,7 @@ export async function ajustarPuntosManual(telefono, puntos, tipo, motivo, usuari
     // revierte el script de saneamiento, con su bitácora.
     const { rows: [cuenta] } = await client.query(
       'SELECT * FROM rewards_accounts WHERE telefono = $1 AND tenant_id = $2 FOR UPDATE',
-      [telefono, tenantId]
+      [telefono, programa]
     );
     if (!cuenta) throw new Error('Cuenta Rewards no encontrada');
     if (!cuenta.activo) throw new Error('Esa cuenta de Rewards está dada de baja');
@@ -1574,9 +1665,9 @@ export async function ajustarPuntosManual(telefono, puntos, tipo, motivo, usuari
     await client.query(
       `INSERT INTO rewards_movements
          (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
-          folio_venta, usuario, motivo)
-       VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8)`,
-      [cuenta.id, tenantId, tipo, delta, balAnterior, balPosterior, usuario, motivo.trim()]
+          folio_venta, usuario, motivo, sucursal_id)
+       VALUES ($1, $2, $3, $4, $5, $6, NULL, $7, $8, $9)`,
+      [cuenta.id, programa, tipo, delta, balAnterior, balPosterior, usuario, motivo.trim(), String(tenantId)]
     );
 
     await client.query(
@@ -1606,12 +1697,13 @@ export async function ajustarVisitasManual(telefono, visitas, tipo, motivo, usua
   const n = parseInt(visitas, 10);
   if (!n || n <= 0 || n > 100) throw new Error('Las visitas deben ser un entero de 1 a 100');
 
+  const programa = await programaRewards(tenantId);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { rows: [cuenta] } = await client.query(
       'SELECT * FROM rewards_accounts WHERE telefono = $1 AND tenant_id = $2 FOR UPDATE',
-      [telefono, tenantId]);
+      [telefono, programa]);
     if (!cuenta) throw new Error('Cuenta Rewards no encontrada');
     if (!cuenta.activo) throw new Error('Esa cuenta de Rewards está dada de baja');
 
@@ -1620,10 +1712,10 @@ export async function ajustarVisitasManual(telefono, visitas, tipo, motivo, usua
     await client.query(
       `INSERT INTO rewards_movements
          (account_id, tenant_id, tipo, puntos, balance_anterior, balance_posterior,
-          folio_venta, usuario, motivo, metadata)
-       VALUES ($1, $2, 'visita_ajuste', $3, $4, $5, NULL, $6, $7, $8)`,
-      [cuenta.id, tenantId, posterior - anterior, anterior, posterior, usuario, motivo.trim(),
-        JSON.stringify({ unidad: 'visitas', tipo_ajuste: tipo })]);
+          folio_venta, usuario, motivo, metadata, sucursal_id)
+       VALUES ($1, $2, 'visita_ajuste', $3, $4, $5, NULL, $6, $7, $8, $9)`,
+      [cuenta.id, programa, posterior - anterior, anterior, posterior, usuario, motivo.trim(),
+        JSON.stringify({ unidad: 'visitas', tipo_ajuste: tipo }), String(tenantId)]);
     await client.query(
       'UPDATE rewards_accounts SET visitas_balance = $1, updated_at = NOW() WHERE id = $2',
       [posterior, cuenta.id]);

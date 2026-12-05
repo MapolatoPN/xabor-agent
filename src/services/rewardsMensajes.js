@@ -21,6 +21,11 @@
 //   · Queda el historial: qué se mandó, cuándo y quién.
 import { pool } from './database.js';
 import { leerBandera, CLAVE_MENSAJES } from './rewardsTarjeta.js';
+import { programaRewards } from './rewardsProgramaDe.js';
+
+// Programa compartido (186): los avisos son del PROGRAMA, como las tarjetas.
+// Desde cualquier sucursal unida se manda a todas las tarjetas del grupo, con
+// la bandera y el tope de un aviso por día de la dueña.
 
 export { CLAVE_MENSAJES };
 export const TEXTO_MIN = 5;
@@ -66,8 +71,8 @@ async function alcance(negocioId) {
  * Lo que ve la pestaña Mensajes. Apagado: { encendido: false } y nada más.
  */
 export async function estadoMensajes(negocioId) {
-  if (!await leerBandera(negocioId, CLAVE_MENSAJES)) return { encendido: false };
-  const nid = String(negocioId);
+  const nid = await programaRewards(String(negocioId));
+  if (!await leerBandera(nid, CLAVE_MENSAJES)) return { encendido: false };
   const [{ rows: historial }, { rows: [hoy] }, pases] = await Promise.all([
     pool.query(
       `SELECT id::text AS id, texto, to_char(dia, 'YYYY-MM-DD') AS dia, enviado_por, created_at,
@@ -86,7 +91,7 @@ export async function estadoMensajes(negocioId) {
  * `despachar` (las suites lo apagan) adelanta esa vuelta en segundo plano.
  */
 export async function enviarMensaje({ negocioId, texto, usuario = null, despachar = true }) {
-  const nid = String(negocioId || '');
+  const nid = await programaRewards(String(negocioId || ''));
   if (!await leerBandera(nid, CLAVE_MENSAJES)) {
     throw new MensajeError('Los mensajes a la tarjeta no están encendidos en este negocio', 'APAGADO', 403);
   }

@@ -3210,6 +3210,7 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
           <div class="rw-card" id="rw-card-premios" style="display:none;"><div class="rw-card-val" id="rw-premios">—</div><div class="rw-card-lbl">Cupones usados</div></div>
         </div>
         <div id="rw-nota-cifras" style="font-size:0.76rem;color:#888;margin:-12px 0 20px;line-height:1.5;"></div>
+        <div id="rw-por-sucursal" style="display:none;margin:-8px 0 22px;"></div>
         <div style="font-size:0.8rem;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px;">Movimientos recientes</div>
         <div id="rw-movimientos-recientes"><div style="color:#aaa;text-align:center;padding:30px;font-size:0.85rem;">Cargando...</div></div>
       </div>
@@ -3233,6 +3234,7 @@ button { border: none; border-radius: var(--radius-md); padding: 8px 12px; font-
       <div id="rw-vista-config" style="display:none;">
         <div style="max-width:520px;">
           <div style="font-size:0.88rem;font-weight:700;margin-bottom:16px;color:#374151;">Configuración del programa</div>
+          <div id="rw-config-compartido" style="display:none;margin:-4px 0 14px;padding:10px 12px;background:#eff6ff;border:1px solid #bfdbfe;border-radius:8px;font-size:0.82rem;color:#1e3a8a;line-height:1.45;"></div>
           <div id="rw-config-form"><div style="color:#aaa;font-size:0.85rem;">Cargando...</div></div>
         </div>
       </div>
@@ -15406,6 +15408,8 @@ async function cargarResumenRewards() {
           : `Fuera del programa: ${n(res.fuera_del_programa)} cuenta(s) del mostrador genérico, de teléfonos del negocio o de internos (${n(res.saldo_fuera)} pts); no cuentan en ninguna cifra.`);
       }
       document.getElementById('rw-nota-cifras').textContent = nota.join(' ');
+      rwPintarPorSucursal(res.programa, conVisitas);
+      rwCompartido = !!res.programa?.compartido;
     }
     if (movR.ok) {
       const movs = await movR.json();
@@ -15417,7 +15421,7 @@ async function cargarResumenRewards() {
             ${movs.map(m => `
               <div class="rw-mov-fila">
                 <span style="color:#888;">${new Date(m.created_at).toLocaleDateString('es-MX')}</span>
-                <span style="font-weight:600;">${esc(m.nombre||m.telefono||'—')}</span>
+                <span style="font-weight:600;">${esc(m.nombre||m.telefono||'—')}${rwCompartido && m.sucursal ? `<span style="color:#888;font-weight:400;"> · ${esc(m.sucursal)}</span>` : ''}</span>
                 <span style="color:#aaa;">${m.folio_venta ? folioHTML(m.folio_venta) : '—'}</span>
                 <span class="rw-mov-tipo rw-tipo-${m.tipo}" style="font-size:0.78rem;color:${m.puntos>=0?'#16a34a':'#ef4444'};">${m.puntos>0?'+':''}${m.puntos}${rwEsTipoVisita(m.tipo) ? ' ' + rwUnidadMov(m) : ''}</span>
               </div>`).join('')}
@@ -15426,6 +15430,48 @@ async function cargarResumenRewards() {
     }
   } catch(e) {
     console.error('[Rewards] Error cargando resumen:', e.message);
+  }
+}
+
+// ─── Tarjeta compartida entre sucursales (migración 186) ─────────────────────
+let rwCompartido = false;
+// Las cifras de arriba son de todo el programa; aquí, lo que pasó en cada
+// sucursal. Un negocio con tarjeta propia no ve nada de esto.
+function rwPintarPorSucursal(programa, conVisitas) {
+  const cont = document.getElementById('rw-por-sucursal');
+  if (!cont) return;
+  if (!programa || !programa.compartido || !Array.isArray(programa.por_sucursal)) {
+    cont.style.display = 'none'; cont.innerHTML = ''; return;
+  }
+  const n = v => (Number(v) || 0).toLocaleString('es-MX');
+  const pesos = v => '$' + (Number(v) || 0).toLocaleString('es-MX', { maximumFractionDigits: 2 });
+  cont.innerHTML = `
+    <div style="font-size:0.8rem;font-weight:700;color:#888;text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px;">Tarjeta compartida · por sucursal</div>
+    <div style="border:1px solid #e5e2da;border-radius:10px;overflow:hidden;font-size:0.84rem;">
+      ${programa.por_sucursal.map(s => `
+        <div style="display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-top:1px solid #f0eee8;">
+          <span style="font-weight:600;">${esc(s.nombre || '')}${s.duena ? ' <span style="color:#888;font-weight:400;">(dueña)</span>' : ''}</span>
+          <span style="color:#555;">${conVisitas
+            ? `${n(s.visitas)} visita(s) · ${n(s.premios)} cupón(es) usado(s) · ${pesos(s.descuento)}`
+            : `${n(s.puntos)} pts dados · ${pesos(s.descuento)} canjeados`}</span>
+        </div>`).join('')}
+    </div>`;
+  cont.style.display = '';
+}
+
+// El aviso de Config: con una tarjeta compartida, guardar cambia la de todas.
+async function rwPintarAvisoCompartido() {
+  const aviso = document.getElementById('rw-config-compartido');
+  if (!aviso) return;
+  try {
+    const r = await apiFetch('/api/rewards/programa');
+    const p = r.ok ? await r.json() : null;
+    if (!p || !p.compartido) { aviso.style.display = 'none'; aviso.textContent = ''; return; }
+    const nombres = (p.sucursales || []).map(s => s.nombre).filter(Boolean);
+    aviso.textContent = `Tarjeta compartida: ${nombres.join(', ')}. Lo que guardes aquí cambia la tarjeta de todas las sucursales.`;
+    aviso.style.display = '';
+  } catch (e) {
+    aviso.style.display = 'none';
   }
 }
 
@@ -15701,6 +15747,7 @@ const RW_CONFIG_FABRICA = {
 
 async function cargarConfigRewardsForm() {
   const cont = document.getElementById('rw-config-form');
+  rwPintarAvisoCompartido();
   try {
     const r = await apiFetch('/api/rewards/config');
     if (!r.ok) return;

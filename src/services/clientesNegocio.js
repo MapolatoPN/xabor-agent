@@ -29,7 +29,7 @@ import { normalizarTelefonoMX } from '../utils/telefono.js';
 import { TiendaError } from './tiendaOnline.js';
 import {
   obtenerConfig, obtenerMovimientosCliente, calcularNivel, obtenerCuentaPorTelefono,
-  esModoVisitas, estadoVisitas,
+  esModoVisitas, estadoVisitas, programaRewards,
 } from './rewardsService.js';
 
 const CONTROLES = new RegExp('[\\u0000-\\u001f\\u007f]', 'g');
@@ -170,6 +170,9 @@ export async function rewardsDelCliente(negocioId, cliente) {
     if (!REWARDS_DISPONIBLE.includes(estado)) return apagado;
     const config = await obtenerConfig(negocioId);
     if (!config || !config.activo) return apagado;
+    // Programa compartido (186): las cuentas son del programa, no de la
+    // tienda donde la persona abrió «Mi cuenta».
+    const programa = await programaRewards(negocioId);
 
     const { rows: cuentas } = await pool.query(
       `SELECT * FROM rewards_accounts
@@ -177,7 +180,7 @@ export async function rewardsDelCliente(negocioId, cliente) {
           AND (cliente_id = $2 OR telefono = $3
                OR (telefono ~ '^[0-9]{10,13}$' AND right(telefono, 10) = right($3, 10)))
         ORDER BY (telefono = $3) DESC, created_at`,
-      [String(negocioId), cliente.id, cliente.telefono]);
+      [programa, cliente.id, cliente.telefono]);
     // La principal es la MISMA que usará el checkout (resolverCuenta: la
     // inscrita primero, luego la de 10 dígitos exactos).
     const resuelta = await obtenerCuentaPorTelefono(cliente.telefono, String(negocioId));

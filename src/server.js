@@ -159,6 +159,7 @@ import { resolverIntervencionHumana } from './services/asistenciaFormulario.js';
 import { registrarRutasTienda } from './services/tiendaRutas.js';
 import { registrarRutasTarjetaRewards } from './services/rewardsTarjetaRutas.js';
 import { registrarRutasPlantillaOtp } from './services/otpPlantillaWhatsapp.js';
+import { registrarRutasProgramaRewards } from './services/rewardsProgramaRutas.js';
 import { canalDisponible } from './services/otpProveedores.js';
 import { clientesPorTarjeta } from './services/rewardsTarjeta.js';
 import { registrarRutasTemporada } from './services/pedidosTemporadaRutas.js';
@@ -8330,6 +8331,11 @@ app.get('/api/superadmin/negocios/:negocioId/integraciones/whatsapp/estado', req
 // Plantilla del código de acceso de la tienda por WhatsApp (4-dic-2026):
 // estado y alta en la cuenta de WhatsApp del negocio. Ver otpPlantillaWhatsapp.js.
 registrarRutasPlantillaOtp(app, { requireSuperadmin, canalActual: canalDisponible });
+
+// Una tarjeta de Rewards para varias sucursales (migración 186, 5-dic-2026):
+// Superadmin une o separa; el panel solo lee con quién se comparte.
+// Ver rewardsPrograma.js.
+registrarRutasProgramaRewards(app, { requireSuperadmin, requireAdminSeguro, requireModulo });
 
 // "Completar activación" / "Reintentar registro" -- ejecuta los dos pasos
 // que Embedded Signup por sí solo no cubre (POST /register y POST

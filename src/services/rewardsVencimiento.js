@@ -87,7 +87,11 @@ export async function vencerPuntos({ ahora = new Date(), limite = 200, negocioId
   const { rows: negocios } = await pool.query(
     `SELECT tenant_id FROM rewards_config
       WHERE activo AND vigencia_dias > 0 AND vigencia_desde IS NOT NULL
-        AND ($1::text IS NULL OR tenant_id = $1::text)`, [negocioId == null ? null : String(negocioId)]);
+        AND ($1::text IS NULL OR tenant_id = $1::text)
+        -- Programa compartido (186): la configuración propia de una sucursal
+        -- unida queda guardada sin usarse; nada vence por ella.
+        AND NOT EXISTS (SELECT 1 FROM rewards_programa_sucursales ps
+                         WHERE ps.negocio_id::text = rewards_config.tenant_id)`, [negocioId == null ? null : String(negocioId)]);
   let cuentas = 0, puntos = 0;
   for (const { tenant_id: tenantId } of negocios) {
     try {

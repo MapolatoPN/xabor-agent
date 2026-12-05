@@ -30,6 +30,12 @@ import {
   esModoVisitas, estadoVisitas,
 } from './rewardsService.js';
 import { generarMatrizQr } from './autofacturaQr.js';
+import { programaRewards } from './rewardsProgramaDe.js';
+
+// Programa compartido (migración 186): la tarjeta es del PROGRAMA. Una
+// sucursal unida emite, encuentra y muestra las tarjetas de la dueña, con sus
+// banderas (tarjeta, Wallet, mensajes) y su marca: el mismo QR sirve en todas
+// las sucursales. Las entradas reciben el negocio y lo resuelven aquí.
 
 export const CLAVE_TARJETA_QR = 'rewards_tarjeta_qr_v1';
 export const ORIGENES_TARJETA = ['tienda', 'panel'];
@@ -125,8 +131,9 @@ async function personaInscrita(ejecutor, negocioId, tel10) {
  * caja ya no la reconoce. Devuelve { codigo, ruta, nueva }.
  */
 export async function emitirTarjeta({ negocioId, telefono, origen, usuario = null, reemitir = false }) {
-  const nid = typeof negocioId === 'string' ? negocioId.trim() : '';
-  if (!nid) throw new TarjetaError('Sin negocio', 'SIN_NEGOCIO', 401);
+  const propio = typeof negocioId === 'string' ? negocioId.trim() : '';
+  if (!propio) throw new TarjetaError('Sin negocio', 'SIN_NEGOCIO', 401);
+  const nid = await programaRewards(propio);
   if (!ORIGENES_TARJETA.includes(origen)) throw new TarjetaError('Origen inválido', 'ORIGEN_INVALIDO');
   const tel10 = telefonoRewards(telefono);
   if (!tel10) throw new TarjetaError('El teléfono debe tener 10 dígitos', 'TELEFONO_INVALIDO');
@@ -176,7 +183,7 @@ export async function emitirTarjeta({ negocioId, telefono, origen, usuario = nul
 
 /** La tarjeta vigente de una persona, sin crearla. null si no tiene o está apagada. */
 export async function tarjetaVigenteDe(negocioId, telefono) {
-  const nid = String(negocioId || '').trim();
+  const nid = await programaRewards(String(negocioId || '').trim());
   const tel10 = telefonoRewards(telefono);
   if (!nid || !tel10 || !await tarjetaQrEncendida(nid)) return null;
   const { rows: [t] } = await pool.query(
@@ -192,7 +199,7 @@ export async function tarjetaVigenteDe(negocioId, telefono) {
 export async function estadoTarjetaDe(negocioId, telefono) {
   const no = { disponible: false, ruta: null };
   try {
-    const nid = String(negocioId || '').trim();
+    const nid = await programaRewards(String(negocioId || '').trim());
     const tel10 = telefonoRewards(telefono);
     if (!nid || !tel10 || !await tarjetaQrEncendida(nid)) return no;
     const programa = await estadoPrograma(nid);
@@ -215,7 +222,7 @@ export async function estadoTarjetaDe(negocioId, telefono) {
 export async function clientesPorTarjeta(texto, negocioId) {
   const codigo = normalizarCodigoTarjeta(texto);
   if (!codigo) return null;
-  const nid = String(negocioId || '').trim();
+  const nid = await programaRewards(String(negocioId || '').trim());
   if (!nid || !await tarjetaQrEncendida(nid)) return [];
   const { rows: [t] } = await pool.query(
     `SELECT telefono FROM rewards_tarjetas

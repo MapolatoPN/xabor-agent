@@ -29,6 +29,7 @@ import {
 } from './clientesNegocio.js';
 import { cerrarTodasLasSesiones } from './clienteAuth.js';
 import { sqlPersonasRewards, cifrasRewards } from './rewardsService.js';
+import { sqlProgramaDe } from './rewardsProgramaDe.js';
 
 const TEL10 = `right(regexp_replace(pa.datos->'cliente'->>'telefono', '\\D', '', 'g'), 10)`;
 const NDIG = `length(regexp_replace(pa.datos->'cliente'->>'telefono', '\\D', '', 'g'))`;
@@ -52,8 +53,9 @@ WITH pedidos AS (
     FROM pedidos GROUP BY tel10
 ), rw AS (
   -- Rewards por persona con la MISMA definición que la pestaña Rewards
-  -- (sqlPersonasRewards): inscritos, saldo y teléfonos normalizados.
-  ${sqlPersonasRewards('$1::text')}
+  -- (sqlPersonasRewards): inscritos, saldo y teléfonos normalizados. Con un
+  -- programa compartido (186), las cuentas son las del programa.
+  ${sqlPersonasRewards(sqlProgramaDe('$1::text'))}
 ), consent AS (
   SELECT DISTINCT ON (cliente_id, canal) cliente_id, canal, otorgado, created_at, fuente
     FROM cliente_consentimientos WHERE negocio_id = $1
